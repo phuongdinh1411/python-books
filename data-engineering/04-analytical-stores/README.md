@@ -594,6 +594,23 @@ Take the e-commerce schema from Pillar 1 and transform it into a star schema:
 
 ---
 
+## ⚠️ Common Challenges & Approaches
+
+| Challenge | Approach |
+|-----------|----------|
+| **Too many small Parquet files** | Increase `row_group_size` (100K–500K rows); run periodic compaction (`OPTIMIZE` in Delta, `rewrite_data_files` in Iceberg) |
+| **Filter pushdown not working (full scan despite predicate)** | Ensure column statistics exist in row-group metadata; use `pyarrow.parquet.read_table(..., filters=[...])`; don't apply filters after reading |
+| **High-cardinality partition column creates explosion of tiny files** | Never partition by `user_id` or `order_id`; use low-cardinality columns (`year`, `month`, `status`) |
+| **Columnar store slow for point lookups (single-row fetch)** | Columnar is for analytics — keep OLTP data in PostgreSQL; use columnar store for aggregations only |
+| **Star schema query slow due to too many JOINs** | Pre-aggregate into Gold tables; use materialized views; ensure fact table uses surrogate integer keys (not strings) |
+| **SCD Type 2 accidentally returns multiple current rows** | Always filter `WHERE is_current = TRUE`; add partial unique index `ON dim_table (source_id) WHERE is_current = TRUE` |
+| **DuckDB out-of-memory on large Parquet scans** | Switch to lazy mode (`scan_parquet` not `read_parquet`); project only needed columns; use `LIMIT` during development |
+| **Pandas `read_csv` OOM on large files** | Use Polars `scan_csv` (lazy) or DuckDB `read_csv_auto`; both stream without loading into RAM |
+| **Snowflake Virtual Warehouse costs spiking** | Suspend warehouses when idle (`AUTO_SUSPEND = 60`); use smaller warehouse for ad-hoc queries |
+| **Dictionary encoding not compressing well** | Column has too many distinct values — use delta/RLE encoding or hash-partition to reduce cardinality per file |
+
+---
+
 ## 🔗 Key Links
 
 - https://duckdb.org/docs/

@@ -537,6 +537,25 @@ Write checks for: not_null, unique, range, referential integrity.
 
 ---
 
+## ⚠️ Common Challenges & Approaches
+
+| Challenge | Approach |
+|-----------|----------|
+| **Small file problem in data lake (thousands of tiny Parquet files)** | Run `OPTIMIZE` (Delta) or `rewrite_data_files` (Iceberg) periodically; target 128 MB–1 GB per file; set up Airflow maintenance DAG |
+| **Delta MERGE on a large table is slow** | Add `ZORDER BY (join_key)` so data skipping kicks in; ensure the merge predicate column is in the partition spec |
+| **Data lake has no ACID — partial write corrupts table** | Migrate to Delta Lake or Iceberg; never write plain Parquet to a directory that readers query concurrently |
+| **CDC pipeline falls behind source DB** | Tune Debezium `max.batch.size` and `poll.interval.ms`; scale Kafka Connect workers; increase topic partition count |
+| **Debezium replication slot fills disk on source DB** | Monitor `pg_replication_slots.restart_lsn` lag; drop stale slots; set `wal_keep_size` appropriately |
+| **Schema change in source breaks CDC deserialization** | Use Avro + Schema Registry; set `compatibility=FORWARD`; Bronze should store raw bytes, not parse at ingest |
+| **Bronze layer growing unbounded** | Set object lifecycle policies (S3 Intelligent-Tiering / Glacier after 90 days for cold data); separate hot/cold storage tiers |
+| **Great Expectations checkpoint fails entire pipeline on minor issues** | Use `warn_only=True` for soft checks; use `StoreValidationResultAction` to log and alert without stopping the pipeline |
+| **Delta time-travel queries fail after VACUUM** | Never run `VACUUM` with retention < 7 days; default retention is 7 days; set `retentionHours=168` |
+| **Data quality issues not caught until Gold layer** | Add validation at Bronze ingestion and Silver merge; quarantine bad rows early rather than propagating them downstream |
+| **Hash partitioning causes cross-shard joins for analytics** | Use range partitioning for time-series analytics queries; reserve hash partitioning for write-heavy OLTP sharding |
+| **OpenLineage / lineage tracking not capturing all hops** | Instrument Airflow with `openlineage-airflow`; add `dbt-openlineage` plugin; emit events to Marquez for unified lineage graph |
+
+---
+
 ## 🔗 Key Links
 
 - https://docs.delta.io/latest/index.html

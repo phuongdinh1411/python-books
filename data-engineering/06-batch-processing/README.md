@@ -552,6 +552,25 @@ Benchmark and compare memory usage and execution time.
 
 ---
 
+## ⚠️ Common Challenges & Approaches
+
+| Challenge | Approach |
+|-----------|----------|
+| **Shuffle bottleneck (stage takes 10× longer than expected)** | Identify with Spark UI → Stages → sort by shuffle write; increase `spark.sql.shuffle.partitions` or use broadcast join to avoid shuffle entirely |
+| **Data skew — one partition processes 90% of rows** | Detect with `df.groupBy(spark_partition_id()).count()`; fix by salting the skewed join key |
+| **`OutOfMemoryError` in executor** | Increase `spark.executor.memory`; spill to disk with `persist(MEMORY_AND_DISK)`; reduce `spark.sql.shuffle.partitions` to fewer, larger partitions |
+| **Python UDF is 100× slower than expected** | Replace with built-in Spark SQL functions (`F.lower`, `F.regexp_extract`); if custom logic needed, use Pandas UDF (`@pandas_udf`) |
+| **Job re-runs read stale cached data** | Call `df.unpersist()` after last use; don't cache DataFrames across job runs |
+| **Too many small output files** | Use `coalesce(N)` before write to reduce file count; don't use `repartition` before writing (adds shuffle) |
+| **JDBC read is single-threaded and slow** | Use `numPartitions`, `partitionColumn`, `lowerBound`, `upperBound` to parallelize JDBC reads across executor threads |
+| **Spark job spins up but tasks run on 1 executor** | Data is in one file (1 partition); use `repartition(N)` after reading to distribute |
+| **Polars `collect()` OOM on large lazy plan** | Use `collect(streaming=True)` (Polars 0.19+); or chunk the data and process in batches |
+| **Delta MERGE is slow on large tables** | Add data skipping columns to Z-ORDER; ensure merge condition column (`id`) is in Z-ORDER and partition spec |
+| **Spark `explain()` shows many unnecessary stages** | Checkpoint intermediate DataFrames to truncate long lineage DAGs: `df.checkpoint()` |
+| **Broadcast join throws `SparkException: broadcast exceeds threshold`** | Increase `spark.sql.autoBroadcastJoinThreshold` (default 10 MB); or pre-filter the broadcasted table |
+
+---
+
 ## 🔗 Key Links
 
 - https://spark.apache.org/docs/latest/api/python/

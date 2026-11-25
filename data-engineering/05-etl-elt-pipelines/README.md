@@ -736,6 +736,25 @@ Verify the target table has the same number of rows (upsert, not append).
 
 ---
 
+## ⚠️ Common Challenges & Approaches
+
+| Challenge | Approach |
+|-----------|----------|
+| **Pipeline produces duplicates on re-run** | Use `INSERT ... ON CONFLICT DO UPDATE` (upsert) for every load; never plain `INSERT` for idempotent pipelines |
+| **XCom passes large DataFrames between tasks** | Write data to S3/filesystem; pass only the file path via XCom |
+| **`catchup=True` triggers hundreds of back-runs on deploy** | Set `catchup=False` for new DAGs; use `start_date` in the past only when you explicitly need backfill |
+| **Task times out waiting for upstream file/sensor** | Use `mode="reschedule"` on sensors (releases worker slot); set `timeout` to alert on SLA breach rather than block indefinitely |
+| **dbt incremental model reprocesses all history** | Ensure `is_incremental()` check uses a column that actually advances (`updated_at`); verify the column is indexed on the target table |
+| **dbt test `unique` passes but duplicates exist in prod** | Add `unique_combination_of_columns` test for composite keys; verify `unique_key` in incremental config matches the natural PK |
+| **Airflow worker dies mid-task; job runs twice** | Make all tasks idempotent (upsert + overwrite partition); use `ON CONFLICT DO NOTHING` for append-only sinks |
+| **Backfill overwrites non-idempotent downstream targets** | Parameterize all writes by `data_interval_start`; use `replaceWhere` / partition-overwrite instead of full-table overwrite |
+| **API rate limit causes extraction failures** | Add `time.sleep` between pages; implement exponential backoff with jitter; cache successful pages to avoid re-fetching |
+| **Schema change in source breaks staging model** | Add `on_schema_change='append_new_columns'` to incremental config; use Bronze raw layer to absorb changes before staging |
+| **dbt `ref()` circular dependency error** | Restructure models into staging → intermediate → mart layers; never have staging models reference mart models |
+| **Airflow metadata DB slowdown from too many task logs** | Enable log rotation; use remote logging (S3/GCS); periodically run `airflow db clean` |
+
+---
+
 ## 🔗 Key Links
 
 - https://airflow.apache.org/docs/apache-airflow/stable/

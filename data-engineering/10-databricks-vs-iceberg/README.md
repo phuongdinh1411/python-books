@@ -1347,3 +1347,20 @@ Insert 1 year of data. Then:
 - https://py.iceberg.apache.org/ — PyIceberg docs
 - https://github.com/delta-io/delta-rs — Delta Lake in Python/Rust
 - https://www.dremio.com/blog/open-table-formats-delta-lake-iceberg-and-hudi/ — 3-way comparison
+
+---
+
+## ⚠️ Common Challenges & Approaches
+
+| Challenge | Approach |
+|-----------|----------|
+| **Delta table unreadable by Athena / Redshift** | Enable UniForm (`delta.universalFormat.enabledFormats = 'iceberg'`) on the table; or migrate to native Iceberg |
+| **Iceberg partition evolution breaks existing queries** | Queries still work — Iceberg reads old and new partition specs simultaneously; verify with `EXPLAIN` to confirm partition pruning |
+| **`_delta_log` JSON files accumulate (thousands of files)** | Run `OPTIMIZE` to trigger checkpoint generation (every 10 commits); checkpoint compacts JSON logs into a Parquet file |
+| **Iceberg MERGE slow without proper catalog** | Ensure catalog supports atomic commits (Glue, Nessie, REST); avoid path-based Hadoop catalog for tables with concurrent writers |
+| **Hudi compaction lag causes stale reads on MOR tables** | Schedule async compaction via `hoodie.compact.inline = false` + a separate compaction job; monitor `hoodie.metrics` for compaction latency |
+| **Delta + Flink concurrent writes producing conflicts** | Flink has limited Delta conflict resolution; switch to Iceberg for Flink-primary streaming pipelines |
+| **Schema evolution adds column but old Spark readers crash** | Old Delta/Iceberg readers return `null` for new columns if schema is BACKWARD compatible; always test reader compatibility before promoting schema change |
+| **PyIceberg read returns empty DataFrame despite data existing** | Catalog must match where the table was written; path-based catalogs and Glue catalogs are not interchangeable |
+| **Nessie branch merge conflicts** | Nessie raises `NessieConflictException`; resolve by rebasing the feature branch on `main` before merging |
+| **Iceberg `expire_snapshots` deleted files still visible** | Object storage is eventually consistent; files appear deleted within minutes; don't set `retain_last=0` — always keep ≥ 1 snapshot |

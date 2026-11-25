@@ -472,6 +472,25 @@ Rewrite these queries to be optimizer-friendly:
 
 ---
 
+## ⚠️ Common Challenges & Approaches
+
+| Challenge | Approach |
+|-----------|----------|
+| **Row estimate vs actual rows wildly off** | Run `ANALYZE`; increase `statistics_target` for skewed columns; add `CREATE STATISTICS` for correlated columns |
+| **Index not used despite existing** | Function wrap defeats index — use functional index or rewrite query; check implicit type cast (string vs int) |
+| **OR predicate on different columns causes Seq Scan** | Rewrite as `UNION ALL`; each branch uses its own index |
+| **Leading wildcard `LIKE '%...'` can't use B-tree** | Add `pg_trgm` GIN index; or switch to full-text search |
+| **Sort bottleneck in EXPLAIN (Sort node high cost)** | Add index with matching `ORDER BY` column(s) so planner uses index scan instead |
+| **Hash Join spilling to disk (`Batches > 1`)** | Increase `work_mem` for the session; or broadcast the smaller table |
+| **Nested Loop running N×M iterations** | Ensure inner table has an index on the join column; consider Hash Join via `SET enable_nestloop = OFF` to test |
+| **Index created but `pg_stat_user_indexes.idx_scan = 0`** | Stale or redundant index — drop it; it slows every write with zero benefit |
+| **Index bloat after many updates** | Run `REINDEX INDEX CONCURRENTLY idx_name` to rebuild without locking |
+| **Parallel query not activating** | Lower `min_parallel_table_scan_size`; ensure function is `PARALLEL SAFE`; check `max_parallel_workers_per_gather` |
+| **`EXPLAIN` estimate good but query still slow** | Inspect `Buffers: read=N` — high disk reads mean data not cached; consider `pg_prewarm` or `effective_cache_size` tuning |
+| **`SELECT *` preventing Index Only Scan** | List only required columns; add `INCLUDE` clause to covering index |
+
+---
+
 ## 🔗 Key Links
 
 - https://use-the-index-luke.com/

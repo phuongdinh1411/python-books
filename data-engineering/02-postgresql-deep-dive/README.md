@@ -677,6 +677,27 @@ run VACUUM, and verify cleanup in `pg_stat_user_tables`.
 
 ---
 
+## ⚠️ Common Challenges & Approaches
+
+| Challenge | Approach |
+|-----------|----------|
+| **Table bloat from dead tuples** | Tune `autovacuum_vacuum_scale_factor` per table; monitor `n_dead_tup` in `pg_stat_user_tables` |
+| **Missing index on a large table causes Seq Scan** | Use `EXPLAIN (ANALYZE, BUFFERS)` to spot `Seq Scan`; add `CREATE INDEX CONCURRENTLY` |
+| **Composite index column order wrong** | Leading column must match the most selective `WHERE` filter; non-leading columns are ignored without leading column |
+| **Function on indexed column defeats index** | Create a functional index `CREATE INDEX ON t (LOWER(email))` or rewrite query to avoid function wrap |
+| **TOAST overhead for large JSONB blobs** | Restrict stored keys; consider normalizing hot access patterns into typed columns |
+| **GIN index on JSONB is slow to build** | Build `CONCURRENTLY`; avoid rebuilding during peak hours |
+| **Lock contention on `ALTER TABLE`** | Use `CREATE INDEX CONCURRENTLY`; prefer `ADD COLUMN` with nullable defaults (zero-lock in PG 11+) |
+| **Replication lag growing unboundedly** | Drop unused replication slots (they block WAL cleanup and fill disk); monitor `pg_replication_slots` |
+| **Connection exhaustion** | Use PgBouncer in `transaction` pool mode; never set `max_connections > 200` without pooler |
+| **Stale planner statistics → wrong plan** | Run `ANALYZE table`; increase `default_statistics_target` for skewed columns |
+| **Hash join spilling to disk** | Increase `work_mem` per session for large analytic queries (`SET work_mem = '256MB'`) |
+| **Partition pruning not happening** | Ensure query predicate uses the partition column type exactly (avoid implicit casts) |
+| **Slow VACUUM on high-write tables** | Lower `autovacuum_vacuum_cost_delay` and `autovacuum_vacuum_scale_factor` for the table |
+| **Unused indexes wasting write overhead** | Identify with `pg_stat_user_indexes WHERE idx_scan = 0`; drop after confirming unused |
+
+---
+
 ## 🔗 Key Links
 
 - https://www.postgresql.org/docs/current/indexes.html
@@ -684,111 +705,4 @@ run VACUUM, and verify cleanup in `pg_stat_user_tables`.
 - https://www.postgresql.org/docs/current/datatype-json.html
 - https://explain.depesz.com/   ← paste EXPLAIN output for visualization
 - https://pganalyze.com/blog
----
-
-## Section 7 — Monitoring Live Queries and Locks
-
-### pg_stat_activity — See What's Running Right Now
-
-```sql
--- Active queries right now
-SELECT
-    pid,
-    usename,
-    application_name,
-    state,                    -- active, idle, idle in transaction
-    wait_event_type,
-    wait_event,
-    ROUND(EXTRACT(EPOCH FROM (NOW() - query_start))::numeric, 1) AS runtime_sec,
-    LEFT(query, 100) AS query_snippet
-FROM pg_stat_activity
-WHERE state != 'idle'
-ORDER BY runtime_sec DESC NULLS LAST;
-
--- Kill a runaway query (use pid from above)
-SELECT pg_cancel_backend(12345);    -- sends SIGINT (graceful)
-SELECT pg_terminate_backend(12345); -- sends SIGTERM (hard kill)
-```
-
-### pg_locks — Detect Lock Contention
-
-```sql
--- Find blocking locks
-SELECT
-    blocked.pid     AS blocked_pid,
-    blocked.query   AS blocked_query,
-    blocking.pid    AS blocking_pid,
-    blocking.query  AS blocking_query,
-    blocked_activity.wait_event_type,
-    blocked_activity.wait_event
-FROM pg_locks blocked
-JOIN pg_stat_activity blocked_activity ON blocked.pid = blocked_activity.pid
-JOIN pg_locks blocking
-    ON blocking.granted = TRUE
-   AND blocked.relation = blocking.relation
-   AND blocked.pid != blocking.pid
-JOIN pg_stat_activity blocking_activity ON blocking.pid = blocking_activity.pid
-WHERE NOT blocked.granted;
-
--- Lock types to know:
--- AccessShareLock      -- SELECT
--- RowShareLock         -- SELECT FOR UPDATE
--- RowExclusiveLock     -- INSERT, UPDATE, DELETE
--- ShareUpdateExclusiveLock -- VACUUM, ANALYZE, CREATE INDEX CONCURRENTLY
--- AccessExclusiveLock  -- DROP TABLE, ALTER TABLE, LOCK TABLE (blocks everything!)
-```
-
-### auto_explain — Log Slow Query Plans Automatically
-
-```sql
--- Add to postgresql.conf (or SET for one session):
--- shared_preload_libraries = 'auto_explain'
-
--- Session-level (test without restart):
-LOAD 'auto_explain';
-SET auto_explain.log_min_duration = '500ms';  -- log plans for queries > 500ms
-SET auto_explain.log_analyze = ON;
-SET auto_explain.log_buffers = ON;
-SET auto_explain.log_nested_statements = ON;
-
--- Now any slow query will log its full EXPLAIN ANALYZE to PostgreSQL log
--- grep 'Query Text' /var/log/postgresql/postgresql.log
-```
-
----
-
-## Section 8 — Replication Concepts (Read for Interviews)
-
-```
-Streaming Replication (Physical):
-  Primary → WAL stream → Standby (bit-for-bit copy)
-  Use case: HA failover, read replicas
-  Lag check: SELECT * FROM pg_stat_replication;
-
-Logical Replication:
-  Primary → logical decoding → Subscriber
-  Use case: selective table replication, zero-downtime migrations, CDC (Debezium)
-  Lag check: SELECT * FROM pg_replication_slots;
-```
-
-```sql
--- Check replication lag on primary
-SELECT
-    client_addr,
-    state,
-    sent_lsn,
-    write_lsn,
-    flush_lsn,
-    replay_lsn,
-    ROUND(EXTRACT(EPOCH FROM write_lag)::numeric, 3) AS write_lag_sec,
-    ROUND(EXTRACT(EPOCH FROM replay_lag)::numeric, 3) AS replay_lag_sec
-FROM pg_stat_replication;
-
--- Check replication slots (logical)
-SELECT slot_name, plugin, active, restart_lsn,
-       pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)) AS lag_size
-FROM pg_replication_slots;
--- WARNING: unused slots block WAL cleanup -> disk can fill up!
--- Drop stale slots: SELECT pg_drop_replication_slot('slot_name');
-```
 

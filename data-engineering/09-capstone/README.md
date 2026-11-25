@@ -1699,3 +1699,20 @@ pipeline-status: ## Show status of all Airflow DAGs
 - [ ] `make register-connector` sets up CDC in one command
 - [ ] `make dbt-docs` generates interactive data lineage graph
 - [ ] `make query-silver` runs DuckDB ad-hoc analytics instantly
+
+---
+
+## ⚠️ Common Challenges & Approaches
+
+| Challenge | Approach |
+|-----------|----------|
+| **Docker Compose stack won't start (port conflict)** | Run `docker ps` to find conflicting containers; adjust host port mapping in `docker-compose.yml` |
+| **Debezium connector keeps restarting** | Check `wal_level=logical` on source Postgres; verify `REPLICATION` privilege for the Debezium user; inspect `GET /connectors/{name}/status` |
+| **CDC consumer writes partial batches to Bronze then crashes** | Commit Kafka offset only after `_write_bronze_batch` succeeds; Bronze is append-only so partial duplicates are cleaned up by Silver dedup |
+| **Silver MERGE is slow on first run (full table)** | Add `ZORDER BY (created_at)` after first build; ensure Bronze is partitioned by `year/month/day` so Spark reads only relevant files |
+| **dbt `source freshness` check always fails** | Confirm `loaded_at_field` column is a `TIMESTAMPTZ` and is indexed; verify Silver updated_at is propagated correctly |
+| **Airflow `bronze_ingestion` fails with "relation does not exist"** | The source Postgres connection string in `AIRFLOW__CORE__CONNECTIONS` doesn't match the hook `conn_id`; create connection via Airflow UI |
+| **DuckDB analytics query returns 0 rows** | Check Silver path glob (`/**/*.parquet`); verify files exist with `ls -lR /data/lake/silver/orders/`; confirm column names match views |
+| **Integration tests skip because `LAKE_PATH` missing** | Run `export LAKE_PATH=./data/lake`; or trigger at least one Airflow DAG run first to populate Bronze |
+| **CI `dbt debug` fails (no live DB)** | Use `continue-on-error: true` for connection check in CI; validate syntax with `dbt parse` (no connection needed) |
+| **Consumer lag growing because CDC events arrive faster than Bronze writes** | Increase `BATCH_SIZE` in `CDCConsumer`; switch to async Parquet writes; add a second CDC consumer instance with the same `group.id` |

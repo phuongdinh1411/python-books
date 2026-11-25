@@ -33,6 +33,32 @@ By the end of this course you will have built and can demo:
 
 ---
 
+## 🚨 Cross-Pillar Challenges & Canonical Approaches
+
+Every pillar has its own `## ⚠️ Common Challenges & Approaches` table.
+Here is the **master index** of the hardest, most interview-critical problems:
+
+| Challenge | Pillar | Canonical Approach |
+|-----------|--------|--------------------|
+| **Duplicates after pipeline re-run** | 5, Capstone | `INSERT ... ON CONFLICT DO UPDATE` (upsert); never plain `INSERT` for idempotent loads |
+| **Look-ahead bias in backtesting** | 11 | Bi-temporal table: `valid_time` + `system_time`; query with `WHERE system_start <= 'as_of_date'` |
+| **Schema change from upstream breaks pipeline** | 8, Capstone | Bronze accepts raw (schema-on-read); Silver enforces + quarantines; never block ingestion on schema |
+| **NULL trap — `col = NULL` returns nothing** | 1 | Use `IS NULL` / `IS NOT NULL`; `COALESCE` for defaults |
+| **Function on indexed column defeats index** | 3 | Use functional index or rewrite query without wrapping the column |
+| **Leading wildcard `LIKE '%...'` does full scan** | 3 | Add `pg_trgm` GIN index; or switch to full-text `tsvector`/`tsquery` |
+| **Stale planner statistics → wrong query plan** | 2, 3 | Run `ANALYZE`; increase `default_statistics_target`; add `CREATE STATISTICS` for correlated columns |
+| **Kafka consumer can't keep up (lag growing)** | 7 | Scale consumer instances (up to partition count); tune `max.poll.records`; profile processing code |
+| **Duplicate Kafka messages after rebalance** | 7 | `enable.auto.commit=false`; commit offset only after successful processing; use idempotent upsert |
+| **Spark data skew (one partition does all the work)** | 6 | Detect with `groupBy(spark_partition_id()).count()`; fix by salting the skewed key |
+| **Too many small files in data lake** | 8 | Periodic `OPTIMIZE` / `rewrite_data_files`; target 128 MB–1 GB per file; Airflow maintenance DAG |
+| **Delta table unreadable by Snowflake/Athena** | 10 | Enable UniForm on Delta 3.0+; or use Apache Iceberg natively |
+| **Backpressure — fast producer overwhelms consumer** | 7, 11 | Kafka lag is natural backpressure; `maxOffsetsPerTrigger` in Spark Streaming; bounded queues |
+| **Fan-out to many consumers** | 11 | Write to Kafka output topics; each consumer group gets its own independent offset |
+| **Connection pool exhaustion** | 2 | PgBouncer in `transaction` mode; never raise `max_connections` without a pooler |
+| **DLQ messages pile up unreprocessed** | 7 | Build DLQ replay consumer; alert on DLQ size; fix root cause then replay from timestamp |
+
+---
+
 ## 🗺️ 10 Pillars
 
 | # | Pillar | Folder | Effort |

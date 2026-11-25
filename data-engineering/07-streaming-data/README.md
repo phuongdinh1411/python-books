@@ -669,6 +669,25 @@ if any partition's lag exceeds 10,000 messages.
 
 ---
 
+## ⚠️ Common Challenges & Approaches
+
+| Challenge | Approach |
+|-----------|----------|
+| **Consumer lag growing (can't keep up with producer)** | Scale out consumers (add instances to consumer group, up to partition count); increase `max.poll.records`; profile processing code for bottlenecks |
+| **Duplicate messages after consumer rebalance** | Use `enable.auto.commit = false`; commit offset only after successful processing; make consumer idempotent (upsert in DB) |
+| **Consumer offset stuck / not advancing** | Check `enable.auto.commit` is off and `commit()` is actually called; look for exceptions silently swallowed in the processing loop |
+| **Producer messages lost silently** | Set `acks='all'`; `enable.idempotence=True`; check delivery callback for errors; never fire-and-forget without callback |
+| **Late events arriving after window closes** | Set appropriate watermark (`withWatermark`); larger watermark = more accuracy but higher latency; route very late events to a separate late-data topic |
+| **Spark Streaming job restarts from scratch** | Always set `checkpointLocation`; without it, restart replays from `startingOffsets` and may duplicate or lose state |
+| **Schema change in Kafka JSON breaks consumer** | Introduce Avro + Confluent Schema Registry; set compatibility mode (`BACKWARD`) so old consumers can read new messages |
+| **`outputMode("complete")` OOM for large aggregations** | Only use `"complete"` for bounded state; use `"update"` for growing tables; use `"append"` with watermark for time-windowed outputs |
+| **Kafka disk fills up** | Reduce `log.retention.hours` or `log.retention.bytes`; increase broker storage; identify unused topics and reduce their retention |
+| **Rebalance storm (consumers joining/leaving rapidly)** | Tune `session.timeout.ms` and `max.poll.interval.ms`; use static group membership (`group.instance.id`) for predictable partition assignment |
+| **DLQ messages pile up and are never re-processed** | Build a DLQ replay consumer; alert on DLQ topic size; fix root cause, then replay from timestamp |
+| **Exactly-once needed but Kafka Transactions too expensive** | Use at-least-once + idempotent consumer (upsert by message key); this achieves effectively-once at much lower overhead |
+
+---
+
 ## 🔗 Key Links
 
 - https://kafka.apache.org/documentation/

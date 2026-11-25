@@ -876,3 +876,22 @@ Spark vs single-machine, storage tier optimization
 - https://airflow.apache.org/docs/ — Airflow docs
 - https://docs.delta.io/ — Delta Lake (ACID on data lakes)
 - https://www.startdataengineering.com/ — practical data engineering patterns
+
+---
+
+## ⚠️ Common Challenges & Approaches
+
+| Challenge | Approach |
+|-----------|----------|
+| **Look-ahead bias in backtesting** | Use bi-temporal table (`valid_time` + `system_time`); query with `WHERE system_start <= 'as_of_date'` to simulate what was known at that time |
+| **Schema change from upstream source breaks the whole pipeline** | Accept raw in Bronze (schema-on-read); enforce and quarantine in Silver; never block Bronze ingestion on schema validation |
+| **Pipeline re-run after failure creates duplicate rows** | All writes must be idempotent: upsert (`ON CONFLICT DO UPDATE`), partition-replace (`replaceWhere`), or content-hash dedup key |
+| **Scheduler runs duplicate DAG instances after failover** | Use PostgreSQL advisory lock (or Redis `SETNX`) for leader election; only one scheduler process holds the lock at a time |
+| **Task completes but scheduler doesn't know (worker crashes post-execution)** | Use Outbox pattern: write result + "mark complete" in one DB transaction; separate process reads outbox and updates task state |
+| **Backpressure: fast producer overwhelms slow consumer** | Kafka consumer lag is natural backpressure; use `maxOffsetsPerTrigger` in Spark Streaming; use bounded `asyncio.Queue(maxsize=N)` in Python consumers |
+| **Fan-out to 50 consumers all querying one API endpoint** | Write computed results to Kafka output topics; each downstream service is its own consumer group — no polling overhead on the serving layer |
+| **Circular dependency in DAG definition** | Topological sort will raise `ValueError`; restructure pipeline into strict layers (ingest → transform → serve) with no back-edges |
+| **Financial data warehouse serving wrong point-in-time values** | Bi-temporal model mandatory; test with known corporate-action events (splits, restatements) to verify no look-ahead leakage |
+| **Worker pool exhausted; new jobs queue indefinitely** | Add Airflow pool limits and auto-scaling; use Kubernetes-based workers that scale to zero and spin up on demand |
+| **Real-time tick pipeline produces out-of-order bars** | Set watermark equal to maximum expected network jitter + exchange delay; accept and merge late arrivals within the watermark window |
+| **Data lineage gap — can't trace where a column came from** | Instrument Airflow with `openlineage-airflow`; use `dbt-openlineage` for model-level lineage; emit all events to Marquez or DataHub |

@@ -767,6 +767,26 @@ between consecutive orders.
 
 ---
 
+## ⚠️ Common Challenges & Approaches
+
+| Challenge | Approach |
+|-----------|----------|
+| **NULL trap** — `col = NULL` silently returns no rows | Always use `IS NULL` / `IS NOT NULL`; use `COALESCE` for defaults |
+| **Divide-by-zero** in aggregates | Wrap denominator with `NULLIF(expr, 0)` |
+| **Duplicate rows** after JOIN on 1-to-many | Use `DISTINCT`, or aggregate before joining; understand cardinality first |
+| **Window function vs GROUP BY confusion** | Window functions don't collapse rows — use `GROUP BY` to aggregate, window functions to annotate |
+| **Correlated subquery performance** | Runs once per outer row (O(n)); replace with JOIN or lateral join when possible |
+| **OR on different columns defeats index** | Rewrite as `UNION ALL` — each branch can use its own index |
+| **Leading wildcard `LIKE '%term%'`** | Use `pg_trgm` GIN index or full-text search (`tsvector` / `tsquery`) |
+| **Pagination with large OFFSET is slow** | Use keyset pagination (`WHERE id > last_seen_id LIMIT 20`) instead of `OFFSET` |
+| **Date arithmetic time-zone bugs** | Store all timestamps as `TIMESTAMPTZ`; always truncate/extract in explicit time zone |
+| **ROLLUP/CUBE producing unexpected NULLs** | Wrap dimension columns in `COALESCE(col, 'ALL')` to distinguish real NULLs from subtotal markers |
+| **Recursive CTE infinite loops** | Always include a termination condition and test depth limit (`WHERE depth < 100`) |
+| **Case-sensitive string comparison** | Use `ILIKE` or `LOWER(col) = LOWER(:param)` for case-insensitive matching |
+| **Funnel analysis over-counting** | Dedup with `MAX(CASE WHEN ...)` per user, not `COUNT(*)` per event |
+
+---
+
 ## 🔗 Key Links
 
 - https://sqlzoo.net/
