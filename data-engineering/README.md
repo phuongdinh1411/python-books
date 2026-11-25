@@ -139,6 +139,24 @@ Week 17    → 11 System Design for Data Engineers
 
 ---
 
+## 🐙 Curated GitHub Practice Repos
+
+> See **[GITHUB_RESOURCES.md](GITHUB_RESOURCES.md)** for the full research with star counts, gap analysis, and per-pillar mapping.
+
+| Repo | ⭐ | Best For |
+|------|----|---------|
+| [danielbeach/data-engineering-practice](https://github.com/danielbeach/data-engineering-practice) | 3k | 10 hands-on exercises: PySpark, DuckDB, Polars, GE, Postgres |
+| [DataTalksClub/data-engineering-zoomcamp](https://github.com/DataTalksClub/data-engineering-zoomcamp) | 47k | Free 9-week structured course (Airflow, BigQuery, dbt, Spark, Kafka) |
+| [andkret/Cookbook](https://github.com/andkret/Cookbook) | 15.6k | The Data Engineering Cookbook — reference for system design |
+| [datastacktv/data-engineer-roadmap](https://github.com/datastacktv/data-engineer-roadmap) | 12.8k | Visual roadmap — self-assessment against target role |
+| [NUKnightLab/sql-mysteries](https://github.com/NUKnightLab/sql-mysteries) | 2.3k | SQL murder mystery — fun post-Pillar-1 checkpoint |
+| [josephmachado/efficient_data_processing_spark](https://github.com/josephmachado/efficient_data_processing_spark) | 397 | Spark optimization exercises (broadcast, skew, Catalyst) |
+| [delta-io/delta-examples](https://github.com/delta-io/delta-examples) | 242 | Runnable Delta Lake code for Pillars 8 & 10 |
+| [dbt-labs/jaffle-shop-classic](https://github.com/dbt-labs/jaffle-shop-classic) | 543 | Official dbt reference project — compare your Pillar 5 setup |
+| [ssp-data/practical-data-engineering](https://github.com/ssp-data/practical-data-engineering) | 833 | Alternative capstone (Delta Lake + dbt + Trino) |
+
+---
+
 ## 🏗️ Capstone — End-to-End Data Platform
 
 An e-commerce analytics platform that:
