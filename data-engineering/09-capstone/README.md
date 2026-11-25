@@ -1716,3 +1716,15 @@ pipeline-status: ## Show status of all Airflow DAGs
 | **Integration tests skip because `LAKE_PATH` missing** | Run `export LAKE_PATH=./data/lake`; or trigger at least one Airflow DAG run first to populate Bronze |
 | **CI `dbt debug` fails (no live DB)** | Use `continue-on-error: true` for connection check in CI; validate syntax with `dbt parse` (no connection needed) |
 | **Consumer lag growing because CDC events arrive faster than Bronze writes** | Increase `BATCH_SIZE` in `CDCConsumer`; switch to async Parquet writes; add a second CDC consumer instance with the same `group.id` |
+
+---
+
+## 🐙 GitHub Practice Repos
+
+| Repo | ⭐ | What to do |
+|------|---|------------|
+| [josephmachado/beginner_de_project](https://github.com/josephmachado/beginner_de_project) | 621 | A simpler, well-structured reference capstone (Airflow + Spark + Delta Lake) — compare architecture decisions with this course's capstone |
+| [ssp-data/practical-data-engineering](https://github.com/ssp-data/practical-data-engineering) | 833 | Alternative capstone in a real-estate domain (Delta Lake + dbt + Trino) — good for seeing how another engineer solved the same Bronze/Silver/Gold problem |
+| [josephmachado/data_engineering_best_practices](https://github.com/josephmachado/data_engineering_best_practices) | 228 | The production-readiness checklist in code: idempotency, testing, CI/CD, data quality, alerting — verify your capstone ticks all these boxes |
+| [alanchn31/Data-Engineering-Projects](https://github.com/alanchn31/Data-Engineering-Projects) | 1.1k | Multiple self-contained pipelines with different stacks — see how other engineers structure their repos and Docker Compose setups |
+| [airbytehq/quickstarts](https://github.com/airbytehq/quickstarts) | 214 | Airbyte + dbt + BI quickstart templates — if you want to extend the capstone with a managed ingestion layer |

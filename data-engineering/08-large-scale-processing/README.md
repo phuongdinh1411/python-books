@@ -556,6 +556,17 @@ Write checks for: not_null, unique, range, referential integrity.
 
 ---
 
+## 🐙 GitHub Practice Repos
+
+| Repo | ⭐ | What to do |
+|------|----|-----------|
+| [delta-io/delta-examples](https://github.com/delta-io/delta-examples) | 242 | Official runnable code for every Delta Lake feature in this pillar: MERGE, time travel, schema evolution, Change Data Feed, Z-ORDER, delta-rs |
+| [databricks/devrel](https://github.com/databricks/devrel) | 736 | Databricks Tech Talk notebooks — Delta Lake internals, Unity Catalog, Photon engine deep-dives from the Delta team itself |
+| [ssp-data/practical-data-engineering](https://github.com/ssp-data/practical-data-engineering) | 833 | End-to-end project: scrape → Delta Lake → dbt → Trino — see the full Bronze/Silver/Gold pattern in a different domain |
+| [shiningflash/data-engineering-practice-problems](https://github.com/shiningflash/data-engineering-practice-problems) | 14 | **"Schema Drift"** and **"Data Hygiene"** scenarios are good tests for the schema enforcement + quarantine patterns in this pillar |
+
+---
+
 ## 🔗 Key Links
 
 - https://docs.delta.io/latest/index.html

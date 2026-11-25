@@ -755,6 +755,19 @@ Verify the target table has the same number of rows (upsert, not append).
 
 ---
 
+## 🐙 GitHub Practice Repos
+
+| Repo | ⭐ | What to do |
+|------|----|-----------|
+| [DataTalksClub/data-engineering-zoomcamp](https://github.com/DataTalksClub/data-engineering-zoomcamp) | 47k | **Weeks 02 & 04** — Airflow/Kestra orchestration homework + dbt analytics engineering module with NYC Taxi dataset |
+| [dbt-labs/jaffle-shop-classic](https://github.com/dbt-labs/jaffle-shop-classic) | 543 | The official dbt "hello world" project — staging models, marts, schema tests, seeds. Compare your Pillar 5 dbt project structure against this |
+| [josephmachado/data_engineering_best_practices](https://github.com/josephmachado/data_engineering_best_practices) | 228 | Sample project showing idempotency, CI/CD, data quality, alerting — the production-readiness checklist in code |
+| [alanchn31/Data-Engineering-Projects](https://github.com/alanchn31/Data-Engineering-Projects) | 1.1k | Multiple self-contained pipelines (Airflow + Postgres, Spark + S3) — see alternative pipeline design patterns |
+| [josephmachado/socialetl](https://github.com/josephmachado/socialetl) | 54 | Pipeline design patterns: fan-out, retry, idempotency — maps to the "Pipeline Properties" section |
+| [shiningflash/data-engineering-practice-problems](https://github.com/shiningflash/data-engineering-practice-problems) | 14 | "ETL Reliability" scenario — jobs that silently skip records; "Schema Drift" scenario — JSON fields added mid-release |
+
+---
+
 ## 🔗 Key Links
 
 - https://airflow.apache.org/docs/apache-airflow/stable/

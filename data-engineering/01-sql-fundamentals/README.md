@@ -787,6 +787,16 @@ between consecutive orders.
 
 ---
 
+## 🐙 GitHub Practice Repos
+
+| Repo | ⭐ | What to do |
+|------|----|-----------|
+| [danielbeach/data-engineering-practice](https://github.com/danielbeach/data-engineering-practice) | 3k | **Exercises 1–5** (download files, web scraping, JSON→CSV, Postgres data modeling) — all directly reinforce this pillar |
+| [NUKnightLab/sql-mysteries](https://github.com/NUKnightLab/sql-mysteries) | 2.3k | Solve the SQL murder mystery after finishing this pillar — covers JOINs, subqueries, aggregation in a narrative format |
+| [shiningflash/data-engineering-practice-problems](https://github.com/shiningflash/data-engineering-practice-problems) | 14 | Real-world broken-data scenarios (bad CSVs, schema drift, silent ETL skips) — good stretch problems after the basics |
+
+---
+
 ## 🔗 Key Links
 
 - https://sqlzoo.net/

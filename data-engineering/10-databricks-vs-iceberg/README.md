@@ -1336,6 +1336,16 @@ Insert 1 year of data. Then:
 
 ---
 
+## 🐙 GitHub Practice Repos
+
+| Repo | ⭐ | What to do |
+|------|----|-----------|
+| [delta-io/delta-examples](https://github.com/delta-io/delta-examples) | 242 | Runnable code for every Delta Lake feature: MERGE, time travel, schema evolution, Change Data Feed, delta-rs (Python without Spark) |
+| [databricks/devrel](https://github.com/databricks/devrel) | 736 | Official Databricks Tech Talk notebooks — Delta Lake internals, Liquid Clustering, Unity Catalog, Photon engine — from the people who built these |
+| [DataTalksClub/data-engineering-zoomcamp](https://github.com/DataTalksClub/data-engineering-zoomcamp) | 47k | **Week 05** (Data Platforms) covers the open table format landscape from a practitioner perspective |
+
+---
+
 ## 🔗 Key Links
 
 - https://delta.io/ — Delta Lake home

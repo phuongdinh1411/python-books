@@ -571,6 +571,20 @@ Benchmark and compare memory usage and execution time.
 
 ---
 
+## 🐙 GitHub Practice Repos
+
+| Repo | ⭐ | What to do |
+|------|----|-----------|
+| [danielbeach/data-engineering-practice](https://github.com/danielbeach/data-engineering-practice) | 3k | **Exercises 6, 7, 9** — PySpark ingestion, PySpark built-in functions, Polars lazy computation |
+| [josephmachado/efficient_data_processing_spark](https://github.com/josephmachado/efficient_data_processing_spark) | 397 | Deep-dives into broadcast joins, partitioning, caching, skew, Catalyst optimizer — the Spark optimization chapter in runnable code |
+| [DataTalksClub/data-engineering-zoomcamp](https://github.com/DataTalksClub/data-engineering-zoomcamp) | 47k | **Week 06** — batch processing homework with NYC Taxi data in Spark |
+| [databricks/devrel](https://github.com/databricks/devrel) | 736 | Databricks Tech Talk notebooks on Structured Streaming, Delta Lake internals, Photon engine — official deep-dives |
+| [subhamkharwal/pyspark-zero-to-hero](https://github.com/subhamkharwal/pyspark-zero-to-hero) | 171 | PySpark basics → advanced with YouTube series — extra drills for each DataFrame operation in this pillar |
+| [mrn-aglic/pyspark-playground](https://github.com/mrn-aglic/pyspark-playground) | 93 | PySpark DataFrame patterns, joins, UDFs — quick lookup reference for syntax edge cases |
+| [subhamkharwal/ease-with-apache-spark](https://github.com/subhamkharwal/ease-with-apache-spark) | 56 | Daily Spark tips and workarounds — edge cases not covered in the official docs |
+
+---
+
 ## 🔗 Key Links
 
 - https://spark.apache.org/docs/latest/api/python/

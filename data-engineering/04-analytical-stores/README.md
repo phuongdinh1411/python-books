@@ -611,6 +611,15 @@ Take the e-commerce schema from Pillar 1 and transform it into a star schema:
 
 ---
 
+## 🐙 GitHub Practice Repos
+
+| Repo | ⭐ | What to do |
+|------|----|-----------|
+| [danielbeach/data-engineering-practice](https://github.com/danielbeach/data-engineering-practice) | 3k | **Exercises 8 & 9** — DuckDB analytics + Polars lazy computation map directly to this pillar |
+| [DataTalksClub/data-engineering-zoomcamp](https://github.com/DataTalksClub/data-engineering-zoomcamp) | 47k | **Week 03** (BigQuery data warehouse) — the cloud-native columnar store perspective (partitioning, clustering, approximate aggregates) |
+
+---
+
 ## 🔗 Key Links
 
 - https://duckdb.org/docs/

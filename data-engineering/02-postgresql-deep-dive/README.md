@@ -698,6 +698,15 @@ run VACUUM, and verify cleanup in `pg_stat_user_tables`.
 
 ---
 
+## 🐙 GitHub Practice Repos
+
+| Repo | ⭐ | What to do |
+|------|----|-----------|
+| [danielbeach/data-engineering-practice](https://github.com/danielbeach/data-engineering-practice) | 3k | **Exercise 5** (data modeling in Postgres) maps exactly to this pillar — schema design, indexes, Python + psycopg2 |
+| [datastacktv/data-engineer-roadmap](https://github.com/datastacktv/data-engineer-roadmap) | 12.8k | Use the visual roadmap to self-assess PostgreSQL depth vs target role requirements |
+
+---
+
 ## 🔗 Key Links
 
 - https://www.postgresql.org/docs/current/indexes.html

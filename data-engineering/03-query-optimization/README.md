@@ -491,6 +491,15 @@ Rewrite these queries to be optimizer-friendly:
 
 ---
 
+## 🐙 GitHub Practice Repos
+
+| Repo | ⭐ | What to do |
+|------|----|-----------|
+| [danielbeach/data-engineering-practice](https://github.com/danielbeach/data-engineering-practice) | 3k | **Exercise 5** — after creating the schema, use `EXPLAIN ANALYZE` on the queries you write to practice reading plans |
+| [shiningflash/data-engineering-practice-problems](https://github.com/shiningflash/data-engineering-practice-problems) | 14 | The "Rolling Analytics" scenario (continuous sensor feeds) is a good stress-test for query optimization under live load |
+
+---
+
 ## 🔗 Key Links
 
 - https://use-the-index-luke.com/

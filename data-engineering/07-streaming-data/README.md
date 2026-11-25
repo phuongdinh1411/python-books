@@ -688,6 +688,16 @@ if any partition's lag exceeds 10,000 messages.
 
 ---
 
+## 🐙 GitHub Practice Repos
+
+| Repo | ⭐ | What to do |
+|------|----|-----------|
+| [DataTalksClub/data-engineering-zoomcamp](https://github.com/DataTalksClub/data-engineering-zoomcamp) | 47k | **Week 07** — Kafka + Flink streaming homework; the most structured streaming practice available for free |
+| [alanchn31/Data-Engineering-Projects](https://github.com/alanchn31/Data-Engineering-Projects) | 1.1k | Kafka + Cassandra project — see an alternative consumer/sink pattern beyond Postgres |
+| [shiningflash/data-engineering-practice-problems](https://github.com/shiningflash/data-engineering-practice-problems) | 14 | **"Late Data"** scenario (10 GB IoT logs arriving out of order) maps exactly to the watermark section of this pillar |
+
+---
+
 ## 🔗 Key Links
 
 - https://kafka.apache.org/documentation/

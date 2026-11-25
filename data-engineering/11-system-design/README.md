@@ -868,6 +868,18 @@ Spark vs single-machine, storage tier optimization
 
 ---
 
+## 🐙 GitHub Practice Repos
+
+| Repo | ⭐ | What to do |
+|------|----|-----------|
+| [andkret/Cookbook](https://github.com/andkret/Cookbook) | 15.6k | The "Platform & Tools" and "Stream Processing" sections map directly to the system design narratives in this pillar — read before interviews |
+| [datastacktv/data-engineer-roadmap](https://github.com/datastacktv/data-engineer-roadmap) | 12.8k | Use the visual roadmap as a self-check: can you answer questions on every node? Gaps here = interview weak points |
+| [kislerdm/data-engineering-interviews](https://github.com/kislerdm/data-engineering-interviews) | 67 | Interview Q&A collection for DE roles — quick drill on common system design questions |
+| [datadriven-io/data-engineering-interview-handbook](https://github.com/datadriven-io/data-engineering-interview-handbook) | 24 | Airflow, SQL, Kafka, Spark interview questions — use alongside the self-check questions in this pillar |
+| [josephmachado/socialetl](https://github.com/josephmachado/socialetl) | 54 | Pipeline design patterns: fan-out, retry, idempotency in real code — bridges theory (this pillar) to implementation |
+
+---
+
 ## 🔗 Key Links
 
 - https://dataintensive.net/ — DDIA (the bible)
