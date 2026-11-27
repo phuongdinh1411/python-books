@@ -1,13 +1,29 @@
-# Building a Production-Grade PostgreSQL-Backed Async Queue from Scratch
+# Building a PostgreSQL-Backed Async Job Queue from Scratch
 
-> **Level:** Intermediate → Production  
+> **Level:** Intermediate → Advanced  
 > **Python:** 3.11+  
 > **Dependencies:** `asyncpg>=0.29`, `fastapi>=0.111`, `uvicorn[standard]`, `croniter`, `python-dotenv`, `pytest`, `pytest-asyncio`  
 > **What you will build:** A fully persistent, ACID-safe distributed async job queue backed
 > by PostgreSQL — with schema migrations, `SELECT FOR UPDATE SKIP LOCKED` atomic dequeue,
 > worker pool, heartbeat, stuck-job reaper, retries with exponential backoff, dead-letter queue,
 > LISTEN/NOTIFY zero-latency delivery, cron scheduler, structured logging, Prometheus metrics,
-> FastAPI admin API, graceful shutdown, and a full test suite.
+> FastAPI admin API, graceful shutdown, and a test suite.
+>
+> **Status:** teaching implementation. For real systems consider `procrastinate`, `pgmq`, `river` (Go),
+> or `graphile-worker` — they implement the same ideas with more testing.
+
+## In 60 seconds
+
+- **Claim** a job with one statement: `UPDATE … WHERE id = (SELECT … FOR UPDATE SKIP LOCKED LIMIT 1)`.
+  Row locks make concurrent claims safe; `SKIP LOCKED` keeps workers from blocking on each other.
+- **Every claim gets a fresh `lease_token`.** Every later state change (`done`, `retry`, `DLQ`) must match
+  `job_id AND status='running' AND lease_token`. Without this, a slow worker whose job was reaped and
+  re-claimed can overwrite the newer attempt's result (a *stale write*).
+- **Delivery is at-least-once.** A crash after the side effect but before `mark_done` → the reaper re-queues → it
+  runs again. Make tasks idempotent; if the side effect is in the *same* database, do it in the same
+  transaction as `mark_done` to get exactly-once effects.
+- **Trade-off vs Redis:** transactional with your data, queryable with SQL, simpler ops; lower throughput,
+  table/index bloat from churn (tune autovacuum, delete or partition finished jobs).
 
 ---
 
@@ -34,11 +50,15 @@
 19. [Admin API (FastAPI)](#19-admin-api-fastapi)
 20. [Graceful Shutdown](#20-graceful-shutdown)
 21. [Full Wiring — `app.py`](#21-full-wiring--apppy)
-22. [Tests](#22-tests)
-23. [Docker & docker-compose](#23-docker--docker-compose)
-24. [Running the Project](#24-running-the-project)
-25. [Operational SQL Runbook](#25-operational-sql-runbook)
-26. [Production Checklist](#26-production-checklist)
+22. [Example Tasks & Main](#22-example-tasks--main)
+23. [Tests](#23-tests)
+24. [`requirements.txt`](#24-requirementstxt)
+25. [Docker & docker-compose](#25-docker--docker-compose)
+26. [Running the Project](#26-running-the-project)
+27. [Operational SQL Runbook](#27-operational-sql-runbook)
+28. [LISTEN/NOTIFY Integration Test](#28-listennotify-integration-test)
+29. [Concurrency Test — No Duplicate Dequeue](#29-concurrency-test--no-duplicate-dequeue)
+30. [Guarantees and Limits](#30-guarantees-and-limits)
 
 ---
 
@@ -47,13 +67,13 @@
 | Concern | PostgreSQL Queue |
 |---|---|
 | No extra infrastructure | ✅ You already have Postgres |
-| ACID job safety | ✅ Jobs never duplicated or lost on crash |
+| ACID job safety | ✅ Committed jobs are not lost; claims are atomic (re-runs after crashes are still possible) |
 | Full audit trail | ✅ Query job history with SQL forever |
 | Dashboard for free | ✅ psql, DBeaver, Grafana, Metabase |
 | Delayed / scheduled jobs | ✅ `run_at` column, no extra scheduler needed |
 | Distributed workers | ✅ SKIP LOCKED handles concurrent dequeue safely |
 | Rate limiting | ✅ SQL `COUNT` + `WHERE` |
-| Throughput ceiling | ⚠️ ~1,000–5,000 jobs/sec — use Redis for more |
+| Throughput ceiling | ⚠️ Lower than Redis; depends on hardware, job size, and vacuum — measure before committing |
 
 ---
 
@@ -162,7 +182,7 @@ pgqueue/
 ├── heartbeat.py        # heartbeat emitter + stuck-job reaper
 ├── notify.py           # LISTEN/NOTIFY — zero-latency job pickup
 ├── retry.py            # RetryPolicy + backoff
-├── results.py          # mark_done, mark_failed, get_result, wait_for_result
+├── results.py          # mark_done, schedule_retry (lease-guarded), get_result
 ├── dlq.py              # DLQ helpers
 ├── cron.py             # Cron scheduler
 ├── logging_setup.py    # structured JSON logging
@@ -279,6 +299,7 @@ class Job:
     result:       Any         = None
     error:        str | None  = None
     worker_id:    str | None  = None
+    lease_token:  str | None  = None   # proof of the current claim
     heartbeat_at: datetime | None = None
 
     @property
@@ -349,6 +370,7 @@ CREATE TABLE IF NOT EXISTS pgqueue_jobs (
 
     -- worker tracking
     worker_id       TEXT,
+    lease_token     UUID,           -- new value on every claim; guards all later updates
     heartbeat_at    TIMESTAMPTZ
 );
 """
@@ -361,19 +383,16 @@ CREATE TABLE IF NOT EXISTS pgqueue_dlq (
 """
 
 INDEXES = """
--- Primary dequeue index: covers the WHERE + ORDER BY in the SKIP LOCKED query
+-- Primary dequeue index: matches the WHERE + ORDER BY of the SKIP LOCKED query.
+-- Partial-index predicates must be IMMUTABLE, so `run_at <= NOW()` cannot go
+-- here (PostgreSQL rejects it); run_at is checked as a filter on the small
+-- runnable subset instead.
 CREATE INDEX IF NOT EXISTS idx_pgqueue_dequeue
     ON pgqueue_jobs (queue, priority ASC, created_at ASC)
-    WHERE status IN ('pending','retrying') AND run_at <= NOW();
+    INCLUDE (run_at)
+    WHERE status IN ('pending','retrying');
 
--- Scheduled jobs: quickly find not-yet-due jobs
-CREATE INDEX IF NOT EXISTS idx_pgqueue_scheduled
-    ON pgqueue_jobs (run_at)
-    WHERE status = 'pending' AND run_at > NOW();
-
--- Lookup by job_id (result fetching, admin API)
-CREATE INDEX IF NOT EXISTS idx_pgqueue_job_id
-    ON pgqueue_jobs (job_id);
+-- job_id already has an index via its UNIQUE constraint — no extra index needed.
 
 -- Stuck-job reaper: find running jobs with expired heartbeat
 CREATE INDEX IF NOT EXISTS idx_pgqueue_heartbeat
@@ -636,6 +655,7 @@ async def enqueue_many(
 ```python
 # pgqueue/dequeue.py
 from __future__ import annotations
+import json
 import logging
 from typing import Any
 
@@ -663,11 +683,13 @@ SET
     status       = 'running',
     started_at   = NOW(),
     worker_id    = $2,
+    lease_token  = gen_random_uuid(),
     heartbeat_at = NOW()
 WHERE id = (SELECT id FROM claimed)
 RETURNING
     id,
     job_id,
+    lease_token,
     func_name,
     args,
     kwargs,
@@ -702,14 +724,15 @@ async def dequeue(
     job = Job(
         job_id=row["job_id"],
         func_name=row["func_name"],
-        args=list(row["args"]),
-        kwargs=dict(row["kwargs"]),
+        args=json.loads(row["args"]),      # asyncpg returns jsonb as str
+        kwargs=json.loads(row["kwargs"]),  # unless a type codec is registered
         queue=row["queue"],
         priority=row["priority"],
         attempt=row["attempt"],
         max_retries=row["max_retries"],
         status=JobStatus.RUNNING,
         worker_id=worker_id,
+        lease_token=str(row["lease_token"]),
     )
     return job
 ```
@@ -735,7 +758,7 @@ from .config import Config
 from .dequeue import dequeue
 from .models import Job, JobStatus
 from .retry import RetryPolicy
-from .results import mark_done, mark_failed, schedule_retry
+from .results import mark_done, schedule_retry
 from .dlq import move_to_dlq
 from .metrics import Metrics
 
@@ -786,14 +809,11 @@ class WorkerPool:
             },
         )
         while self._running:
-            if self._semaphore._value == 0:
-                # At capacity — wait until a slot frees
-                await asyncio.sleep(0.05)
-                continue
-
+            await self._semaphore.acquire()          # claim only when a slot is free
             job = await dequeue(self._pool, self._cfg.QUEUE_NAME, self._worker_id)
 
             if job is None:
+                self._semaphore.release()
                 # Queue empty — wait for NOTIFY or poll interval
                 self._wakeup.clear()
                 try:
@@ -810,6 +830,7 @@ class WorkerPool:
             )
             self._active.add(task)
             task.add_done_callback(self._active.discard)
+            task.add_done_callback(lambda _: self._semaphore.release())
 
         # Drain remaining in-flight jobs
         if self._active:
@@ -819,52 +840,54 @@ class WorkerPool:
         logger.info("worker pool stopped", extra={"worker_id": self._worker_id})
 
     async def _handle(self, job: Job) -> None:
-        async with self._semaphore:
-            func = self._functions.get(job.func_name)
-            self._metrics.job_started(job.func_name)
-            start = time.monotonic()
+        func = self._functions.get(job.func_name)
+        self._metrics.job_started(job.func_name)
+        start = time.monotonic()
 
-            if func is None:
-                job.error = f"Unknown function: {job.func_name}"
-                await mark_failed(self._pool, job.job_id, job.error)
-                await move_to_dlq(self._pool, job.job_id, job.error)
-                self._metrics.job_dlq(job.func_name)
+        if func is None:
+            job.error = f"Unknown function: {job.func_name}"
+            await move_to_dlq(self._pool, job, job.error)
+            self._metrics.job_dlq(job.func_name)
+            return
+
+        logger.info(
+            "job started",
+            extra={
+                "job_id":    job.job_id,
+                "func":      job.func_name,
+                "attempt":   job.attempt,
+                "worker_id": self._worker_id,
+            },
+        )
+
+        try:
+            result = await asyncio.wait_for(
+                func(*job.args, **job.kwargs),
+                timeout=self._cfg.JOB_TIMEOUT,
+            )
+            duration_ms = (time.monotonic() - start) * 1000
+            if not await mark_done(self._pool, job, result, duration_ms):
+                # Our lease was revoked (reaped, then re-claimed elsewhere).
+                # The newer attempt owns the row; do not overwrite it.
+                logger.warning("lease lost — result discarded", extra={"job_id": job.job_id})
                 return
-
+            self._metrics.job_done(job.func_name, duration_ms)
             logger.info(
-                "job started",
+                "job done",
                 extra={
-                    "job_id":    job.job_id,
-                    "func":      job.func_name,
-                    "attempt":   job.attempt,
-                    "worker_id": self._worker_id,
+                    "job_id":      job.job_id,
+                    "func":        job.func_name,
+                    "duration_ms": round(duration_ms, 2),
                 },
             )
 
-            try:
-                result = await asyncio.wait_for(
-                    func(*job.args, **job.kwargs),
-                    timeout=self._cfg.JOB_TIMEOUT,
-                )
-                duration_ms = (time.monotonic() - start) * 1000
-                await mark_done(self._pool, job.job_id, result, duration_ms)
-                self._metrics.job_done(job.func_name, duration_ms)
-                logger.info(
-                    "job done",
-                    extra={
-                        "job_id":      job.job_id,
-                        "func":        job.func_name,
-                        "duration_ms": round(duration_ms, 2),
-                    },
-                )
+        except asyncio.TimeoutError:
+            job.error = f"Timeout after {self._cfg.JOB_TIMEOUT}s"
+            await self._handle_failure(job)
 
-            except asyncio.TimeoutError:
-                job.error = f"Timeout after {self._cfg.JOB_TIMEOUT}s"
-                await self._handle_failure(job)
-
-            except Exception as exc:
-                job.error = f"{type(exc).__name__}: {exc}"
-                await self._handle_failure(job)
+        except Exception as exc:
+            job.error = f"{type(exc).__name__}: {exc}"
+            await self._handle_failure(job)
 
     async def _handle_failure(self, job: Job) -> None:
         logger.warning(
@@ -888,11 +911,10 @@ class WorkerPool:
                     "backoff_s": round(backoff, 2),
                 },
             )
-            await schedule_retry(self._pool, job.job_id, job.attempt + 1, backoff, job.error)
+            await schedule_retry(self._pool, job, job.attempt + 1, backoff, job.error)
         else:
-            await mark_failed(self._pool, job.job_id, job.error)
-            await move_to_dlq(self._pool, job.job_id, job.error)
-            self._metrics.job_dlq(job.func_name)
+            if await move_to_dlq(self._pool, job, job.error):
+                self._metrics.job_dlq(job.func_name)
 
     def stop(self) -> None:
         self._running = False
@@ -972,20 +994,21 @@ class StuckJobReaper:
             await self._reap()
 
     async def _reap(self) -> None:
-        threshold = self._cfg.STUCK_THRESHOLD    # e.g. "2 minutes"
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
-                f"""
+                """
                 UPDATE pgqueue_jobs
                 SET
                     status       = 'pending',
                     worker_id    = NULL,
+                    lease_token  = NULL,      -- revokes the old claim
                     heartbeat_at = NULL,
                     started_at   = NULL
                 WHERE status       = 'running'
-                  AND heartbeat_at < NOW() - INTERVAL '{threshold}'
+                  AND heartbeat_at < NOW() - $1::text::interval  -- bound parameter, not f-string
                 RETURNING job_id, func_name, worker_id
-                """
+                """,
+                self._cfg.STUCK_THRESHOLD,   # e.g. "2 minutes"
             )
         if rows:
             for row in rows:
@@ -1039,13 +1062,26 @@ from datetime import datetime, timezone
 
 import asyncpg
 
+from .models import Job
+
 logger = logging.getLogger(__name__)
 
 
-async def move_to_dlq(pool: asyncpg.Pool, job_id: str, error: str) -> None:
-    """Copy the job to pgqueue_dlq and mark it as failed — in one transaction."""
+async def move_to_dlq(pool: asyncpg.Pool, job: Job, error: str) -> bool:
+    """Mark failed + copy to pgqueue_dlq in one transaction, only if we still hold the lease."""
     async with pool.acquire() as conn:
         async with conn.transaction():
+            updated = await conn.fetchval(
+                """
+                UPDATE pgqueue_jobs
+                SET    status = 'failed', error = $3, finished_at = NOW(), lease_token = NULL
+                WHERE  job_id = $1 AND status = 'running' AND lease_token = $2::uuid
+                RETURNING job_id
+                """,
+                job.job_id, job.lease_token, error,
+            )
+            if updated is None:
+                return False                      # stale worker: lease lost
             await conn.execute(
                 """
                 INSERT INTO pgqueue_dlq
@@ -1054,19 +1090,10 @@ async def move_to_dlq(pool: asyncpg.Pool, job_id: str, error: str) -> None:
                 WHERE  job_id = $1
                 ON CONFLICT (job_id) DO NOTHING
                 """,
-                job_id,
+                job.job_id,
             )
-            await conn.execute(
-                """
-                UPDATE pgqueue_jobs
-                SET    status      = 'failed',
-                       error       = $2,
-                       finished_at = NOW()
-                WHERE  job_id = $1
-                """,
-                job_id, error,
-            )
-    logger.error("job moved to DLQ", extra={"job_id": job_id, "error": error})
+    logger.error("job moved to DLQ", extra={"job_id": job.job_id, "error": error})
+    return True
 
 
 async def list_dlq(pool: asyncpg.Pool, queue: str = "default", limit: int = 100) -> list[dict]:
@@ -1358,61 +1385,53 @@ from typing import Any
 
 import asyncpg
 
+from .models import Job
+
 logger = logging.getLogger(__name__)
 
 
-async def mark_done(
-    pool: asyncpg.Pool, job_id: str, result: Any, duration_ms: float
-) -> None:
-    async with pool.acquire() as conn:
-        await conn.execute(
-            """
-            UPDATE pgqueue_jobs
-            SET    status       = 'done',
-                   result       = $2::jsonb,
-                   finished_at  = NOW()
-            WHERE  job_id = $1
-            """,
-            job_id,
-            json.dumps({"value": result}, default=str),
-        )
+# Every transition out of 'running' is guarded by the claim's lease_token.
+# A worker whose lease was revoked (reaper) gets False back and must stop:
+# the row now belongs to a newer attempt.
+LEASE_GUARD = "job_id = $1 AND status = 'running' AND lease_token = $2::uuid"
 
 
-async def mark_failed(pool: asyncpg.Pool, job_id: str, error: str) -> None:
+async def mark_done(pool: asyncpg.Pool, job: Job, result: Any, duration_ms: float) -> bool:
     async with pool.acquire() as conn:
-        await conn.execute(
-            """
+        row = await conn.fetchval(
+            f"""
             UPDATE pgqueue_jobs
-            SET    status      = 'failed',
-                   error       = $2,
-                   finished_at = NOW()
-            WHERE  job_id = $1
+            SET    status = 'done', result = $3::jsonb, finished_at = NOW(),
+                   lease_token = NULL
+            WHERE  {LEASE_GUARD}
+            RETURNING job_id
             """,
-            job_id, error,
+            job.job_id, job.lease_token,
+            json.dumps({"value": result, "duration_ms": duration_ms}, default=str),
         )
+    return row is not None
 
 
 async def schedule_retry(
     pool: asyncpg.Pool,
-    job_id: str,
+    job: Job,
     new_attempt: int,
     backoff_seconds: float,
     error: str,
-) -> None:
+) -> bool:
     run_at = datetime.now(timezone.utc) + timedelta(seconds=backoff_seconds)
     async with pool.acquire() as conn:
-        await conn.execute(
-            """
+        row = await conn.fetchval(
+            f"""
             UPDATE pgqueue_jobs
-            SET    status    = 'retrying',
-                   attempt   = $2,
-                   run_at    = $3,
-                   error     = $4,
-                   worker_id = NULL
-            WHERE  job_id = $1
+            SET    status = 'retrying', attempt = $3, run_at = $4, error = $5,
+                   worker_id = NULL, lease_token = NULL
+            WHERE  {LEASE_GUARD}
+            RETURNING job_id
             """,
-            job_id, new_attempt, run_at, error,
+            job.job_id, job.lease_token, new_attempt, run_at, error,
         )
+    return row is not None
 
 
 async def get_result(pool: asyncpg.Pool, job_id: str) -> dict | None:
@@ -2322,7 +2341,7 @@ ORDER BY pg_total_relation_size(relid) DESC;
 
 ---
 
-## 29. LISTEN/NOTIFY Integration Test
+## 28. LISTEN/NOTIFY Integration Test
 
 ```python
 # pgqueue/tests/test_notify.py
@@ -2364,7 +2383,7 @@ async def test_notify_wakes_listener(pg_dsn: str):
 
 ---
 
-## 30. Concurrency Test — No Duplicate Dequeue
+## 29. Concurrency Test — No Duplicate Dequeue
 
 ```python
 # pgqueue/tests/test_concurrent_dequeue.py
@@ -2420,28 +2439,20 @@ async def test_no_duplicate_dequeue():
 
 ---
 
-## 28. Production Checklist
+## 30. Guarantees and Limits
 
-| Concern | Implementation |
-|---|---|
-| ACID job safety — no duplicates | ✅ `SELECT FOR UPDATE SKIP LOCKED` |
-| Jobs survive process crash | ✅ PostgreSQL WAL — ACID guaranteed |
-| Jobs survive worker crash | ✅ Heartbeat + StuckJobReaper |
-| Multi-machine workers | ✅ All workers point at same Postgres |
-| Delayed / scheduled jobs | ✅ `run_at` column + dequeue filter |
-| Cron recurring jobs | ✅ CronScheduler + advisory lock (single leader) |
-| Retry with backoff | ✅ Full-jitter exponential backoff |
-| Dead-letter queue | ✅ `pgqueue_dlq` table |
-| DLQ admin (retry/purge) | ✅ FastAPI admin endpoints |
-| Zero-latency job pickup | ✅ LISTEN/NOTIFY trigger |
-| Stuck job recovery | ✅ Heartbeat + Reaper |
-| Observability | ✅ Structured JSON logs + Prometheus metrics |
-| SQL queries on jobs | ✅ Full SQL — 27 operational queries above |
-| Connection pooling | ✅ asyncpg pool with min/max configurable |
-| Schema migrations | ✅ Idempotent migration runner |
-| Test suite | ✅ Unit + integration + concurrency tests |
-| Containerisation | ✅ Dockerfile + docker-compose |
-| Config management | ✅ All tunables via env vars |
-| Graceful shutdown | ✅ SIGINT/SIGTERM + configurable drain timeout |
-| Cron leader election | ✅ PostgreSQL advisory lock |
-| Table maintenance | ✅ Operational SQL runbook above |
+| Concern | What this implementation does | Limit |
+|---|---|---|
+| Concurrent claims | `FOR UPDATE SKIP LOCKED` inside one `UPDATE` → one claimant per job | — |
+| Stale workers | `lease_token` guard on every completion/retry/DLQ update | Side effects already performed by the stale worker are not undone → idempotency |
+| Delivery | At-least-once | Crash between side effect and `mark_done` → re-run |
+| Worker crash | Heartbeat + reaper after `STUCK_THRESHOLD` | Recovery latency ≈ threshold + reaper interval |
+| Delayed jobs | `run_at` filter in dequeue | Polling granularity = `POLL_INTERVAL` unless woken by NOTIFY |
+| Zero-latency pickup | LISTEN/NOTIFY trigger | NOTIFY is a hint, not a queue: missed notifications are covered by polling |
+| Cron | Advisory-lock leader | Lock is per-session; a dropped connection hands leadership over |
+| Table health | Runbook SQL | High churn → bloat; delete/partition finished jobs, tune autovacuum |
+| Throughput | Fine for most back-office workloads | Hot single table; measure before choosing over Redis/Kafka |
+
+**Say this in an interview:** "`SKIP LOCKED` solves concurrent *claiming*. It does not solve *stale completion*:
+if a job is reaped and re-claimed, the original worker can still write. I fence every state transition
+with a per-claim lease token, and keep handlers idempotent because delivery is at-least-once."

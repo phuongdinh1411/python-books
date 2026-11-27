@@ -1,12 +1,28 @@
-# Building a Production-Grade Redis-Backed Async Queue — `arq` Style
+# Building a Redis-Backed Async Job Queue — `arq` Style
 
-> **Level:** Intermediate → Production  
+> **Level:** Intermediate → Advanced  
 > **Python:** 3.11+  
 > **Dependencies:** `redis[asyncio]>=5.0`, `msgpack>=1.0`, `python-dotenv`, `pytest`, `pytest-asyncio`  
 > **What you will build:** A fully persistent, distributed async job queue backed by Redis —
 > with connection resilience, job serialisation, worker pool, exponential-backoff retries,
-> delayed/scheduled jobs, dead-letter queue, Lua-atomic dequeue, heartbeat, structured logging,
-> Prometheus metrics, a FastAPI admin API, graceful shutdown, and a full test suite.
+> delayed/scheduled jobs, dead-letter queue, reliable (crash-safe) dequeue, heartbeat-based recovery,
+> structured logging, Prometheus metrics, a FastAPI admin API, graceful shutdown, and a test suite.
+>
+> **Status:** teaching implementation. It has not been load- or chaos-tested. For real systems use
+> `arq`, `rq`, Celery, or a managed queue; build this to understand *why* those tools work the way they do.
+
+## In 60 seconds
+
+- **Delivery guarantee: at-least-once.** A job can run twice (worker crash after the side effect,
+  before the ack). Task functions must be **idempotent**.
+- **Never pop-and-forget.** `BRPOP` deletes the job before anyone records that a worker owns it, so a crash loses it.
+  Instead, `BLMOVE` atomically moves it into a per-worker *processing list*; it is removed
+  (acknowledged) only after the outcome is durably recorded.
+- **Recovery = heartbeat + processing lists.** If a worker's heartbeat key expires, the reaper moves
+  everything in that worker's processing list back to the queue.
+- **Multi-key read-modify-write needs Lua** (or `WATCH`). A pipeline/`MULTI` cannot branch on values read inside it.
+- **Redis config matters:** `maxmemory-policy noeviction` (never evict queue data) and AOF
+  (`appendfsync everysec` can lose ~1 s of writes on a power failure).
 
 ---
 
@@ -21,7 +37,7 @@
 7. [Redis Connection & Resilience](#7-redis-connection--resilience)
 8. [Job Serialisation](#8-job-serialisation)
 9. [Enqueue](#9-enqueue)
-10. [Worker — BRPOP Loop](#10-worker--brpop-loop)
+10. [Worker — Reliable Dequeue Loop](#10-worker--reliable-dequeue-loop)
 11. [Heartbeat & Stuck-Job Reaper](#11-heartbeat--stuck-job-reaper)
 12. [Scheduler — Delayed Jobs](#12-scheduler--delayed-jobs)
 13. [Retry Policy](#13-retry-policy)
@@ -32,10 +48,12 @@
 18. [Admin API (FastAPI)](#18-admin-api-fastapi)
 19. [Graceful Shutdown](#19-graceful-shutdown)
 20. [Full Wiring — `app.py`](#20-full-wiring--apppy)
-21. [Tests](#21-tests)
-22. [Docker & docker-compose](#22-docker--docker-compose)
-23. [Running the Project](#23-running-the-project)
-24. [Production Checklist](#24-production-checklist)
+21. [Example Tasks & Main](#21-example-tasks--main)
+22. [Tests](#22-tests)
+23. [`requirements.txt`](#23-requirementstxt)
+24. [Docker & docker-compose](#24-docker--docker-compose)
+25. [Running the Project](#25-running-the-project)
+26. [Guarantees and Limits](#26-guarantees-and-limits)
 
 ---
 
@@ -43,11 +61,12 @@
 
 | Problem | Redis solution |
 |---|---|
-| Lost on process crash | `appendonly yes` (AOF) — every write fsynced |
+| Lost on Redis restart | AOF persistence (`appendonly yes`); `appendfsync everysec` risks ~1 s of writes, `always` is safest but slowest |
 | Single machine limit | Workers on any machine that can reach Redis |
 | No delayed execution | `ZADD` sorted set with Unix timestamp as score |
 | No job history | `HSET job:{id}` stored with configurable TTL |
-| Polling overhead | `BRPOP` — workers block efficiently, 0 CPU while idle |
+| Polling overhead | `BLMOVE` — workers block efficiently, 0 CPU while idle |
+| Lost on worker crash | Per-worker processing list + heartbeat reaper (Section 11) |
 
 ---
 
@@ -56,7 +75,8 @@
 ```
 Key                            Type          Purpose
 ──────────────────────────────────────────────────────────────────────
-queue:{name}                   LIST          pending jobs  (LPUSH / BRPOP)
+queue:{name}                   LIST          pending jobs  (LPUSH / BLMOVE)
+queue:{name}:processing:{wid}  LIST          jobs claimed by worker {wid}, not yet acked
 queue:{name}:delayed           SORTED SET    scheduled jobs (score = run_at unix ts)
 queue:{name}:dlq               LIST          dead-letter jobs
 job:{job_id}                   HASH          metadata + status + result
@@ -64,13 +84,16 @@ worker:{worker_id}:heartbeat   STRING (EX)   liveness probe — expires every 30
 queue:{name}:rate:{func}       STRING        rolling rate-limit counter
 ```
 
-### Why LIST + BRPOP?
+### Why LIST + BLMOVE (the "reliable queue" pattern)?
 
 ```
-LPUSH  — producer pushes to left (O(1))
-BRPOP  — worker blocks on right (O(1))
-         Redis wakes the worker instantly when a job arrives
-         No polling loop, 0 wasted CPU
+LPUSH   — producer pushes to left (O(1))
+BLMOVE  — worker blocks on the right of queue:{name}; when a job arrives Redis
+          atomically moves it to the left of queue:{name}:processing:{wid} (O(1))
+LREM    — after the job's outcome is recorded, remove it from the processing list (ack)
+
+BRPOP would be simpler, but between "popped" and "status recorded" the job
+exists only in the worker's memory — a crash there loses it forever.
 ```
 
 ### Why SORTED SET for delayed jobs?
@@ -78,7 +101,7 @@ BRPOP  — worker blocks on right (O(1))
 ```
 score  = Unix timestamp at which job should run
 ZRANGEBYSCORE queue:delayed 0 <now>  → jobs ready to run
-Atomically moved to main queue by the Scheduler coroutine
+Moved to the main queue by a Lua script (find + remove + push in one atomic step)
 ```
 
 ---
@@ -95,9 +118,9 @@ Atomically moved to main queue by the Scheduler coroutine
                        │  Redis
      ┌─────────────────┼─────────────────┐
      │  queue:default  │                 │
-     │  [job_c|job_b|job_a]  ← BRPOP    │
+     │  [job_c|job_b|job_a]  ← BLMOVE   │
      └────────┬────────┘                 │
-   BRPOP      │                          │
+   BLMOVE → processing:{wid}             │
    ┌──────────▼─────────┐  ┌────────────▼──────────┐
    │  Worker Process 1  │  │  Worker Process 2      │
    │  (any machine)     │  │  (any machine)         │
@@ -107,19 +130,18 @@ Atomically moved to main queue by the Scheduler coroutine
               │                         │
               └─────────┬───────────────┘
                         │
-              HSET job:{id} status=done/failed
+              MULTI: HSET job:{id} status + LREM processing (ack)
               LPUSH queue:dlq  (on permanent failure)
 
 ┌───────────────────────────────────────────────────────────────┐
 │  SCHEDULER  (runs in every worker process)                    │
-│    every 0.5s: ZRANGEBYSCORE queue:delayed 0 <now>            │
-│               → pipeline: LPUSH + ZREM  (atomic)              │
+│    every 0.5s: Lua: ZRANGEBYSCORE + ZREM + LPUSH  (atomic)     │
 └───────────────────────────────────────────────────────────────┘
 
 ┌───────────────────────────────────────────────────────────────┐
 │  REAPER  (runs in every worker process)                       │
-│    every 60s: scan for jobs stuck in 'running' with           │
-│               heartbeat expired → re-enqueue                  │
+│    every 60s: for each processing list whose worker heartbeat │
+│               has expired → LMOVE every job back to the queue │
 └───────────────────────────────────────────────────────────────┘
 ```
 
@@ -134,7 +156,7 @@ arq_queue/
 ├── connection.py       # Redis pool, reconnect logic
 ├── serializer.py       # msgpack / JSON encode-decode
 ├── enqueue.py          # enqueue(), enqueue_many()
-├── worker.py           # Worker class — BRPOP loop
+├── worker.py           # Worker class — BLMOVE loop
 ├── heartbeat.py        # heartbeat emitter + stuck-job reaper
 ├── scheduler.py        # Scheduler — delayed → main queue
 ├── retry.py            # RetryPolicy + backoff
@@ -180,7 +202,7 @@ class Config:
 
     # Queue
     QUEUE_NAME:         str   = os.getenv("QUEUE_NAME", "default")
-    BRPOP_TIMEOUT:      float = float(os.getenv("BRPOP_TIMEOUT", "2"))   # seconds
+    BLOCK_TIMEOUT:      float = float(os.getenv("BLOCK_TIMEOUT", "2"))   # seconds
     CONCURRENCY:        int   = int(os.getenv("CONCURRENCY", "10"))
 
     # Jobs
@@ -197,7 +219,8 @@ class Config:
     HEARTBEAT_INTERVAL: float = float(os.getenv("HEARTBEAT_INTERVAL", "10"))
     HEARTBEAT_TTL:      int   = int(os.getenv("HEARTBEAT_TTL", "30"))  # seconds in Redis
     REAPER_INTERVAL:    float = float(os.getenv("REAPER_INTERVAL", "60"))
-    STUCK_THRESHOLD:    float = float(os.getenv("STUCK_THRESHOLD", "120"))  # seconds
+    # HEARTBEAT_TTL must comfortably exceed HEARTBEAT_INTERVAL (and any GC/event-loop
+    # stall), otherwise a live worker looks dead and its jobs run twice.
 
     # Scheduler
     SCHEDULER_INTERVAL: float = float(os.getenv("SCHEDULER_INTERVAL", "0.5"))
@@ -412,9 +435,10 @@ from .serializer import encode
 
 logger = logging.getLogger(__name__)
 
-QUEUE_KEY   = "queue:{name}"
-DELAYED_KEY = "queue:{name}:delayed"
-JOB_KEY     = "job:{job_id}"
+QUEUE_KEY      = "queue:{name}"
+PROCESSING_KEY = "queue:{name}:processing:{worker_id}"
+DELAYED_KEY    = "queue:{name}:delayed"
+JOB_KEY        = "job:{job_id}"
 
 
 async def enqueue(
@@ -511,7 +535,7 @@ async def enqueue_many(
 
 ---
 
-## 10. Worker — BRPOP Loop
+## 10. Worker — Reliable Dequeue Loop
 
 ```python
 # arq_queue/worker.py
@@ -521,17 +545,16 @@ import logging
 import socket
 import time
 import uuid
-from datetime import datetime, timezone
 from typing import Awaitable, Callable
 
 import redis.asyncio as aioredis
 
 from .config import Config
-from .enqueue import QUEUE_KEY, JOB_KEY
+from .enqueue import DELAYED_KEY, JOB_KEY, PROCESSING_KEY, QUEUE_KEY
+from .metrics import Metrics
 from .models import Job, JobStatus
 from .retry import RetryPolicy
 from .serializer import decode, encode, encode_result
-from .metrics import Metrics
 
 logger = logging.getLogger(__name__)
 
@@ -540,13 +563,19 @@ DLQ_KEY = "queue:{name}:dlq"
 
 class Worker:
     """
-    Single worker process — runs BRPOP loop and executes jobs concurrently.
+    Single worker process — claims jobs with BLMOVE and executes them concurrently.
+
+    Invariant: a claimed job is always in exactly one durable place —
+    the queue, this worker's processing list, the delayed set, or the DLQ.
+    Every transition out of the processing list is a MULTI that records the
+    outcome AND removes (acks) the raw payload together.
 
     Design decisions:
-    - BRPOP timeout=2s  → allows clean shutdown without busy-waiting
-    - asyncio.Semaphore → limit concurrent jobs to `concurrency`
-    - asyncio.create_task → BRPOP loop is never blocked by job execution
-    - Each job gets asyncio.wait_for(timeout) → no job can run forever
+    - BLMOVE timeout=2s   → clean shutdown without busy-waiting
+    - asyncio.Semaphore   → at most `concurrency` jobs in flight
+    - create_task         → the claim loop is never blocked by job execution
+    - asyncio.timeout     → no job can run forever
+    - retries go to the delayed set (no sleeping while holding a slot)
     """
 
     def __init__(
@@ -564,6 +593,9 @@ class Worker:
         self._semaphore = asyncio.Semaphore(self._cfg.CONCURRENCY)
         self._running   = True
         self._active_tasks: set[asyncio.Task] = set()
+        self._processing_key = PROCESSING_KEY.format(
+            name=self._cfg.QUEUE_NAME, worker_id=self._worker_id
+        )
 
     @property
     def worker_id(self) -> str:
@@ -571,164 +603,132 @@ class Worker:
 
     async def run(self) -> None:
         queue_key = QUEUE_KEY.format(name=self._cfg.QUEUE_NAME)
-        logger.info(
-            "worker started",
-            extra={"worker_id": self._worker_id,
-                   "queue": self._cfg.QUEUE_NAME,
-                   "concurrency": self._cfg.CONCURRENCY},
-        )
-
+        logger.info("worker started", extra={"worker_id": self._worker_id,
+                                             "queue": self._cfg.QUEUE_NAME,
+                                             "concurrency": self._cfg.CONCURRENCY})
         while self._running:
-            # Don't dequeue if already at capacity
-            if self._semaphore._value == 0:
-                await asyncio.sleep(0.05)
-                continue
-
+            await self._semaphore.acquire()       # wait for a free slot BEFORE claiming
             try:
-                result = await self._redis.brpop(
-                    queue_key, timeout=int(self._cfg.BRPOP_TIMEOUT)
+                raw = await self._redis.blmove(
+                    queue_key, self._processing_key,
+                    timeout=self._cfg.BLOCK_TIMEOUT, src="RIGHT", dest="LEFT",
                 )
             except Exception as exc:
-                logger.error("brpop error — will retry in 1s", extra={"error": str(exc)})
+                self._semaphore.release()
+                logger.error("blmove error — retry in 1s", extra={"error": str(exc)})
                 await asyncio.sleep(1)
                 continue
 
-            if result is None:
-                continue  # BRPOP timeout — loop, check self._running
-
-            _, raw = result
-            try:
-                job = decode(raw)
-            except Exception as exc:
-                logger.error("deserialize error — discarding message",
-                             extra={"error": str(exc), "raw": raw[:200]})
+            if raw is None:                        # timeout — re-check self._running
+                self._semaphore.release()
                 continue
 
-            task = asyncio.create_task(self._handle(job), name=f"job-{job.job_id[:8]}")
+            task = asyncio.create_task(self._handle(raw))
             self._active_tasks.add(task)
             task.add_done_callback(self._active_tasks.discard)
+            task.add_done_callback(lambda _: self._semaphore.release())
 
-        # Wait for in-flight jobs to finish
         if self._active_tasks:
             logger.info("draining %d in-flight jobs", len(self._active_tasks))
             await asyncio.gather(*self._active_tasks, return_exceptions=True)
-
         logger.info("worker stopped", extra={"worker_id": self._worker_id})
 
-    async def _handle(self, job: Job) -> None:
-        async with self._semaphore:
-            await self._update_status(job, JobStatus.RUNNING)
-            self._metrics.job_started(job.func_name)
-            start = time.monotonic()
+    async def _handle(self, raw: bytes) -> None:
+        try:
+            job = decode(raw)
+        except Exception as exc:
+            logger.error("undecodable payload → DLQ", extra={"error": str(exc)})
+            async with self._redis.pipeline(transaction=True) as pipe:
+                pipe.lpush(DLQ_KEY.format(name=self._cfg.QUEUE_NAME), raw)
+                pipe.lrem(self._processing_key, 1, raw)
+                await pipe.execute()
+            return
 
-            func = self._functions.get(job.func_name)
-            if func is None:
-                job.error = f"Unknown function: {job.func_name}"
-                logger.error("unknown function", extra={"job_id": job.job_id,
-                                                        "func": job.func_name})
-                await self._send_to_dlq(job)
-                return
+        func = self._functions.get(job.func_name)
+        if func is None:
+            job.error = f"Unknown function: {job.func_name}"
+            await self._send_to_dlq(job, raw)
+            return
 
-            logger.info(
-                "job started",
-                extra={"job_id": job.job_id, "func": job.func_name,
-                       "attempt": job.attempt, "worker_id": self._worker_id},
-            )
-
-            try:
-                result = await asyncio.wait_for(
-                    func(*job.args, **job.kwargs),
-                    timeout=self._cfg.JOB_TIMEOUT,
-                )
-                duration_ms = (time.monotonic() - start) * 1000
-                await self._mark_done(job, result, duration_ms)
-
-            except asyncio.TimeoutError:
-                job.error = f"Timeout after {self._cfg.JOB_TIMEOUT}s"
-                await self._handle_failure(job)
-
-            except Exception as exc:
-                job.error = f"{type(exc).__name__}: {exc}"
-                await self._handle_failure(job)
-
-    async def _handle_failure(self, job: Job) -> None:
-        logger.warning(
-            "job failed",
-            extra={"job_id": job.job_id, "func": job.func_name,
-                   "attempt": job.attempt, "error": job.error},
-        )
-        self._metrics.job_failed(job.func_name)
-
-        policy = RetryPolicy(self._cfg)
-        if policy.should_retry(job):
-            backoff = policy.backoff_seconds(job)
-            job.attempt += 1
-            logger.info(
-                "job retrying",
-                extra={"job_id": job.job_id, "func": job.func_name,
-                       "attempt": job.attempt, "backoff_s": round(backoff, 2)},
-            )
-            await self._update_status(job, JobStatus.RETRYING, error=job.error)
-            await asyncio.sleep(backoff)
-            # Re-enqueue for immediate pickup
-            payload = encode(job)
-            await self._redis.lpush(QUEUE_KEY.format(name=job.queue), payload)
+        await self._update_status(job, JobStatus.RUNNING)
+        self._metrics.job_started(job.func_name)
+        start = time.monotonic()
+        try:
+            async with asyncio.timeout(self._cfg.JOB_TIMEOUT):
+                result = await func(*job.args, **job.kwargs)
+        except TimeoutError:
+            job.error = f"Timeout after {self._cfg.JOB_TIMEOUT}s"
+            await self._handle_failure(job, raw)
+        except Exception as exc:
+            job.error = f"{type(exc).__name__}: {exc}"
+            await self._handle_failure(job, raw)
         else:
-            await self._send_to_dlq(job)
+            await self._mark_done(job, raw, result, (time.monotonic() - start) * 1000)
+        # asyncio.CancelledError (forced shutdown) is deliberately NOT caught:
+        # the payload stays in the processing list and the reaper re-queues it.
 
-    async def _mark_done(self, job: Job, result: object, duration_ms: float) -> None:
-        job.status = JobStatus.DONE
-        result_bytes = encode_result(result)
-        await self._redis.hset(
-            JOB_KEY.format(job_id=job.job_id),
-            mapping={
-                "status":      "done",
-                "result":      result_bytes,
-                "duration_ms": round(duration_ms, 2),
-                "worker_id":   self._worker_id,
-                "finished_at": time.time(),
-            },
-        )
-        self._metrics.job_done(job.func_name, duration_ms)
-        logger.info(
-            "job done",
-            extra={"job_id": job.job_id, "func": job.func_name,
-                   "duration_ms": round(duration_ms, 2)},
-        )
+    async def _handle_failure(self, job: Job, raw: bytes) -> None:
+        logger.warning("job failed", extra={"job_id": job.job_id, "attempt": job.attempt,
+                                            "error": job.error})
+        self._metrics.job_failed(job.func_name)
+        policy = RetryPolicy(self._cfg)
+        if not policy.should_retry(job):
+            await self._send_to_dlq(job, raw)
+            return
 
-    async def _update_status(
-        self, job: Job, status: JobStatus, error: str | None = None
-    ) -> None:
-        mapping: dict = {
-            "status":    status.value,
-            "attempt":   job.attempt,
-            "worker_id": self._worker_id,
-            "updated_at": time.time(),
-        }
-        if error:
-            mapping["error"] = error
-        await self._redis.hset(JOB_KEY.format(job_id=job.job_id), mapping=mapping)
-
-    async def _send_to_dlq(self, job: Job) -> None:
-        job.status = JobStatus.FAILED
-        payload    = encode(job)
+        run_at = time.time() + policy.backoff_seconds(job)
+        job.attempt += 1
         async with self._redis.pipeline(transaction=True) as pipe:
-            pipe.lpush(DLQ_KEY.format(name=job.queue), payload)
-            pipe.hset(
-                JOB_KEY.format(job_id=job.job_id),
-                mapping={"status": "failed", "error": job.error or "max retries exceeded"},
-            )
+            pipe.zadd(DELAYED_KEY.format(name=job.queue), {encode(job): run_at})
+            pipe.hset(JOB_KEY.format(job_id=job.job_id), mapping={
+                "status": JobStatus.RETRYING.value, "attempt": job.attempt,
+                "error": job.error, "updated_at": time.time(),
+            })
+            pipe.lrem(self._processing_key, 1, raw)          # ack the old attempt
+            await pipe.execute()
+
+    async def _mark_done(self, job: Job, raw: bytes, result: object, duration_ms: float) -> None:
+        async with self._redis.pipeline(transaction=True) as pipe:
+            pipe.hset(JOB_KEY.format(job_id=job.job_id), mapping={
+                "status": JobStatus.DONE.value,
+                "result": encode_result(result),
+                "duration_ms": round(duration_ms, 2),
+                "worker_id": self._worker_id,
+                "finished_at": time.time(),
+            })
+            pipe.lrem(self._processing_key, 1, raw)          # ack
+            await pipe.execute()
+        self._metrics.job_done(job.func_name, duration_ms)
+
+    async def _update_status(self, job: Job, status: JobStatus) -> None:
+        await self._redis.hset(JOB_KEY.format(job_id=job.job_id), mapping={
+            "status": status.value, "attempt": job.attempt,
+            "worker_id": self._worker_id, "updated_at": time.time(),
+        })
+
+    async def _send_to_dlq(self, job: Job, raw: bytes) -> None:
+        job.status = JobStatus.FAILED
+        async with self._redis.pipeline(transaction=True) as pipe:
+            pipe.lpush(DLQ_KEY.format(name=job.queue), encode(job))
+            pipe.hset(JOB_KEY.format(job_id=job.job_id), mapping={
+                "status": "failed", "error": job.error or "max retries exceeded"})
+            pipe.lrem(self._processing_key, 1, raw)          # ack
             await pipe.execute()
         self._metrics.job_dlq(job.func_name)
-        logger.error(
-            "job → DLQ",
-            extra={"job_id": job.job_id, "func": job.func_name,
-                   "attempts": job.attempt, "error": job.error},
-        )
+        logger.error("job → DLQ", extra={"job_id": job.job_id, "error": job.error})
 
     def stop(self) -> None:
         self._running = False
 ```
+
+**Crash windows, walked through:**
+
+| Crash point | What survives | Outcome |
+|---|---|---|
+| Before `BLMOVE` returns | Job still in the queue | Another worker takes it |
+| After claim, during execution | Job in the processing list | Reaper re-queues → **runs again** |
+| After the side effect, before the ack `MULTI` | Job in the processing list | Reaper re-queues → **runs again** (why tasks must be idempotent) |
+| After the ack `MULTI` | Outcome recorded, payload gone | Done exactly once from the queue's view |
 
 ---
 
@@ -744,7 +744,8 @@ import time
 import redis.asyncio as aioredis
 
 from .config import Config
-from .enqueue import QUEUE_KEY
+from .enqueue import JOB_KEY, QUEUE_KEY
+from .serializer import decode
 
 logger = logging.getLogger(__name__)
 
@@ -752,19 +753,20 @@ HEARTBEAT_KEY = "worker:{worker_id}:heartbeat"
 
 
 class HeartbeatEmitter:
-    """Publishes a Redis key with TTL every HEARTBEAT_INTERVAL seconds.
-    If the worker dies, the key expires and the Reaper can detect it."""
+    """Refreshes a Redis key with a TTL. If the worker dies, the key expires."""
 
     def __init__(self, redis: aioredis.Redis, worker_id: str, config: Config):
         self._redis     = redis
-        self._worker_id = worker_id
+        self._key       = HEARTBEAT_KEY.format(worker_id=worker_id)
         self._cfg       = config
         self._running   = True
 
+    async def beat(self) -> None:
+        await self._redis.set(self._key, time.time(), ex=self._cfg.HEARTBEAT_TTL)
+
     async def run(self) -> None:
-        key = HEARTBEAT_KEY.format(worker_id=self._worker_id)
         while self._running:
-            await self._redis.set(key, time.time(), ex=self._cfg.HEARTBEAT_TTL)
+            await self.beat()
             await asyncio.sleep(self._cfg.HEARTBEAT_INTERVAL)
 
     def stop(self) -> None:
@@ -773,9 +775,9 @@ class HeartbeatEmitter:
 
 class StuckJobReaper:
     """
-    Periodically scans all job:{id} keys for jobs stuck in 'running' state
-    whose worker heartbeat has expired — indicating a crashed worker.
-    Re-enqueues them for processing.
+    Finds processing lists whose owning worker has no heartbeat and moves every
+    payload back to the main queue. Each LMOVE is atomic, so a reaper crash
+    mid-way never loses a job, and two reapers never duplicate one.
     """
 
     def __init__(self, redis: aioredis.Redis, config: Config):
@@ -784,50 +786,39 @@ class StuckJobReaper:
         self._running = True
 
     async def run(self) -> None:
-        logger.info("stuck-job reaper started")
         while self._running:
             await asyncio.sleep(self._cfg.REAPER_INTERVAL)
-            await self._reap()
+            try:
+                await self._reap()
+            except Exception:
+                logger.exception("reaper pass failed")
 
     async def _reap(self) -> None:
-        threshold = time.time() - self._cfg.STUCK_THRESHOLD
-        rescued   = 0
-
-        # Scan job keys — SCAN is non-blocking unlike KEYS
-        cursor = 0
-        while True:
-            cursor, keys = await self._redis.scan(cursor, match="job:*", count=200)
-            for key in keys:
-                data = await self._redis.hgetall(key)
-                if not data:
-                    continue
-                data = {k.decode(): v.decode() for k, v in data.items()}
-                if data.get("status") != "running":
-                    continue
-                updated_at = float(data.get("updated_at", 0))
-                if updated_at < threshold:
-                    # Worker likely crashed — re-enqueue
-                    job_id    = key.decode().split(":", 1)[1]
-                    queue     = data.get("queue", "default")
-                    func_name = data.get("func_name", "unknown")
-                    logger.warning(
-                        "reaper: rescued stuck job",
-                        extra={"job_id": job_id, "func": func_name,
-                               "stuck_since": updated_at},
-                    )
-                    # Reset to pending — a simple re-queue approach.
-                    # For full fidelity you'd restore args from the original payload.
-                    await self._redis.hset(key, mapping={"status": "pending"})
-                    rescued += 1
-            if cursor == 0:
-                break
-
+        rescued = 0
+        async for key in self._redis.scan_iter(match="queue:*:processing:*", count=200):
+            _, queue, _, worker_id = key.decode().split(":", 3)
+            if await self._redis.exists(HEARTBEAT_KEY.format(worker_id=worker_id)):
+                continue                                   # owner is alive
+            queue_key = QUEUE_KEY.format(name=queue)
+            while (raw := await self._redis.lmove(key, queue_key, "RIGHT", "RIGHT")) is not None:
+                # RIGHT end of the queue = next to be claimed: rescued jobs go first
+                rescued += 1
+                try:
+                    job = decode(raw)
+                    await self._redis.hset(JOB_KEY.format(job_id=job.job_id),
+                                           mapping={"status": "pending"})
+                except Exception:
+                    pass                                   # metadata only; payload is safe
         if rescued:
-            logger.info("reaper finished", extra={"rescued": rescued})
+            logger.warning("reaper re-queued jobs from dead workers", extra={"count": rescued})
 
     def stop(self) -> None:
         self._running = False
 ```
+
+A worker that is alive but stalled longer than `HEARTBEAT_TTL` (long GC pause, blocked event loop)
+is indistinguishable from a dead one: its jobs get re-queued while it is still running them.
+That is the price of at-least-once delivery, and another reason tasks must be idempotent.
 
 ---
 
@@ -848,15 +839,27 @@ from .enqueue import QUEUE_KEY, DELAYED_KEY
 logger = logging.getLogger(__name__)
 
 
+MOVE_DUE = """
+local due = redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', ARGV[1], 'LIMIT', 0, ARGV[2])
+for _, payload in ipairs(due) do
+    redis.call('ZREM', KEYS[1], payload)
+    redis.call('LPUSH', KEYS[2], payload)
+end
+return #due
+"""
+
+
 class Scheduler:
     """
-    Polls the delayed sorted set every SCHEDULER_INTERVAL seconds.
-    Moves due jobs atomically to the main queue via a pipeline.
+    Polls the delayed sorted set every SCHEDULER_INTERVAL seconds and moves due
+    jobs to the main queue.
 
-    Why atomic?
-    If two scheduler instances run simultaneously (two worker processes),
-    a non-atomic read-then-delete would cause duplicate job execution.
-    Redis pipelines with MULTI/EXEC give us the atomicity.
+    Why Lua and not a MULTI pipeline?
+    Every worker process runs a scheduler. With "ZRANGEBYSCORE, then MULTI
+    LPUSH+ZREM", two schedulers can read the same due job before either removes
+    it, and both push it → duplicate execution. MULTI only queues commands; it
+    cannot make a decision based on a value read earlier. A Lua script runs the
+    read and the writes as one atomic step.
     """
 
     def __init__(self, redis: aioredis.Redis, config: Config | None = None):
@@ -869,26 +872,13 @@ class Scheduler:
         delayed_key = DELAYED_KEY.format(name=self._cfg.QUEUE_NAME)
         logger.info("scheduler started", extra={"queue": self._cfg.QUEUE_NAME})
 
+        move_due = self._redis.register_script(MOVE_DUE)
         while self._running:
             await asyncio.sleep(self._cfg.SCHEDULER_INTERVAL)
-            now = time.time()
-
-            # Fetch jobs that are due (score <= now)
-            due = await self._redis.zrangebyscore(delayed_key, 0, now)
-            if not due:
-                continue
-
-            # Atomically move all due jobs to the main queue
-            async with self._redis.pipeline(transaction=True) as pipe:
-                for payload in due:
-                    pipe.lpush(queue_key, payload)
-                    pipe.zrem(delayed_key, payload)
-                await pipe.execute()
-
-            logger.info(
-                "scheduler moved due jobs",
-                extra={"count": len(due), "queue": self._cfg.QUEUE_NAME},
-            )
+            moved = await move_due(keys=[delayed_key, queue_key], args=[time.time(), 500])
+            if moved:
+                logger.info("scheduler moved due jobs",
+                            extra={"count": moved, "queue": self._cfg.QUEUE_NAME})
 
     def stop(self) -> None:
         self._running = False
@@ -965,6 +955,26 @@ async def list_dlq(
     return jobs
 
 
+# Remove exactly this payload from the DLQ and push its replacement — atomically.
+# If two admins retry the same job concurrently, only one LREM succeeds.
+REQUEUE = """
+if redis.call('LREM', KEYS[1], 1, ARGV[1]) == 1 then
+    redis.call('LPUSH', KEYS[2], ARGV[2])
+    return 1
+end
+return 0
+"""
+
+
+def _reset(raw: bytes) -> bytes | None:
+    try:
+        job = decode(raw)
+    except Exception:
+        return None                       # leave undecodable items for manual inspection
+    job.attempt, job.error = 0, None
+    return encode(job)
+
+
 async def retry_job(
     redis: aioredis.Redis, job_id: str, queue: str = "default"
 ) -> bool:
@@ -972,44 +982,29 @@ async def retry_job(
     dlq_key   = DLQ_KEY.format(name=queue)
     queue_key = QUEUE_KEY.format(name=queue)
 
-    items = await redis.lrange(dlq_key, 0, -1)
-    for raw in items:
+    requeue = redis.register_script(REQUEUE)
+    for raw in await redis.lrange(dlq_key, 0, -1):
         try:
-            job = decode(raw)
+            matches = decode(raw).job_id == job_id
         except Exception:
             continue
-        if job.job_id == job_id:
-            job.attempt = 0
-            job.error   = None
-            new_payload = encode(job)
-            async with redis.pipeline(transaction=True) as pipe:
-                pipe.lrem(dlq_key, 1, raw)
-                pipe.lpush(queue_key, new_payload)
-                await pipe.execute()
-            logger.info("dlq: job retried", extra={"job_id": job_id})
-            return True
+        if matches and (new := _reset(raw)):
+            ok = await requeue(keys=[dlq_key, queue_key], args=[raw, new])
+            logger.info("dlq: job retried", extra={"job_id": job_id, "moved": bool(ok)})
+            return bool(ok)
     return False
 
 
 async def retry_all(redis: aioredis.Redis, queue: str = "default") -> int:
-    """Move all DLQ jobs back for reprocessing."""
+    """Move every decodable DLQ job back for reprocessing."""
     dlq_key   = DLQ_KEY.format(name=queue)
     queue_key = QUEUE_KEY.format(name=queue)
+    requeue = redis.register_script(REQUEUE)
     count = 0
-    while True:
-        raw = await redis.rpoplpush(dlq_key, queue_key)
-        if raw is None:
-            break
-        try:
-            job = decode(raw)
-            job.attempt = 0
-            new_payload = encode(job)
-            await redis.lrem(queue_key, 1, raw)
-            await redis.lpush(queue_key, new_payload)
-        except Exception:
-            pass
-        count += 1
-    logger.info("dlq: all jobs retried", extra={"count": count})
+    for raw in await redis.lrange(dlq_key, 0, -1):     # snapshot; each move is atomic
+        if (new := _reset(raw)) is not None:
+            count += await requeue(keys=[dlq_key, queue_key], args=[raw, new])
+    logger.info("dlq: jobs retried", extra={"count": count})
     return count
 
 
@@ -1468,10 +1463,13 @@ class ArqQueue:
         self._heartbeat = HeartbeatEmitter(self._redis, self._worker.worker_id, self._cfg)
         self._reaper    = StuckJobReaper(self._redis, self._cfg)
 
+        # Heartbeat must exist BEFORE the first claim, or another process's reaper
+        # could see our processing list with no heartbeat and steal the job.
+        await self._heartbeat.beat()
+        self._heartbeat_task = asyncio.create_task(self._heartbeat.run(), name="heartbeat")
         self._tasks = [
             asyncio.create_task(self._worker.run(),    name="worker"),
             asyncio.create_task(self._scheduler.run(), name="scheduler"),
-            asyncio.create_task(self._heartbeat.run(), name="heartbeat"),
             asyncio.create_task(self._reaper.run(),    name="reaper"),
         ]
 
@@ -1496,8 +1494,9 @@ class ArqQueue:
         logger.info("ArqQueue stopping — draining in-flight jobs...")
         self._worker.stop()
         self._scheduler.stop()
-        self._heartbeat.stop()
         self._reaper.stop()
+        # Keep the heartbeat alive while draining: if it expired mid-drain, a reaper
+        # elsewhere would re-queue jobs that are still running here.
 
         if self._admin_server:
             self._admin_server.should_exit = True
@@ -1513,7 +1512,11 @@ class ArqQueue:
             for t in self._tasks:
                 t.cancel()
             await asyncio.gather(*self._tasks, return_exceptions=True)
+            # Cancelled jobs remain in our processing list; once the heartbeat
+            # below expires, a reaper re-queues them.
 
+        self._heartbeat.stop()
+        self._heartbeat_task.cancel()
         await close_redis(self._redis)
         logger.info("ArqQueue stopped")
 
@@ -1772,7 +1775,7 @@ services:
       --appendonly yes
       --appendfsync everysec
       --maxmemory 256mb
-      --maxmemory-policy allkeys-lru
+      --maxmemory-policy noeviction   # a queue must never silently evict jobs
     ports:
       - "6379:6379"
     volumes:
@@ -1843,22 +1846,20 @@ docker compose up --build
 
 ---
 
-## 26. Production Checklist
+## 26. Guarantees and Limits
 
-| Concern | Implementation |
-|---|---|
-| Persistence across restart | ✅ Redis AOF (`appendonly yes`, `appendfsync everysec`) |
-| Multi-machine workers | ✅ BRPOP on shared Redis — start worker on N machines |
-| Zero duplicate execution | ✅ Atomic LPUSH / BRPOP — each job consumed once |
-| Job stuck after worker crash | ✅ Heartbeat + StuckJobReaper auto-rescues |
-| Retry storms | ✅ Full-jitter exponential backoff |
-| Persistent failures | ✅ DLQ + admin API retry/purge |
-| Delayed / scheduled jobs | ✅ Sorted set + Scheduler |
-| Rate limiting | ✅ Redis INCR token bucket |
-| Observability | ✅ Structured JSON logs + Prometheus metrics |
-| Admin visibility | ✅ FastAPI `/admin/*` endpoints |
-| Graceful shutdown | ✅ SIGINT/SIGTERM + configurable drain timeout |
-| Config management | ✅ All tunables via env vars |
-| Connection resilience | ✅ Retry on ConnectionError/Timeout with exponential backoff |
-| Test suite | ✅ Unit + integration tests |
-| Containerisation | ✅ Dockerfile + docker-compose |
+| Concern | What this implementation does | Limit |
+|---|---|---|
+| Delivery | **At-least-once**: claim with `BLMOVE`, ack with `LREM` in the outcome `MULTI` | Crash after side effect → job re-runs. Tasks must be idempotent |
+| Duplicate execution | Never two workers from one queue item; scheduler/DLQ moves are Lua-atomic | Re-runs after crash or stalled heartbeat are expected |
+| Worker crash | Heartbeat TTL + reaper moves the dead worker's processing list back | Recovery latency ≈ `HEARTBEAT_TTL` + `REAPER_INTERVAL` |
+| Redis restart | AOF `everysec` | Up to ~1 s of acknowledged writes can be lost; Redis replication is async |
+| Memory pressure | `noeviction` → writes fail loudly instead of dropping jobs | Producers must handle enqueue errors |
+| Retry storms | Full-jitter exponential backoff via the delayed set | — |
+| Poison messages | DLQ after `max_retries`; undecodable payloads go straight to DLQ | DLQ needs monitoring/alerting |
+| Ordering | Roughly FIFO | Retries and rescues reorder jobs; no per-key ordering |
+| Graceful shutdown | Stop claiming, drain, then stop heartbeat | Jobs cancelled at drain timeout re-run elsewhere |
+
+**Say this in an interview:** "Exactly-once delivery isn't something a queue alone can give you. I build at-least-once
+delivery with a durable claim and an explicit ack, and make the consumers idempotent (dedupe on job ID
+or use an idempotency key at the side effect). That gives exactly-once *effects*."
