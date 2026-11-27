@@ -3,6 +3,29 @@
 > **Duration:** 2 days | **Priority:** 🔴 Critical
 > *"Secure communication implementations"* — WorldQuant Senior Backend JD
 
+## In 60 seconds
+
+- **TLS** gives confidentiality, integrity, and server authentication. It does not give authorization, protect data at the endpoints, or hide metadata such as IPs and sizes.
+- **TLS 1.3:** 1-RTT handshake, forward-secret AEAD cipher suites only. 0-RTT early data can be replayed, so allow it only for idempotent requests.
+- **mTLS** authenticates the client by certificate for service-to-service identity; map the certificate's SAN to an identity exactly.
+- **JWT** = signed, not encrypted, claims. Verify with an allowlisted algorithm plus `exp`, `iss`, `aud`. Short-lived access tokens; refresh tokens rotated on each use with reuse detection.
+- **Top API risks:** BOLA (check ownership on every object), broken authentication, mass assignment, SSRF (resolve and check every IP, use an egress proxy), injection (parameterize).
+- **Secrets** live in a secret manager, are injected at runtime, and are rotated — never in git or images.
+
+**Do not confuse**
+
+| Pair | Difference |
+|---|---|
+| Authentication vs authorization | Who you are vs what you may do. |
+| Encoding vs encryption | JWT payloads are base64url, readable by anyone vs unreadable without the key. |
+| OAuth 2.0 vs OpenID Connect | Delegated authorization (access tokens) vs identity layer on top (ID token). |
+| Password hashing vs encryption | One-way and deliberately slow (Argon2id, bcrypt) vs reversible with a key. |
+| CA signature vs CertificateVerify | Certificate binds a name to a public key vs proves the server holds the private key in this handshake. |
+
+**Priority:** Must — Sections 1, 3, 5 · Should — 2, 4, 6 · Later — 7 (read once before the interview)
+
+> **Say this in the interview:** "Access tokens are short-lived JWTs verified with a pinned algorithm, issuer, and audience. Refresh tokens are httpOnly cookies rotated on every use, and reuse of an old one revokes the whole token family."
+
 ---
 
 ## 🎯 Learning Objectives
@@ -887,20 +910,93 @@ Write `validate_external_url(url: str)` and tests proving that it:
 
 ---
 
-## ✅ Self-Check Questions
+## ✅ Interview Q&A
+
+Answer aloud first, then open the answer.
 
 1. What does TLS provide? What does it NOT provide?
+   <details><summary>Answer</summary>
+
+   Provides: confidentiality (encryption), integrity (tamper detection), and authentication of the server (and of the client with mTLS) through certificates. Does not provide: authorization, protection of data once it reaches an endpoint (logs, databases), protection against a compromised endpoint or disabled certificate validation, or hiding of metadata (IPs, timing, sizes, and the SNI hostname unless ECH is used).
+
+   </details>
+
 2. What changed between TLS 1.2 and TLS 1.3? Why does it matter for latency?
+   <details><summary>Answer</summary>
+
+   TLS 1.3 cut the full handshake from 2 RTT to 1 RTT (the client sends its key share in the ClientHello), added 0-RTT resumption (replayable), removed RSA key exchange and weak ciphers (only ephemeral Diffie-Hellman, so forward secrecy is mandatory, with AEAD ciphers), and encrypts more of the handshake, including the certificate. For latency, it saves one round trip per new connection, which is noticeable across regions.
+
+   </details>
+
 3. What is mTLS and when would you use it?
+   <details><summary>Answer</summary>
+
+   Both sides present certificates, and the server verifies the client's certificate against a trusted CA. Use it for service-to-service authentication in zero-trust networks, partner/B2B APIs, and service meshes (Istio, Linkerd), which issue and rotate certificates automatically. It requires certificate issuance, rotation, and revocation processes.
+
+   </details>
+
 4. What are the three parts of a JWT? What does the signature verify?
+   <details><summary>Answer</summary>
+
+   `header.payload.signature`, each base64url-encoded. The header holds `alg`, `typ`, and `kid`; the payload holds claims (`sub`, `exp`, `iss`, `aud`, …); the signature covers header + payload. It proves the holder of the signing key produced exactly this header and payload. Anyone can read the payload: it is not encrypted.
+
+   </details>
+
 5. What is the `alg=none` JWT attack and how do you prevent it?
+   <details><summary>Answer</summary>
+
+   The attacker sets `alg: none` and removes the signature. A library that trusts the header's algorithm then accepts an unsigned token. Always pass an explicit algorithm allowlist to the verifier (`algorithms=["RS256"]`) and never take it from the token; this also blocks RS256→HS256 key-confusion attacks.
+
+   </details>
+
 6. Why should refresh tokens be stored in httpOnly cookies, not localStorage?
+   <details><summary>Answer</summary>
+
+   JavaScript cannot read httpOnly cookies, so an XSS bug cannot steal the long-lived refresh token, whereas any script on the page can read localStorage. Also set `Secure`, `SameSite`, a narrow `Path` (e.g. `/auth/refresh`), and CSRF protection on the refresh endpoint.
+
+   </details>
+
 7. What is BOLA/IDOR? Give an example and the fix.
+   <details><summary>Answer</summary>
+
+   Broken Object Level Authorization (also called IDOR): the API trusts an object id from the client without checking ownership. Example: user 123 calls `GET /accounts/124` and receives someone else's account. Fix: authorize every object access against the authenticated principal (`WHERE id = :id AND owner_id = :user_id`) and return 404 otherwise. Unguessable ids help but are not the fix.
+
+   </details>
+
 8. What is SSRF? Why is the AWS metadata endpoint dangerous?
+   <details><summary>Answer</summary>
+
+   Server-Side Request Forgery: an attacker makes your server send requests to a URL they choose, reaching internal services. The cloud metadata endpoint (169.254.169.254) can hand out temporary credentials for the instance's IAM role, which can mean full cloud access. Mitigate with destination allowlists, resolving and checking every IP, blocking or re-validating redirects, an egress proxy, and IMDSv2 (session tokens with a hop limit).
+
+   </details>
+
 9. What is the difference between OAuth Authorization Code and Client Credentials flows?
+   <details><summary>Answer</summary>
+
+   Authorization Code (with PKCE) involves a user: the app redirects them to the authorization server, receives a code, and exchanges it for tokens; it is for user-delegated access from web and mobile apps. Client Credentials involves no user: a service authenticates with its own credentials (secret or certificate) to get a token for machine-to-machine calls.
+
+   </details>
+
 10. How do you rotate a JWT secret without logging out all users simultaneously?
+   <details><summary>Answer</summary>
+
+   Accept two keys during a rotation window. Tokens carry a key id (`kid`). Add the new key, sign new tokens with it, keep verifying with both old and new keys until every token signed with the old key has expired (the maximum access-token lifetime), then remove the old key. With asymmetric keys, verifiers only need the published public keys (JWKS).
+
+   </details>
+
 11. What is SQL injection and what is the one rule that prevents it?
+   <details><summary>Answer</summary>
+
+   Untrusted input concatenated into SQL changes the query's structure (`' OR 1=1 --`). The rule: never build SQL by string formatting with input; use bound parameters (driver placeholders or an ORM). Identifiers such as an `ORDER BY` column cannot be parameters, so check them against an allowlist.
+
+   </details>
+
 12. Where should production secrets be stored? What is a Vault dynamic secret?
+   <details><summary>Answer</summary>
+
+   In a secret manager (Vault, AWS Secrets Manager/SSM, GCP Secret Manager), injected at runtime with least-privilege access and audit logs, and rotated regularly. A Vault dynamic secret is a credential Vault creates on demand with a TTL (e.g. a unique database user) and revokes on expiry, so leaked credentials expire and each consumer is traceable.
+
+   </details>
 
 ---
 

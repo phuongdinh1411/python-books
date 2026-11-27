@@ -11,7 +11,9 @@ Two things live here: **interview-prep courses** (Python, data engineering, netw
 | [Network & Security](network-security/README.md) | TCP/HTTP/TLS, API design, auth (JWT/OAuth/mTLS), SSRF, webhooks | "How does it work underneath?" and security follow-ups |
 | [Queues](queues/README.md) | asyncio.Queue, Redis reliable queue, PostgreSQL `SKIP LOCKED` queue | Delivery guarantees, crash windows, idempotency |
 
-**Code maturity labels.** Each course marks code as one of: *sketch* (illustrates an idea, not runnable alone), *runnable example*, or *verified* (executed against the real dependency, e.g. Postgres, Redis, Spark). Do not quote a guarantee from a sketch in an interview without being able to defend it.
+**How to read the code.** Blocks starting with `# sketch` illustrate an idea and are not runnable alone. The queue guides and both capstones start with a **Status** note saying what was actually executed (e.g. against PostgreSQL 16, fakeredis, or PySpark + Delta) and what was not. Do not quote a guarantee from a sketch in an interview unless you can defend it.
+
+**Each course README has the same recall aids:** an *In 60 seconds* summary, a *Do not confuse* table, *Must / Should / Later* priorities, a "say this in the interview" line, and an *Interview Q&A* with hidden answers for self-testing.
 
 ### Eight-week route
 

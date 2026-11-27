@@ -1,11 +1,28 @@
-# Building a Production-Grade In-Process Async Queue — `asyncio.Queue`
+# Building an In-Process Async Queue — `asyncio.Queue`
 
-> **Level:** Beginner → Production  
+> **Level:** Beginner → Advanced  
 > **Python:** 3.11+  
 > **Dependencies:** stdlib only (`asyncio`, `logging`, `signal`, `dataclasses`, `enum`)  
 > **What you will build:** A fully typed, observable, gracefully-shutdown-aware in-process async
 > job queue with worker pool, priority support, retries, dead-letter storage, structured logging,
 > Prometheus-compatible metrics, a health-check HTTP endpoint, and a full test suite.
+
+
+## In 60 seconds
+
+- `asyncio.Queue` is an **in-memory, single-process** queue: perfect for pipeline stages and background work inside one service, and **everything in it is lost on a crash**.
+- **Bound it** (`maxsize`): a full queue makes `await put()` wait, which is natural backpressure on producers.
+- **Workers** are tasks looping on `await get()` … `task_done()`; `await queue.join()` waits until every item is processed.
+- **Shutdown:** stop accepting work, drain with a timeout, then cancel workers; cancellation arrives as `CancelledError` at an `await`.
+- **Graduate** to Redis or PostgreSQL (`02`, `03`) when jobs must survive restarts or run on several machines.
+
+**Do not confuse**
+
+| Pair | Difference |
+|---|---|
+| `asyncio.Queue` vs `queue.Queue` | For tasks in one event loop (not thread-safe) vs for threads (blocking calls). |
+| `join()` vs `gather(workers)` | Waits until every *item* is marked done vs waits until the *worker tasks* finish (they loop forever until cancelled). |
+| `put()` vs `put_nowait()` | Waits for space vs raises `QueueFull` immediately. |
 
 ---
 
@@ -24,10 +41,14 @@
 11. [Health-Check HTTP Server](#11-health-check-http-server)
 12. [Graceful Shutdown](#12-graceful-shutdown)
 13. [Putting It All Together — `engine.py`](#13-putting-it-all-together--enginepy)
-14. [Tests](#14-tests)
-15. [Running the Project](#15-running-the-project)
-16. [Production Checklist](#16-production-checklist)
-17. [Limitations & When to Graduate to Redis/PostgreSQL](#17-limitations--when-to-graduate-to-redispostgresql)
+14. [Sample Tasks](#14-sample-tasks)
+15. [Main Entry Point](#15-main-entry-point)
+16. [Tests](#16-tests)
+17. [Running the Project](#17-running-the-project)
+18. [Operational Checklist](#18-operational-checklist)
+19. [`asyncio.TaskGroup` Worker Pattern (Python 3.11+)](#19-asynciotaskgroup-worker-pattern-python-311)
+20. [`contextvars` — Tracing Job Context Across Coroutines](#20-contextvars--tracing-job-context-across-coroutines)
+21. [Limitations & When to Graduate](#21-limitations--when-to-graduate)
 
 ---
 
@@ -1429,7 +1450,7 @@ curl http://localhost:8080/dlq        # → dead-letter jobs
 
 ---
 
-## 18. Production Checklist
+## 18. Operational Checklist
 
 | Concern | Solution in this project |
 |---|---|
@@ -1447,7 +1468,7 @@ curl http://localhost:8080/dlq        # → dead-letter jobs
 
 ---
 
-## 20. `asyncio.TaskGroup` Worker Pattern (Python 3.11+)
+## 19. `asyncio.TaskGroup` Worker Pattern (Python 3.11+)
 
 The `TaskGroup`-based worker is safer than the classic `create_task` approach
 because it cancels all workers and propagates exceptions cleanly.
@@ -1534,7 +1555,7 @@ class TaskGroupWorkerPool:
 
 ---
 
-## 21. `contextvars` — Tracing Job Context Across Coroutines
+## 20. `contextvars` — Tracing Job Context Across Coroutines
 
 `contextvars` lets you attach a job ID to all log lines produced by a coroutine,
 without threading it through every function call.
@@ -1588,7 +1609,7 @@ async def _execute(self, job: Job, worker_id: int) -> None:
 
 ---
 
-## 19. Limitations & When to Graduate
+## 21. Limitations & When to Graduate
 
 `asyncio.Queue` lives entirely **in memory** in **one process**.
 

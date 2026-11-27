@@ -3,6 +3,27 @@
 > **Duration:** 2 days | **Priority:** 🔴 Critical
 > *"Solid grasp of network protocols"* — WorldQuant Senior Backend JD
 
+## In 60 seconds
+
+- **A new HTTPS request** = DNS lookup → TCP handshake (1 RTT) → TLS 1.3 handshake (1 RTT) → request → response. Connection reuse (keep-alive, HTTP/2, pools) skips the first three.
+- **TCP** is a reliable, ordered byte stream with congestion control. **UDP** sends independent datagrams with no ordering or retransmission; it is used where fresh beats complete (market-data multicast) with application-level sequence numbers.
+- **HTTP/2** multiplexes streams over one TCP connection, but a lost TCP segment still stalls every stream. **HTTP/3** runs over QUIC (UDP) with per-stream loss recovery and faster setup.
+- **Safe methods:** GET, HEAD, OPTIONS. **Idempotent:** those plus PUT and DELETE. POST and PATCH need idempotency keys to be retry-safe.
+- **Server push to browsers:** SSE for one-way streams, WebSocket for two-way.
+
+**Do not confuse**
+
+| Pair | Difference |
+|---|---|
+| Safe vs idempotent | No intended side effects vs the same effect however many times it is repeated. |
+| HTTP-level vs TCP-level head-of-line blocking | One request blocks the next on a connection (fixed by HTTP/2) vs one lost packet blocks all streams (fixed by QUIC). |
+| WebSocket vs SSE | Bidirectional, custom protocol after upgrade vs server→client over plain HTTP with auto-reconnect. |
+| Latency vs throughput | Time for one round trip vs volume per second; adding bandwidth does not fix RTT. |
+
+**Priority:** Must — Sections 1, 2, 3 · Should — 4, 5 · Later — 6
+
+> **Say this in the interview:** "A new HTTPS connection costs a DNS lookup plus one round trip for TCP and one for TLS 1.3 before the first byte, so connection reuse and pooling often matter more than code optimizations."
+
 ---
 
 ## 🎯 Learning Objectives
@@ -432,18 +453,79 @@ For each scenario, choose WebSocket or SSE and explain why:
 
 ---
 
-## ✅ Self-Check Questions
+## ✅ Interview Q&A
+
+Answer aloud first, then open the answer.
 
 1. What happens between typing a URL and seeing the first byte of response?
+   <details><summary>Answer</summary>
+
+   DNS resolution (local caches, then a recursive resolver), the TCP three-way handshake (1 RTT), the TLS 1.3 handshake with certificate validation (1 RTT), sending the HTTP request (possibly through a load balancer or proxies), server processing, and the first response byte. On a reused connection only the request and processing remain.
+
+   </details>
+
 2. When would you choose UDP over TCP in a financial system?
+   <details><summary>Answer</summary>
+
+   When a fresh value matters more than a complete history and a late retransmission is useless: market-data feeds, often UDP multicast to many subscribers, with sequence numbers to detect gaps and a TCP channel for recovery snapshots. Orders and anything that must arrive use TCP.
+
+   </details>
+
 3. What problem does HTTP/2 multiplexing solve? What problem does it NOT solve?
+   <details><summary>Answer</summary>
+
+   It solves HTTP/1.1's one-request-at-a-time per connection (HTTP-level head-of-line blocking, which forced many parallel connections) by multiplexing streams over one connection, and it compresses headers. It does not solve TCP-level head-of-line blocking: one lost packet stalls every stream on that connection.
+
+   </details>
+
 4. What is HTTP/3 / QUIC and what does it fix that HTTP/2 couldn't?
+   <details><summary>Answer</summary>
+
+   HTTP over QUIC, a transport built on UDP with TLS 1.3 integrated. A lost packet stalls only its own stream, setup takes 1 RTT (0-RTT on resumption), and connections survive IP changes because they are identified by connection IDs.
+
+   </details>
+
 5. Which HTTP methods are idempotent? Which are safe?
+   <details><summary>Answer</summary>
+
+   Safe (no state change intended): GET, HEAD, OPTIONS, TRACE. Idempotent: all safe methods plus PUT and DELETE. POST and PATCH are neither by default.
+
+   </details>
+
 6. What is the difference between WebSocket and SSE? When would you pick each?
+   <details><summary>Answer</summary>
+
+   WebSocket is full-duplex messaging over one upgraded connection: use it for interactive two-way traffic (a trading UI sending orders, chat). SSE is a server→client event stream over plain HTTP with automatic reconnect and `Last-Event-ID`: simpler and proxy-friendly, for price feeds and notifications where the client only listens.
+
+   </details>
+
 7. What is DNS TTL and what is the tradeoff of setting it very low vs very high?
+   <details><summary>Answer</summary>
+
+   How long resolvers may cache a record. A low TTL allows fast failover and migrations but means more lookups and more dependence on DNS availability (and some clients ignore it). A high TTL means fewer lookups and resilience to DNS outages, but changes propagate slowly.
+
+   </details>
+
 8. What is TCP head-of-line blocking?
+   <details><summary>Answer</summary>
+
+   TCP delivers bytes strictly in order, so when one segment is lost, all later data waits in the receive buffer until the retransmission arrives, even data belonging to unrelated HTTP/2 streams.
+
+   </details>
+
 9. What does `TCP_NODELAY` do and when would you set it?
+   <details><summary>Answer</summary>
+
+   It disables Nagle's algorithm, which holds back small writes to combine them while waiting for ACKs. Set it for latency-sensitive small messages (trading, interactive RPC); most HTTP clients and servers already do.
+
+   </details>
+
 10. At which OSI layer does TLS operate?
+   <details><summary>Answer</summary>
+
+   It does not fit the OSI model neatly: TLS sits on top of TCP and below the application protocol. It is often placed at layer 6 (presentation) or described as "between 4 and 7"; in the TCP/IP model it is part of the application layer.
+
+   </details>
 
 ---
 

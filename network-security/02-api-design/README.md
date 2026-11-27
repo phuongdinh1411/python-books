@@ -3,6 +3,28 @@
 > **Duration:** 2 days | **Priority:** 🔴 Critical
 > *"REST / gRPC, clean and well-documented interfaces"* — WorldQuant Senior SWE JD
 
+## In 60 seconds
+
+- **REST:** resources as nouns, HTTP methods as verbs, precise status codes. An `Idempotency-Key` makes POST safe to retry.
+- **Versioning:** additive changes need no new version; removing or renaming fields or changing meaning does.
+- **Pagination:** keyset/cursor (`WHERE (created_at, id) < (:c, :id) ORDER BY … LIMIT n`) instead of OFFSET.
+- **Rate limiting:** token bucket per *verified* identity, 429 with `Retry-After`, shared state in Redis updated atomically (Lua).
+- **gRPC** for internal service-to-service calls (typed contracts, streaming, deadlines); **REST** for public and browser APIs.
+- **Webhooks:** sign with HMAC over a timestamp + body, retry only retryable failures with backoff, and have receivers dedupe on a stable delivery id.
+
+**Do not confuse**
+
+| Pair | Difference |
+|---|---|
+| 401 vs 403 | Not authenticated vs authenticated but not allowed. |
+| Token bucket vs leaky bucket | Allows bursts up to capacity vs drains at a constant rate. |
+| Offset vs cursor pagination | Cost grows with page depth and rows shift vs index seek, stable under inserts. |
+| PUT vs PATCH | Replace the whole resource (idempotent) vs partial update (not necessarily idempotent). |
+
+**Priority:** Must — Sections 1, 3, 4 · Should — 5, 6 · Later — 2, 7
+
+> **Say this in the interview:** "Public APIs get cursor pagination, idempotency keys on POST, and a token-bucket limit per authenticated client that returns 429 with Retry-After."
+
 ---
 
 ## 🎯 Learning Objectives
@@ -678,18 +700,79 @@ For each service pair, decide: REST or gRPC, and explain why:
 
 ---
 
-## ✅ Self-Check Questions
+## ✅ Interview Q&A
+
+Answer aloud first, then open the answer.
 
 1. What is idempotency? Which HTTP methods are idempotent?
+   <details><summary>Answer</summary>
+
+   Repeating a request has the same effect on server state as sending it once (the response may differ, e.g. a second DELETE returns 404). Idempotent methods: GET, HEAD, OPTIONS, PUT, DELETE. POST and PATCH are not; add an `Idempotency-Key` header whose result the server stores and replays.
+
+   </details>
+
 2. What is the difference between 401 and 403?
+   <details><summary>Answer</summary>
+
+   401 means not authenticated: credentials are missing, invalid, or expired, and the client should authenticate. 403 means authenticated but not permitted. For resources the caller should not know exist, return 404 instead.
+
+   </details>
+
 3. Why is offset pagination broken at scale? What's the alternative?
+   <details><summary>Answer</summary>
+
+   `OFFSET n` makes the database read and discard n rows, so deep pages get slower (cost grows with the offset). Rows inserted or deleted between requests also shift pages, causing duplicates or skipped items. Use keyset/cursor pagination instead.
+
+   </details>
+
 4. How does a token bucket differ from a leaky bucket?
+   <details><summary>Answer</summary>
+
+   A token bucket refills tokens at rate r up to capacity b, and each request spends one: bursts up to b are allowed while the average stays at r. A leaky bucket queues requests and lets them out at a constant rate (or drops the excess): output is smooth, with no bursts.
+
+   </details>
+
 5. What does `Retry-After` header communicate to clients?
+   <details><summary>Answer</summary>
+
+   How long the client should wait before retrying (seconds or an HTTP date), sent with 429 or 503. Clients that honor it avoid retry storms.
+
+   </details>
+
 6. When would you choose gRPC over REST?
+   <details><summary>Answer</summary>
+
+   For internal calls where you control both sides: strict protobuf schemas with generated code, smaller payloads, bidirectional streaming, and propagated deadlines and cancellation. Keep REST for public APIs, browsers (gRPC-Web needs a proxy), and easy debugging and caching.
+
+   </details>
+
 7. What is the purpose of an HMAC signature on a webhook?
+   <details><summary>Answer</summary>
+
+   It proves the payload came from someone holding the shared secret and was not modified. Sign a timestamp together with the body, reject old timestamps to limit replay, and compare signatures in constant time. It does not stop duplicate deliveries; dedupe on the delivery id.
+
+   </details>
+
 8. What breaks backward compatibility in a REST API?
+   <details><summary>Answer</summary>
+
+   Removing or renaming fields, changing a field's type or meaning, making optional input required, changing status codes or error formats, and changing URLs or default behavior. Adding optional fields or new endpoints is compatible, provided clients ignore unknown fields.
+
+   </details>
+
 9. What is cursor-based pagination and why does its cost not grow with page depth?
+   <details><summary>Answer</summary>
+
+   The client sends an opaque cursor encoding the last row's sort key, e.g. `(created_at, id)`. The query `WHERE (created_at, id) < (:c, :id) ORDER BY created_at DESC, id DESC LIMIT n` seeks straight into a composite index: about O(log N) to find the start plus the page size, independent of depth, and stable under inserts.
+
+   </details>
+
 10. What should and should NOT go into an API gateway?
+   <details><summary>Answer</summary>
+
+   Should: edge concerns such as TLS termination, token validation, coarse rate limiting, routing, request-size limits, CORS, logging and metrics. Should not: business logic, per-domain data transformations, or fine-grained authorization that needs domain data. Those belong in the services; a fat gateway becomes a bottleneck and a coupling point.
+
+   </details>
 
 ---
 

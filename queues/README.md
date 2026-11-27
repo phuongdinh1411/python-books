@@ -142,6 +142,68 @@ DATABASE_URL=postgresql://postgres:secret@localhost/queuedb \
 
 ---
 
+## ✅ Interview Q&A
+
+Answer aloud first, then open the answer.
+
+1. Why can't a durable queue promise exactly-once processing?
+   <details><summary>Answer</summary>
+
+   A worker can finish the side effect (write a row, charge a card) and crash before it acks. The queue cannot tell that from "crashed before doing anything", so it must redeliver. You get at-least-once delivery; make the effect idempotent with a unique job or business key, or record the result and the ack in the same transaction.
+
+   </details>
+
+2. What goes wrong with `BRPOP` + "mark as running", and how does `BLMOVE` fix it?
+   <details><summary>Answer</summary>
+
+   `BRPOP` removes the job from Redis and hands it to the worker. If the worker dies before it records ownership, the job exists nowhere. `BLMOVE` atomically moves the job into a per-worker processing list, so it is always stored somewhere; the worker removes it (`LREM`) only when it finishes, and a reaper moves it back if the worker's heartbeat expires.
+
+   </details>
+
+3. How does `SELECT … FOR UPDATE SKIP LOCKED` let many workers share one table?
+   <details><summary>Answer</summary>
+
+   Each worker locks the next pending rows it can get and skips rows already locked by others instead of waiting, so workers claim disjoint jobs without blocking each other. The claim (`status = 'running'`, lease expiry, lease token) is written in the same transaction as the lock.
+
+   </details>
+
+4. What is a lease token for, if the reaper already resets stuck jobs?
+   <details><summary>Answer</summary>
+
+   The reaper cannot know whether a "stuck" worker is dead or just slow. If a slow worker later finishes, it must not overwrite the result of the worker that reclaimed the job. Every claim gets a fresh token, and every completion `UPDATE` requires `lease_token = $token`, so stale workers update zero rows. This is a fencing token.
+
+   </details>
+
+5. Why use Lua scripts in the Redis queue?
+   <details><summary>Answer</summary>
+
+   Moving a due job from the delayed sorted set to the ready list is a read-then-write across two keys. Run as two commands, two schedulers can both move the same job, or a crash between them can lose it. A Lua script runs atomically on the Redis server, so the whole move happens once or not at all.
+
+   </details>
+
+6. When would you choose the PostgreSQL queue over Redis?
+   <details><summary>Answer</summary>
+
+   When you already run PostgreSQL and need transactional enqueue (enqueue only if the business row commits), SQL-queryable job history, and moderate throughput (roughly thousands of jobs per second). Choose Redis for higher throughput and lower latency, accepting a separate service to operate and weaker durability (AOF `everysec` can lose about a second of writes).
+
+   </details>
+
+7. What Redis settings matter for a queue?
+   <details><summary>Answer</summary>
+
+   `maxmemory-policy noeviction`, so Redis rejects writes instead of silently evicting queued jobs. AOF persistence (`appendfsync everysec` loses at most about one second on a crash; `always` is safer and slower). Plus replication with failover; note that asynchronous replication can lose recent writes during a failover.
+
+   </details>
+
+8. How do retries avoid a retry storm?
+   <details><summary>Answer</summary>
+
+   Exponential backoff with full jitter (a random delay between 0 and the exponential cap) spreads retries out. A maximum attempt count sends the job to a dead-letter queue, and only transient errors (timeouts, 5xx) are retried, not validation errors.
+
+   </details>
+
+---
+
 ## 📚 External Queue Libraries to Know
 
 | Library | Backend | When to use |
