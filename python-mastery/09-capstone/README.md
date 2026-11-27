@@ -968,17 +968,22 @@ async def login(payload: LoginRequest, db: DbSession, _: RateLimited) -> TokenRe
 
 
 @router.post("/refresh", response_model=TokenResponse)
-async def refresh_token(payload: dict, _: RateLimited) -> TokenResponse:
+async def refresh_token(payload: dict, db: DbSession, _: RateLimited) -> TokenResponse:
     token = payload.get("refresh_token", "")
     try:
         user_id = decode_token(token, expected_type="refresh")
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
+    user = await db.get(User, user_id)
+    if user is None or not user.is_active:   # disabled accounts must not refresh
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
     return TokenResponse(
         access_token=create_access_token(user_id),
         refresh_token=create_refresh_token(user_id),
     )
 ```
+
+> **Limitation (know this for interviews):** this endpoint *re-issues* a refresh token but does not *rotate* it. The old refresh token stays valid until it expires, and logout cannot revoke it. Real rotation needs server-side state: store one current `jti` per token family, swap it atomically on refresh, and revoke the family when an old token is reused. See [Secure Communication — Access + Refresh Token Pattern](../../network-security/03-secure-communication/README.md#access--refresh-token-pattern) and add it as a stretch goal.
 
 ### `src/task_manager/routers/tasks.py`
 
@@ -1744,8 +1749,9 @@ clean:           ## Remove caches and build artifacts
 ## ✅ Production Checklist
 
 ### Security
-- [ ] Argon2id password hashing (not bcrypt)
+- [ ] Argon2id password hashing (bcrypt is acceptable; fast hashes are not)
 - [ ] JWT: short-lived access (15 min) + long-lived refresh (7 days)
+- [ ] Refresh tokens single-use with reuse detection (stretch goal — not in the code above)
 - [ ] Rate limiter on all auth endpoints (Redis sliding window)
 - [ ] Security headers middleware (HSTS, X-Frame-Options, CSP)
 - [ ] CORS restricted to explicit origins

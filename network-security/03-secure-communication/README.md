@@ -32,20 +32,27 @@ Client                                           Server
   │ ◄── ServerHello ────────────────────────────── │
   │     - Chosen cipher suite                      │
   │     - key_share (server DH public key)         │
+  │   [everything below is already encrypted]      │
+  │     - EncryptedExtensions                      │
   │     - Certificate (server's identity)          │
-  │     - CertificateVerify (signature)            │
+  │     - CertificateVerify (signature over the    │
+  │       handshake with the server's private key) │
   │     - Finished (MAC of handshake)              │
   │                                                │
   │── Finished ──────────────────────────────────► │
   │                                                │
   │════════ Encrypted Application Data ═══════════│
 
-Total: 1 RTT before first byte of data
+Total: 1 RTT before the client can send application data
 
-TLS 1.2 required 2 RTTs (slower by 1 RTT ≈ 20–50ms)
-TLS 1.3 0-RTT: for reconnecting clients, 0 extra RTT (data sent with Finished)
-  → Security note: 0-RTT is replay-vulnerable — only use for idempotent requests
+TLS 1.2 (full handshake) needed 2 RTTs — 1 RTT more than 1.3
+TLS 1.3 also: removed RSA key exchange (forward secrecy is mandatory),
+  removed weak ciphers, encrypts the server certificate
+TLS 1.3 0-RTT: a resuming client sends "early data" together with ClientHello
+  → Security note: early data is replayable — only use it for idempotent requests
 ```
+
+Remember: **ClientHello + key_share → ServerHello + key_share → everything after is encrypted.** Key agreement happens in the first message pair, which is why 1.3 saves a round trip.
 
 ### What TLS Provides
 
@@ -57,8 +64,11 @@ Integrity: data cannot be modified in transit without detection (HMAC/AEAD)
   → Any bit flip in ciphertext → decryption fails → error
 
 Authentication: server identity verified via certificate
-  → Certificate issued by trusted CA, signed with server's private key
-  → Client verifies: certificate is valid, not expired, issued for correct domain
+  → The certificate is signed by a CA's private key (the issuer vouches for
+    "this public key belongs to api.example.com")
+  → In the handshake, CertificateVerify is signed with the SERVER's private key
+    (proves the server actually holds the key matching the certificate)
+  → Client verifies: chain to a trusted root, not expired, name matches SAN
 
 NOT provided by TLS alone:
   ✗ Client authentication (client is anonymous unless mTLS is used)
@@ -78,9 +88,10 @@ Server Certificate (issued for api.example.com)
 Verification chain (client does this automatically):
   1. Is the server cert signed by an Intermediate CA I trust?
   2. Is that Intermediate CA signed by a Root CA in my trust store?
-  3. Is the cert's CN/SAN matching the domain I requested?
+  3. Does a Subject Alternative Name (SAN) match the hostname I requested?
+     (modern clients ignore CN for hostname matching — a cert without SAN fails)
   4. Is the cert within its validity period (not expired)?
-  5. Is the cert revoked? (OCSP stapling)
+  5. Is the cert revoked? (OCSP / OCSP stapling / CRL — often soft-fail in practice)
 
 Tools:
   openssl s_client -connect api.example.com:443    # inspect cert
@@ -144,49 +155,67 @@ openssl genrsa -out ca.key 4096
 openssl req -new -x509 -days 1825 -key ca.key -out ca.pem \
     -subj "/O=WorldQuant/CN=Internal CA"
 
-# 2. Create server certificate (signed by internal CA)
+# 2. Create server certificate (signed by internal CA) — SAN is mandatory
 openssl genrsa -out server.key 2048
 openssl req -new -key server.key -out server.csr -subj "/CN=api.internal"
+printf "subjectAltName=DNS:api.internal\nextendedKeyUsage=serverAuth\n" > server.ext
 openssl x509 -req -days 365 -in server.csr -CA ca.pem -CAkey ca.key \
-    -CAcreateserial -out server.pem
+    -CAcreateserial -extfile server.ext -out server.pem
 
-# 3. Create client certificate (for each service)
+# 3. Create client certificate (one per service)
 openssl genrsa -out worker-service.key 2048
 openssl req -new -key worker-service.key -out worker.csr \
     -subj "/CN=worker-service/O=WorldQuant"
+printf "extendedKeyUsage=clientAuth\n" > client.ext
 openssl x509 -req -days 365 -in worker.csr -CA ca.pem -CAkey ca.key \
-    -CAcreateserial -out worker-service.pem
+    -CAcreateserial -extfile client.ext -out worker-service.pem
+```
+
+Option A — terminate mTLS in the app server. Uvicorn takes file paths, not an `SSLContext`:
+
+```python
+import ssl
+import uvicorn
+
+uvicorn.run(
+    "app.main:app",
+    host="0.0.0.0",
+    port=8443,
+    ssl_certfile="/certs/server.pem",
+    ssl_keyfile="/certs/server.key",
+    ssl_ca_certs="/certs/ca.pem",        # CA that issued client certs
+    ssl_cert_reqs=ssl.CERT_REQUIRED,     # handshake fails without a valid client cert
+)
+```
+
+Option B — terminate mTLS at a proxy (nginx/Envoy/service mesh) and forward the verified identity:
+
+```nginx
+ssl_client_certificate /etc/nginx/certs/ca.pem;
+ssl_verify_client on;
+# Overwrite (never append to) the identity header so clients cannot forge it
+proxy_set_header X-Client-Cert-Subject $ssl_client_s_dn;
 ```
 
 ```python
-# Server: require client certificate
-import ssl
-from fastapi import FastAPI
-import uvicorn
+from fastapi import FastAPI, HTTPException, Request
 
-ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-ssl_context.load_cert_chain("/certs/server.pem", "/certs/server.key")
-ssl_context.load_verify_locations("/certs/ca.pem")
-ssl_context.verify_mode = ssl.CERT_REQUIRED   # reject clients without cert!
+app = FastAPI()
 
-uvicorn.run(app, ssl=ssl_context, host="0.0.0.0", port=8443)
-
-# Or via nginx (simpler — terminate mTLS at proxy):
-# ssl_client_certificate /etc/nginx/certs/ca.pem;
-# ssl_verify_client on;
-# → nginx passes verified client CN in header: X-Client-Cert-Subject
-
-# Extract identity from cert in FastAPI
-from fastapi import Request
+# Exact identity → permission mapping (authorization, not just authentication)
+ALLOWED_CALLERS = {"CN=worker-service,O=WorldQuant": {"read:internal"}}
 
 @app.get("/internal/data")
 async def internal_data(request: Request):
-    # nginx sets this after verifying client cert
-    client_cn = request.headers.get("X-Client-Cert-Subject")
-    if not client_cn or "worker-service" not in client_cn:
+    # Only trustworthy if (1) the proxy overwrites this header and
+    # (2) the backend is unreachable except through the proxy (network policy).
+    subject = request.headers.get("X-Client-Cert-Subject", "")
+    if "read:internal" not in ALLOWED_CALLERS.get(subject, set()):
         raise HTTPException(403, "Unknown client service")
     return {"data": "sensitive internal data"}
 ```
+
+Pitfall: substring checks like `"worker-service" in subject` also accept `CN=evil-worker-service`. Match the full verified identity.
 
 ---
 
@@ -289,45 +318,75 @@ Attack 5: JWT stored in URL
   Token in ?token=... → logged in server logs, browser history
   Defense: always use Authorization: Bearer header
 
-Attack 6: no expiry
+Attack 6: no expiry / no revocation
   Token valid forever → one stolen token = permanent access
   Defense: short access tokens (15 min), longer refresh tokens (7 days)
-           refresh token rotation: each refresh returns a new refresh token
+           refresh token rotation: each refresh consumes the old refresh token
+           and returns a new one; reuse of a consumed token = theft signal
 ```
+
+> A JWT cannot be "un-issued". Revocation always needs server-side state: a session/token-family table, a denylist of `jti`s, or very short expiry.
 
 ### Access + Refresh Token Pattern
 
+Rotation with reuse detection. Each refresh token carries a unique `jti` and a `family` id (one family per login). The server stores the single currently valid `jti` per family.
+
 ```python
-# Access token: short-lived (15 min), sent in Authorization header
-# Refresh token: long-lived (7 days), stored in httpOnly cookie, used to get new access tokens
+# sketch — `db` is an asyncpg-style connection; table:
+#   refresh_families(family_id PK, user_id, current_jti, revoked bool, expires_at)
+import uuid
+
+def set_refresh_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        "refresh_token", token,
+        httponly=True,      # JS cannot read it (XSS cannot steal it directly)
+        secure=True,        # HTTPS only
+        samesite="strict",  # not sent on cross-site requests (CSRF)
+        path="/auth/refresh",
+        max_age=7 * 24 * 3600,
+    )
 
 @app.post("/auth/login")
 async def login(credentials: LoginRequest, response: Response) -> dict:
     user = await authenticate(credentials)
-    access = create_token(user.id, "access")
-    refresh = create_token(user.id, "refresh")
-
-    # Refresh token in httpOnly cookie (JS cannot read it)
-    response.set_cookie(
-        "refresh_token", refresh,
-        httponly=True,    # no JS access
-        secure=True,      # HTTPS only
-        samesite="strict", # no cross-origin
-        max_age=7 * 24 * 3600,
+    family, jti = str(uuid.uuid4()), str(uuid.uuid4())
+    await db.execute(
+        "INSERT INTO refresh_families (family_id, user_id, current_jti, revoked, expires_at)"
+        " VALUES ($1, $2, $3, false, now() + interval '7 days')",
+        family, user.id, jti,
     )
-    return {"access_token": access}  # access token in response body → store in memory
+    set_refresh_cookie(response, create_token(user.id, "refresh", {"jti": jti, "family": family}))
+    return {"access_token": create_token(user.id, "access")}  # client keeps it in memory
 
 
 @app.post("/auth/refresh")
-async def refresh(request: Request) -> dict:
-    refresh_token = request.cookies.get("refresh_token")
-    if not refresh_token:
+async def refresh(request: Request, response: Response) -> dict:
+    token = request.cookies.get("refresh_token")
+    if not token:
         raise HTTPException(401, "No refresh token")
-    payload = verify_token(refresh_token, expected_type="refresh")
-    # Rotate: issue new refresh token (old one is invalidated)
-    new_access = create_token(int(payload["sub"]), "access")
-    return {"access_token": new_access}
+    payload = verify_token(token, expected_type="refresh")
+    new_jti = str(uuid.uuid4())
+
+    # Atomic compare-and-swap: succeeds only if this jti is still the current one.
+    row = await db.fetchrow(
+        "UPDATE refresh_families SET current_jti = $1"
+        " WHERE family_id = $2 AND current_jti = $3 AND NOT revoked AND expires_at > now()"
+        " RETURNING user_id",
+        new_jti, payload["family"], payload["jti"],
+    )
+    if row is None:
+        # Old (already rotated) token presented → likely stolen. Kill the whole family.
+        await db.execute("UPDATE refresh_families SET revoked = true WHERE family_id = $1",
+                         payload["family"])
+        raise HTTPException(401, "Refresh token reuse detected")
+
+    await ensure_user_active(row["user_id"])  # disabled accounts must not refresh
+    set_refresh_cookie(response, create_token(row["user_id"], "refresh",
+                                              {"jti": new_jti, "family": payload["family"]}))
+    return {"access_token": create_token(row["user_id"], "access")}
 ```
+
+Logout = set `revoked = true` for the family. Access tokens already issued stay valid until they expire (15 min), which is why they must be short.
 
 ---
 
@@ -406,20 +465,25 @@ async def get_service_token(
         return response.json()["access_token"]
 
 # Token caching (don't fetch a new token on every request):
-from functools import lru_cache
+import asyncio
+import time
 
 _token_cache: dict = {}
+_token_lock = asyncio.Lock()
 
 async def get_cached_token() -> str:
     global _token_cache
-    if _token_cache.get("expires_at", 0) > time.time() + 60:  # refresh 60s before expiry
+    if _token_cache.get("expires_at", 0) > time.monotonic() + 60:  # refresh 60s early
         return _token_cache["token"]
-    token_data = await fetch_token_from_auth_server()
-    _token_cache = {
-        "token": token_data["access_token"],
-        "expires_at": time.time() + token_data["expires_in"],
-    }
-    return _token_cache["token"]
+    async with _token_lock:                     # one refresh, not N concurrent ones
+        if _token_cache.get("expires_at", 0) > time.monotonic() + 60:
+            return _token_cache["token"]        # another task refreshed while we waited
+        token_data = await fetch_token_from_auth_server()
+        _token_cache = {
+            "token": token_data["access_token"],
+            "expires_at": time.monotonic() + token_data["expires_in"],
+        }
+        return _token_cache["token"]
 ```
 
 ### OAuth Flows Summary
@@ -473,7 +537,8 @@ async def login(email: str, password: str):
 @app.post("/auth/login")
 async def login(credentials: LoginRequest, _: RateLimited):
     user = await db.fetchrow("SELECT * FROM users WHERE email = $1", credentials.email)
-    # 1. Argon2 password verification (not bcrypt, not MD5, not plaintext!)
+    # 1. Slow, salted password hash: Argon2id preferred, bcrypt acceptable.
+    #    Never MD5/SHA-256 alone, never plaintext.
     if not user or not verify_password(credentials.password, user["hashed_password"]):
         # Same error for both cases: prevent user enumeration
         raise HTTPException(401, "Invalid credentials")
@@ -485,11 +550,12 @@ async def login(credentials: LoginRequest, _: RateLimited):
 ### 3. Broken Object Property Level Authorization (Mass Assignment)
 
 ```python
+# sketch
 # INSECURE: accepting any field from client, including is_admin
 @app.patch("/users/{user_id}")
 async def update_user(user_id: int, data: dict):
     # Attacker sends {"is_admin": true} in body → gains admin!
-    await db.execute("UPDATE users SET ... WHERE id = $1", **data, user_id)
+    await update_columns("users", user_id, data)   # writes every key the client sent
 
 # SECURE: use Pydantic schema to whitelist allowed fields
 class UserUpdate(BaseModel):
@@ -498,11 +564,11 @@ class UserUpdate(BaseModel):
     # is_admin is NOT here — can't be mass-assigned
 
 @app.patch("/users/{user_id}")
-async def update_user(user_id: int, data: UserUpdate):
-    await db.execute(
-        "UPDATE users SET full_name=$1, email=$2 WHERE id=$3",
-        data.full_name, data.email, user_id
-    )
+async def update_user(user_id: int, data: UserUpdate, me: int = Depends(get_current_user)):
+    if user_id != me:                          # object-level check still required
+        raise HTTPException(404)
+    changes = data.model_dump(exclude_unset=True)  # PATCH: only fields actually sent
+    await update_columns("users", user_id, changes)
 ```
 
 ### 4. Unrestricted Resource Consumption (Resource Exhaustion)
@@ -520,8 +586,8 @@ async def generate_report(start_date: str, end_date: str):
 async def generate_report(
     start_date: date,
     end_date: date,
-    limit: int = Query(1000, le=10000),  # max 10,000 rows
     _: RateLimited,
+    limit: int = Query(1000, le=10000),  # max 10,000 rows
 ):
     if (end_date - start_date).days > 365:  # max 1 year range
         raise HTTPException(400, "Date range too large")
@@ -542,28 +608,45 @@ async def test_webhook(url: str):
     async with httpx.AsyncClient() as client:
         return await client.get(url)
 
-# SECURE: validate URL against allowlist
+# SECURE (layer 1): validate the scheme AND every address the host resolves to
 import ipaddress
+import socket
 from urllib.parse import urlparse
 
-ALLOWED_SCHEMES = {"https"}
-BLOCKED_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "169.254.169.254"}  # metadata service
+class UnsafeURL(ValueError):
+    pass
 
-def validate_webhook_url(url: str) -> str:
+def _is_public(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped                     # ::ffff:10.0.0.1 is really 10.0.0.1
+    return ip.is_global and not ip.is_multicast  # rejects private, loopback,
+                                                 # link-local (169.254.x), reserved
+
+def resolve_public_addresses(url: str) -> list[str]:
     parsed = urlparse(url)
-    if parsed.scheme not in ALLOWED_SCHEMES:
-        raise ValueError("Only HTTPS URLs allowed")
-    if parsed.hostname in BLOCKED_HOSTS:
-        raise ValueError("Blocked hostname")
-    # Block private IP ranges
+    if parsed.scheme != "https":
+        raise UnsafeURL("Only HTTPS URLs allowed")
+    if not parsed.hostname:
+        raise UnsafeURL("Missing host")
     try:
-        ip = ipaddress.ip_address(parsed.hostname)
-        if ip.is_private or ip.is_loopback or ip.is_link_local:
-            raise ValueError("Private IP addresses not allowed")
-    except ValueError:
-        pass  # hostname is not an IP — OK
-    return url
+        infos = socket.getaddrinfo(parsed.hostname, parsed.port or 443,
+                                   type=socket.SOCK_STREAM)
+    except socket.gaierror as e:
+        raise UnsafeURL("Host does not resolve") from e
+    addrs = {info[4][0] for info in infos}
+    for addr in addrs:                          # ALL addresses must be public
+        if not _is_public(ipaddress.ip_address(addr)):
+            raise UnsafeURL(f"Non-public address: {addr}")
+    return sorted(addrs)
 ```
+
+Why the old version failed: it wrapped its own `raise ValueError(...)` inside `try/except ValueError: pass`, so private IPs were silently accepted. Keep "is this an IP?" parsing separate from the rejection decision.
+
+Validation alone is not enough:
+
+- **DNS rebinding.** The name can resolve to a public IP during the check and a private IP when the HTTP client connects. Connect to the IP you validated (pin it, sending the original `Host`/SNI), or route all outbound fetches through an egress proxy that enforces the policy.
+- **Redirects.** `https://good.example` can 302 to `http://169.254.169.254`. Disable automatic redirects (`follow_redirects=False`) or re-validate every hop.
+- **Network layer.** The strongest control is an egress firewall: the fetcher service simply has no route to internal ranges or the metadata endpoint (also require IMDSv2 on AWS).
 
 ### 6. SQL Injection
 
@@ -650,23 +733,24 @@ API_KEY = "sk-1234567890abcdef"
 
 ```python
 # OK for small projects: environment variables
-import os
-from pydantic_settings import BaseSettings
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
-    database_url: str           # read from DATABASE_URL env var
-    jwt_secret: str             # read from JWT_SECRET env var
-    api_key: str                # read from API_KEY env var
+    model_config = SettingsConfigDict(env_file=".env")  # local dev only — .env is gitignored
 
-    class Config:
-        env_file = ".env"       # local dev only — .env is in .gitignore
+    database_url: SecretStr     # read from DATABASE_URL env var
+    jwt_secret: SecretStr       # SecretStr hides the value in repr()/logs
+    api_key: SecretStr
 
 # .env file (NEVER commit to git)
 # DATABASE_URL=postgresql://user:pass@localhost/db
 # JWT_SECRET=random-256-bit-hex-here
 
-# In CI/CD: inject as environment variables from secret store
-# In Kubernetes: inject from Kubernetes Secrets (encrypted at rest)
+# In CI/CD: inject as environment variables from a secret store
+# In Kubernetes: inject from Kubernetes Secrets. By default these are only
+#   base64-encoded in etcd — encryption at rest must be enabled explicitly
+#   (EncryptionConfiguration / KMS provider), and RBAC must restrict who can read them.
 ```
 
 ### HashiCorp Vault (Production Standard)
@@ -790,15 +874,16 @@ Implement a complete auth flow:
 - `POST /auth/register` → hash password with argon2
 - `POST /auth/login` → verify, return access + refresh tokens
 - `GET /me` → verify access token
-- `POST /auth/refresh` → verify refresh token, rotate, return new access
-- `POST /auth/logout` → invalidate refresh token (blacklist in Redis)
+- `POST /auth/refresh` → verify refresh token, rotate it (single use), return new access
+- `POST /auth/logout` → revoke the refresh-token family server-side
+- Test: presenting an already-rotated refresh token returns 401 and revokes the family
 
 ### Exercise 3 — SSRF Defense
-Write a Python function `validate_external_url(url: str)` that:
+Write `validate_external_url(url: str)` and tests proving that it:
 - Rejects non-HTTPS URLs
-- Rejects private IP ranges (10.x, 172.16-31.x, 192.168.x, 127.x)
-- Rejects the AWS metadata endpoint (169.254.169.254)
-- Resolves the hostname to an IP and re-checks the IP (DNS rebinding defense)
+- Rejects private, loopback, link-local (incl. 169.254.169.254) and IPv4-mapped IPv6 addresses
+- Resolves the hostname and rejects if ANY resolved address is non-public
+- Then explain why this still is not enough (rebinding between check and connect, redirects) and how IP pinning or an egress proxy closes the gap
 
 ---
 

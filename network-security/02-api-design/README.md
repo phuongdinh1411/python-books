@@ -179,26 +179,26 @@ API Gateway routing:
 
 ### Offset Pagination (Simple but Broken at Scale)
 
-```python
-# GET /orders?page=5&per_page=50
-
+```sql
+-- GET /orders?page=5&per_page=50
 SELECT * FROM orders
 ORDER BY created_at DESC
 LIMIT 50 OFFSET 200;  -- skip 200 rows, take next 50
 
-# Problems:
-# 1. OFFSET 200 still reads and discards 200 rows from disk — O(offset) cost
-#    At page 10,000 with 50 items: OFFSET 500,000 → reads 500K rows, throws most away
-# 2. Page drift: if a new item is inserted while user is paginating,
-#    page N+1 may repeat items from page N (or skip items)
-# 3. Useless for real-time data (positions shift constantly)
+-- Problems:
+-- 1. OFFSET still walks and discards the skipped rows — cost grows with offset
+--    Page 10,000 × 50 items: OFFSET 500,000 → reads 500K rows, throws them away
+-- 2. Page drift: an insert while the user paginates shifts rows,
+--    so page N+1 may repeat or skip items
+-- 3. Poor fit for real-time data (positions shift constantly)
 
-# When it's OK: small datasets (< 10K total rows), admin UIs, no real-time updates
+-- When it's OK: small datasets, admin UIs, "jump to page N" requirements
 ```
 
 ### Cursor Pagination (Correct, Scalable)
 
 ```python
+# sketch — `db.fetch` stands for your driver (psycopg-style named params here)
 # GET /orders → returns next_cursor
 # GET /orders?cursor=eyJpZCI6MTAwfQ== → next page
 
@@ -242,7 +242,8 @@ async def get_orders(cursor: str | None, limit: int = 50) -> dict:
     return {"data": items, "meta": {"next_cursor": next_cursor, "has_next": has_next}}
 
 # Advantages:
-# - O(1) query cost regardless of page (uses index seek, not offset)
+# - Cost does not grow with page depth: an index seek (O(log N)) then reads
+#   `limit` rows. Requires a matching composite index on (created_at, id).
 # - Stable: new items don't shift existing pages
 # - Works with real-time data
 
@@ -251,7 +252,9 @@ async def get_orders(cursor: str | None, limit: int = 50) -> dict:
 # - Cursor is opaque (users can't construct it)
 ```
 
-### Keyset Pagination (Best for Financial Data)
+### Keyset Pagination (Same Idea, Explicit Keys)
+
+Cursor pagination above *is* keyset pagination with the key hidden in an opaque token. Exposing the keys directly is handy for ordered exports.
 
 ```sql
 -- For financial time-series: paginate by (instrument_id, date)
@@ -263,7 +266,7 @@ WHERE (symbol, valid_date) > ('AAPL', '2024-01-15')  -- keyset
 ORDER BY symbol ASC, valid_date ASC
 LIMIT 100;
 
--- Uses composite index on (symbol, valid_date) → O(log N) seek, then sequential scan
+-- Uses composite index on (symbol, valid_date) → O(log N) seek, then an index range scan of 100 rows
 -- Perfect for: ordered financial data, time-series exports
 ```
 
@@ -363,7 +366,11 @@ async def is_allowed(redis: aioredis.Redis, user_id: str,
 ### Sliding Window (No Burst, More Precise)
 
 ```python
-# Sliding window using Redis sorted set (score = timestamp)
+import random
+
+# Sliding-window log using a Redis sorted set (score = timestamp).
+# Note: rejected requests are also recorded, so a client that keeps hammering
+# stays blocked; memory is O(limit) per key.
 async def sliding_window_check(
     redis: aioredis.Redis,
     key: str,
@@ -391,31 +398,33 @@ async def sliding_window_check(
 ### FastAPI Rate Limit Middleware
 
 ```python
-from fastapi import FastAPI, Request, HTTPException, status
-import redis.asyncio as aioredis
+import time
+from fastapi import FastAPI, Request, status
+from fastapi.responses import JSONResponse
 
 app = FastAPI()
 
 @app.middleware("http")
 async def rate_limit_middleware(request: Request, call_next):
-    # Identify client (IP, API key, or user_id)
-    api_key = request.headers.get("X-API-Key", "anonymous")
-    key = f"ratelimit:{api_key}"
+    # Bucket by a VERIFIED identity. If you bucket by a raw X-API-Key header,
+    # an attacker sends a new random key per request and never hits the limit.
+    api_key = request.headers.get("X-API-Key")
+    client_id = await lookup_client_id(api_key) if api_key else None   # None if unknown
+    bucket = f"key:{client_id}" if client_id else f"ip:{request.client.host}"
 
-    allowed = await is_allowed(request.app.state.redis, key, rate=10, capacity=100)
-    if not allowed:
-        raise HTTPException(
+    if not await is_allowed(request.app.state.redis, bucket, rate=10, capacity=100):
+        # Middleware runs outside FastAPI's exception handlers:
+        # raising HTTPException here becomes a 500. Return the response directly.
+        return JSONResponse(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Rate limit exceeded",
-            headers={
-                "Retry-After": "1",
-                "X-RateLimit-Limit": "100",
-                "X-RateLimit-Remaining": "0",
-                "X-RateLimit-Reset": str(int(time.time()) + 1),
-            }
+            content={"detail": "Rate limit exceeded"},
+            headers={"Retry-After": "1", "X-RateLimit-Limit": "100",
+                     "X-RateLimit-Remaining": "0"},
         )
     return await call_next(request)
 ```
+
+If the client IP comes from behind a load balancer, `request.client.host` is the proxy's IP unless you configure trusted-proxy handling (`--forwarded-allow-ips`).
 
 ---
 
@@ -425,7 +434,8 @@ async def rate_limit_middleware(request: Request, call_next):
 
 ```
 gRPC advantages:
-  ✅ Protobuf: 5–7x smaller payload than JSON, faster to serialize
+  ✅ Protobuf: binary encoding, typically several times smaller than JSON and
+     cheaper to parse (exact ratio depends on the message — measure)
   ✅ Strongly typed: schema is the contract — breaking changes caught at compile time
   ✅ Streaming: unary, server-streaming, client-streaming, bidirectional
   ✅ HTTP/2 multiplexing: many RPCs over one connection
@@ -451,9 +461,8 @@ Choose REST for:
 
 ### gRPC in Python
 
-```python
-# 1. Define the contract in a .proto file
-# signals.proto
+```protobuf
+// 1. Define the contract in a .proto file — signals.proto
 syntax = "proto3";
 
 service SignalService {
@@ -473,11 +482,16 @@ message SignalResponse {
     repeated double values = 2;
     string computed_at = 3;
 }
+```
 
+```bash
 # 2. Generate Python code
-# python -m grpc_tools.protoc -I. --python_out=. --grpc_python_out=. signals.proto
+python -m grpc_tools.protoc -I. --python_out=. --grpc_python_out=. signals.proto
+```
 
-# 3. Server implementation
+```python
+# sketch — 3. Server implementation (top-level await: run inside an async main)
+from datetime import datetime, timezone
 import grpc
 import signals_pb2
 import signals_pb2_grpc
@@ -489,7 +503,7 @@ class SignalServicer(signals_pb2_grpc.SignalServiceServicer):
         return signals_pb2.SignalResponse(
             symbol=request.symbol,
             values=values,
-            computed_at=datetime.utcnow().isoformat(),
+            computed_at=datetime.now(timezone.utc).isoformat(),
         )
 
     async def StreamPrices(self, request, context):
@@ -538,19 +552,39 @@ Components:
 
 ```python
 # Webhook dispatcher with retries + signature
-
-import hmac
 import hashlib
+import hmac
+import json
+import time
+
 import httpx
-from tenacity import retry, stop_after_attempt, wait_exponential
+from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
+
+
+def _retryable(exc: BaseException) -> bool:
+    """Retry network errors, timeouts, 429 and 5xx. Never retry other 4xx."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        code = exc.response.status_code
+        return code == 429 or code >= 500
+    return isinstance(exc, httpx.TransportError)
+
 
 class WebhookDispatcher:
 
+    async def deliver(self, webhook: Webhook, event: dict) -> None:
+        # One logical delivery = one stable ID, reused by every retry, so the
+        # receiver can deduplicate. (Generating it inside the retried function
+        # would give each attempt a new ID and defeat deduplication.)
+        delivery_id = event["event_id"]
+        await self._send(webhook, event, delivery_id)
+
     @retry(
+        retry=retry_if_exception(_retryable),
         stop=stop_after_attempt(5),
         wait=wait_exponential(min=1, max=60),
+        reraise=True,                # surface the final error → dead-letter it
     )
-    async def dispatch(self, webhook: Webhook, event: dict) -> None:
+    async def _send(self, webhook: Webhook, event: dict, delivery_id: str) -> None:
         """Deliver event to webhook URL with HMAC signature."""
         payload = json.dumps(event, sort_keys=True).encode()
         timestamp = str(int(time.time()))
@@ -572,10 +606,10 @@ class WebhookDispatcher:
                     "X-Webhook-Signature": f"sha256={signature}",
                     "X-Webhook-Timestamp": timestamp,
                     "X-Webhook-Event": event["type"],
-                    "X-Delivery-ID": str(uuid.uuid4()),
+                    "X-Delivery-ID": delivery_id,
                 },
             )
-            response.raise_for_status()   # retry on 5xx
+            response.raise_for_status()   # 429/5xx → retried; other 4xx → fail fast
 
 # Client-side signature verification (how your users verify your webhooks)
 def verify_webhook(payload: bytes, signature: str, timestamp: str, secret: str) -> bool:
@@ -589,6 +623,8 @@ def verify_webhook(payload: bytes, signature: str, timestamp: str, secret: str) 
     ).hexdigest()
     # Use hmac.compare_digest (constant time) to prevent timing attacks
     return hmac.compare_digest(f"sha256={expected}", signature)
+    # The timestamp window limits replay, but duplicates inside the window still
+    # arrive (retries!). Receivers must also dedupe on X-Delivery-ID.
 ```
 
 ---
@@ -652,7 +688,7 @@ For each service pair, decide: REST or gRPC, and explain why:
 6. When would you choose gRPC over REST?
 7. What is the purpose of an HMAC signature on a webhook?
 8. What breaks backward compatibility in a REST API?
-9. What is cursor-based pagination and why is it O(1)?
+9. What is cursor-based pagination and why does its cost not grow with page depth?
 10. What should and should NOT go into an API gateway?
 
 ---
