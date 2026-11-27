@@ -52,7 +52,7 @@ results = await asyncio.gather(
 ```
 
 ### Exception handling with gather
-By default, if any awaitable raises, `gather` immediately propagates the exception and cancels the rest.
+By default, `gather` propagates the first exception immediately, but the other awaitables keep running and are **not** cancelled; their results are simply lost. Use `asyncio.TaskGroup` (3.11+) when one failure should cancel the rest.
 
 ```python
 # Suppress exceptions — get results OR exceptions per item
@@ -85,12 +85,23 @@ async def main():
 ```
 
 ### With timeout
+`timeout=` is **one deadline for the whole loop**, not per request. Once it passes, every remaining `await` raises `TimeoutError`, and the slow tasks keep running until you cancel them:
 ```python
-for future in asyncio.as_completed(requests, timeout=2.0):
+tasks = [asyncio.create_task(fetch_status(session, url)) for url in urls]
+for future in asyncio.as_completed(tasks, timeout=2.0):
     try:
         status = await future
     except asyncio.TimeoutError:
-        print('One request timed out')
+        print('Deadline passed')
+for task in tasks:
+    task.cancel()                     # no-op for tasks that already finished
+```
+
+For a per-request limit, put the timeout inside the coroutine:
+```python
+async def fetch_status_within(session, url: str, seconds: float = 2.0) -> int:
+    async with asyncio.timeout(seconds):    # 3.11+
+        return await fetch_status(session, url)
 ```
 
 **When to use:** you want to process results incrementally (e.g., update a progress bar, pipeline outputs).
@@ -136,7 +147,7 @@ for task in done:
 ```
 
 ### Always wrap coroutines in tasks first
-`wait` requires tasks (not raw coroutines) to avoid surprising behaviour:
+Since 3.11, passing raw coroutines to `wait` raises `TypeError`:
 ```python
 tasks = [asyncio.create_task(coro) for coro in coroutines]
 done, pending = await asyncio.wait(tasks)
@@ -148,11 +159,14 @@ done, pending = await asyncio.wait(tasks)
 
 | API | Order of results | Exception behaviour | Best for |
 |---|---|---|---|
-| `gather` | Input order | Raises immediately (or `return_exceptions=True`) | Fan-out + collect all |
-| `as_completed` | Completion order | Raises per item as you iterate | Streaming / pipelines |
+| `gather` | Input order | Raises first exception; others keep running (or `return_exceptions=True`) | Fan-out + collect all |
+| `as_completed` | Completion order | Raises per item as you iterate; `timeout` is one overall deadline | Streaming / pipelines |
 | `wait` | Unordered sets | Never raises; you inspect tasks | Fine-grained control, timeouts, partial completion |
 
 ---
 
-## Key Takeaway
-`gather` is the everyday workhorse. Use `as_completed` when you want to act on results as they arrive. Use `wait` when you need `FIRST_COMPLETED`/`FIRST_EXCEPTION` semantics or per-task exception inspection. Never forget to cancel `pending` tasks when you exit `wait` early — leaving them running is a resource leak.
+## Key Takeaways
+- `gather` is the everyday workhorse: results come back in input order, and the first exception is raised **without cancelling** the siblings.
+- `TaskGroup` is the cancel-on-failure alternative: siblings are cancelled and errors arrive as an `ExceptionGroup`, caught with `except*`.
+- `as_completed` streams results as they finish; its `timeout` is one global deadline, so use `asyncio.timeout()` inside each coroutine for per-request limits.
+- `wait` gives `FIRST_COMPLETED`/`FIRST_EXCEPTION` and per-task inspection. It takes tasks, not coroutines, and never cancels `pending`; cancel them yourself or they leak.

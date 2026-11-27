@@ -66,7 +66,7 @@ Week 14–15 → 09 Capstone Project
 | Deliverable | Skills Demonstrated |
 |-------------|--------------------|
 | `cached_property`, descriptor, metaclass implementations | Python internals, data model |
-| Concurrent web scraper with rate limiting | asyncio, TaskGroup, Semaphore |
+| Concurrent web scraper with bounded concurrency | asyncio, TaskGroup, Semaphore |
 | Flame graph + memory leak diagnosis | py-spy, memray, tracemalloc |
 | Published package on TestPyPI | pyproject.toml, uv, wheel |
 | **Full Task Manager API** (FastAPI + SQLAlchemy + pytest + mypy) | All pillars combined |

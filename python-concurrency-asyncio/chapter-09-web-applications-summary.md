@@ -93,6 +93,7 @@ uvicorn myapp:application
 Starlette is a lightweight ASGI framework by Encode (also creators of Uvicorn).
 
 ```python
+from contextlib import asynccontextmanager
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -105,18 +106,16 @@ async def brands(request: Request):
         rows = await conn.fetch('SELECT brand_id, brand_name FROM brand')
     return JSONResponse([dict(r) for r in rows])
 
-async def on_startup():
-    app.state.pool = await asyncpg.create_pool(...)
+@asynccontextmanager
+async def lifespan(app: Starlette):
+    app.state.pool = await asyncpg.create_pool(...)   # startup
+    yield
+    await app.state.pool.close()                      # shutdown
 
-async def on_shutdown():
-    await app.state.pool.close()
-
-app = Starlette(
-    routes=[Route('/brands', brands)],
-    on_startup=[on_startup],
-    on_shutdown=[on_shutdown]
-)
+app = Starlette(routes=[Route('/brands', brands)], lifespan=lifespan)
 ```
+
+Starlette 1.0 removed `on_startup=`/`on_shutdown=`; a `lifespan` context manager is the only hook (FastAPI's `@app.on_event` is deprecated for the same reason).
 
 ---
 
@@ -128,15 +127,15 @@ Django 3.1+ supports ASGI. Run with Gunicorn + Uvicorn workers for production:
 gunicorn myproject.asgi:application -w 4 -k uvicorn.workers.UvicornWorker
 ```
 
-Django async views require `async def`:
+Django async views require `async def`. There is no `request.app` (that is aiohttp's API); use the async ORM (4.1+) or a module-level pool:
 ```python
+# fragment
 from django.http import JsonResponse
-import asyncpg
+from .models import Brand
 
 async def brands(request):
-    pool = request.app['pool']   # or use Django ORM with sync_to_async
-    ...
-    return JsonResponse(data)
+    data = [b async for b in Brand.objects.values('brand_id', 'brand_name')]
+    return JsonResponse(data, safe=False)
 ```
 
 ---

@@ -334,26 +334,33 @@ Why this is safe to replay: `foreachBatch` is at-least-once, so a batch can be r
 ## Section 4 — Data Quality at Scale
 
 ```python
-# Using Great Expectations for data quality
-# pip install great_expectations
+# Great Expectations 1.x: validate the Spark DataFrame in place (no toPandas)
+# pip install "great_expectations[spark]"
+import great_expectations as gx
+import great_expectations.expectations as gxe
 
-import great_expectations as ge
+df = spark.read.format("delta").load("s3://lake/silver/orders/")
 
-# Validate a Pandas/Spark DataFrame
-df = spark.read.parquet("s3://lake/silver/orders/").toPandas()
-ge_df = ge.from_pandas(df)
+context = gx.get_context()                       # ephemeral; a file context persists suites
+batch = (context.data_sources.add_spark("lake")
+         .add_dataframe_asset("silver_orders")
+         .add_batch_definition_whole_dataframe("all")
+         .get_batch(batch_parameters={"dataframe": df}))
 
-results = ge_df.expect_column_values_to_not_be_null("id")
-results = ge_df.expect_column_values_to_be_unique("id")
-results = ge_df.expect_column_values_to_be_between("total", min_value=0, max_value=1_000_000)
-results = ge_df.expect_column_values_to_be_in_set("status", ["pending", "completed", "cancelled"])
-results = ge_df.expect_column_pair_values_to_be_equal("updated_at", ">=", "created_at")
+suite = gx.ExpectationSuite(name="silver_orders", expectations=[
+    gxe.ExpectColumnValuesToNotBeNull(column="id"),
+    gxe.ExpectColumnValuesToBeUnique(column="id"),
+    gxe.ExpectColumnValuesToBeBetween(column="total", min_value=0, max_value=1_000_000),
+    gxe.ExpectColumnValuesToBeInSet(column="status", value_set=["pending", "completed", "cancelled"]),
+    gxe.ExpectColumnPairValuesAToBeGreaterThanB(column_A="updated_at", column_B="created_at",
+                                                or_equal=True),
+])
 
-# Checkpoint: fail pipeline if expectations not met
-validation_result = ge_df.validate()
-if not validation_result["success"]:
-    failed = [r for r in validation_result["results"] if not r["success"]]
-    raise DataQualityError(f"Data quality checks failed: {failed}")
+# Checkpoint: fail the pipeline if any expectation fails
+result = batch.validate(suite)
+if not result.success:
+    failed = [r.expectation_config.type for r in result.results if not r.success]
+    raise ValueError(f"Data quality checks failed: {failed}")
 ```
 
 ### Schema Enforcement
@@ -547,19 +554,14 @@ lineage example:
 | DataHub | Open source | ✅ Free | LinkedIn's data catalog + lineage |
 | Atlan / Alation | Commercial | ❌ Paid | Enterprise data catalog |
 
-```python
-# OpenLineage integration with Airflow (emit lineage events automatically)
-# In airflow.cfg:
-# [lineage]
-# backend = airflow.lineage.backend.atlas.AtlasBackend
+```bash
+# Airflow 2.7+: the OpenLineage provider emits events for supported operators
+pip install apache-airflow-providers-openlineage
+export AIRFLOW__OPENLINEAGE__TRANSPORT='{"type": "http", "url": "http://marquez:5000"}'
 
-# Or use the Marquez backend:
-# pip install openlineage-airflow
-# OPENLINEAGE_URL=http://marquez:5000 airflow scheduler
-
-# dbt emits OpenLineage events natively (dbt 1.6+):
-# dbt run --event-time-start 2024-01-01 --select fct_orders
-# → emits START, COMPLETE events to OpenLineage API
+# dbt has no built-in emitter: wrap the CLI with dbt-ol from openlineage-dbt
+pip install openlineage-dbt
+OPENLINEAGE_URL=http://marquez:5000 dbt-ol run --select fct_orders   # START/COMPLETE per model
 ```
 
 ---
@@ -669,14 +671,14 @@ Answer aloud first, then open the answer.
 | **Delta MERGE on a large table is slow** | Add `ZORDER BY (join_key)` so data skipping kicks in; ensure the merge predicate column is in the partition spec |
 | **Data lake has no ACID — partial write corrupts table** | Migrate to Delta Lake or Iceberg; never write plain Parquet to a directory that readers query concurrently |
 | **CDC pipeline falls behind source DB** | Tune Debezium `max.batch.size` and `poll.interval.ms`; scale Kafka Connect workers; increase topic partition count |
-| **Debezium replication slot fills disk on source DB** | Monitor `pg_replication_slots.restart_lsn` lag; drop stale slots; set `wal_keep_size` appropriately |
-| **Schema change in source breaks CDC deserialization** | Use Avro + Schema Registry; set `compatibility=FORWARD`; Bronze should store raw bytes, not parse at ingest |
+| **Debezium replication slot fills disk on source DB** | Alert on `pg_replication_slots.wal_status` and retained WAL (`pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)`); cap it with `max_slot_wal_keep_size` (PG 13+; the slot is invalidated past it and Debezium must resnapshot); enable Debezium heartbeats so quiet tables still advance the slot; drop stale slots. `wal_keep_size` does not limit slots |
+| **Schema change in source breaks CDC deserialization** | Use Avro + Schema Registry. The producer (Debezium) changes first, so use FORWARD (old schema reads new data) or FULL; BACKWARD (default) assumes consumers upgrade first. Bronze should store raw bytes, not parse at ingest |
 | **Bronze layer growing unbounded** | Set object lifecycle policies (S3 Intelligent-Tiering / Glacier after 90 days for cold data); separate hot/cold storage tiers |
-| **Great Expectations checkpoint fails entire pipeline on minor issues** | Use `warn_only=True` for soft checks; use `StoreValidationResultAction` to log and alert without stopping the pipeline |
+| **Great Expectations checkpoint fails entire pipeline on minor issues** | Use `mostly=0.99` for tolerant thresholds; put soft checks in a separate suite that alerts (e.g. `SlackNotificationAction`) instead of raising; gate the pipeline only on the critical suite |
 | **Delta time-travel queries fail after VACUUM** | Never run `VACUUM` with retention < 7 days; default retention is 7 days; set `retentionHours=168` |
 | **Data quality issues not caught until Gold layer** | Add validation at Bronze ingestion and Silver merge; quarantine bad rows early rather than propagating them downstream |
 | **Hash partitioning causes cross-shard joins for analytics** | Use range partitioning for time-series analytics queries; reserve hash partitioning for write-heavy OLTP sharding |
-| **OpenLineage / lineage tracking not capturing all hops** | Instrument Airflow with `openlineage-airflow`; add `dbt-openlineage` plugin; emit events to Marquez for unified lineage graph |
+| **OpenLineage / lineage tracking not capturing all hops** | Use the Airflow OpenLineage provider (`apache-airflow-providers-openlineage`, Airflow 2.7+); run dbt through `dbt-ol` (`openlineage-dbt`); emit events to Marquez for unified lineage graph |
 
 ---
 

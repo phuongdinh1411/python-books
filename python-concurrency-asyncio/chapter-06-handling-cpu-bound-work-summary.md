@@ -36,13 +36,17 @@ async def main():
         result = await loop.run_in_executor(pool, cpu_bound, 1_000_000)
     print(result)
 
-asyncio.run(main())
+if __name__ == '__main__':
+    asyncio.run(main())
 ```
+
+The `__main__` guard is mandatory: a **spawned** child re-imports your main module, and without the guard the pool dies with `BrokenProcessPool`. macOS and Windows use spawn; Linux used fork until 3.14 and defaults to **forkserver** from 3.14, which needs the guard too.
 
 `run_in_executor(None, fn)` uses the default **thread** pool. Pass an explicit `ProcessPoolExecutor` for CPU work.
 
 ### Running multiple CPU tasks concurrently
 ```python
+# fragment
 with concurrent.futures.ProcessPoolExecutor() as pool:
     tasks = [
         loop.run_in_executor(pool, cpu_bound, n)
@@ -69,6 +73,7 @@ def partition(data: list, chunk_size: int):
 
 ### Full parallel MapReduce
 ```python
+# fragment
 import functools
 
 async def main(partition_size: int):
@@ -84,7 +89,8 @@ async def main(partition_size: int):
         intermediate = await asyncio.gather(*tasks)  # all maps run in parallel
         final = functools.reduce(merge_dicts, intermediate)
 
-asyncio.run(main(partition_size=60_000))
+if __name__ == '__main__':
+    asyncio.run(main(partition_size=60_000))
 ```
 
 **Performance (32-core AWS c5ad.8xlarge):**
@@ -104,35 +110,42 @@ By default, child processes have **separate memory**. To share a counter (e.g., 
 
 ### Race condition without a lock
 ```python
+# sketch
 # Two processes both do: counter.value += 1
 # Result is non-deterministic — read-modify-write is not atomic
 ```
 
-### Using a `multiprocessing.Lock`
+### Handing a `Value` to workers
+A `Value` (or `Lock`) can reach a child only when the process is created. Passing it as a task argument, e.g. through `functools.partial`, raises `RuntimeError: Synchronized objects should only be shared between processes through inheritance`. Hand it over once with `initializer`/`initargs`, and use the lock the `Value` already carries:
 ```python
-from multiprocessing import Value, Lock
+import asyncio
+from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import Value
 
-def map_with_progress(chunk, counter, lock):
+counter = None
+
+def init(shared):
+    global counter
+    counter = shared
+
+def map_with_progress(chunk):
     # do work...
-    with lock:
-        counter.value += 1   # atomic increment
+    with counter.get_lock():
+        counter.value += 1
 
 async def main():
-    counter = Value('i', 0)   # shared integer, init to 0
-    lock = Lock()
-    with ProcessPoolExecutor() as pool:
-        tasks = [
-            loop.run_in_executor(
-                pool,
-                functools.partial(map_with_progress, chunk, counter, lock)
-            )
-            for chunk in partition(data, chunk_size)
-        ]
-        await asyncio.gather(*tasks)
-    print(f'Completed {counter.value} chunks')
+    shared = Value('i', 0)   # shared integer, init to 0
+    loop = asyncio.get_running_loop()
+    with ProcessPoolExecutor(initializer=init, initargs=(shared,)) as pool:
+        chunks = [range(i, i + 25) for i in range(0, 100, 25)]
+        await asyncio.gather(*(loop.run_in_executor(pool, map_with_progress, c) for c in chunks))
+    print(f'Completed {shared.value} chunks')   # Completed 4 chunks
+
+if __name__ == '__main__':
+    asyncio.run(main())
 ```
 
-**Design principle:** avoid shared state between processes whenever possible. If you need it, minimise the critical section and always protect it with a lock.
+**Design principle:** avoid shared state between processes whenever possible; returning results and reducing them in the parent is simpler and faster. If you need it, minimise the critical section and always hold the lock.
 
 ---
 
@@ -140,12 +153,15 @@ async def main():
 
 | | Threading | Multiprocessing |
 |---|---|---|
-| GIL | Held per thread; no true parallelism for Python CPU code | One GIL per process; true parallelism |
+| GIL | Held per thread; no true parallelism for Python CPU code (default build) | One GIL per process; true parallelism |
 | Memory | Shared (cheap) | Separate (copies via pickling) |
 | Overhead | Low | Higher (process spawn + pickle) |
 | Best for | I/O-bound blocking APIs | CPU-bound Python code |
 
 ---
 
-## Key Takeaway
-For CPU-bound work: offload to `ProcessPoolExecutor` via `loop.run_in_executor`. Use MapReduce to partition large datasets across all cores. Tune partition size by benchmarking — the right size balances pickle overhead against parallelism. Share state only when necessary, and always protect it with a `multiprocessing.Lock`.
+## Key Takeaways
+- Offload CPU-bound work to a `ProcessPoolExecutor` via `loop.run_in_executor`; `None` gives you threads, not processes.
+- Always add the `__main__` guard. macOS and Windows use spawn, and Linux defaults to forkserver from 3.14.
+- Partition large datasets MapReduce-style and benchmark the chunk size: it balances pickle overhead against idle cores.
+- Prefer returning results over sharing counters. If you must share, hand a `Value` over through `initializer`/`initargs` (or attach to `shared_memory` by name), never as a task argument.

@@ -6,7 +6,7 @@
 
 - **ELT** loads raw data into the warehouse and transforms it there with SQL (dbt). **ETL** transforms first, which is needed when data must be masked or cleaned before it lands.
 - **Idempotent tasks:** re-running a task for the same interval gives the same result. Write with partition overwrite or an upsert on the natural key, never a blind append.
-- **Airflow schedules data intervals.** The run for `[start, end)` executes after `end`; tasks read `data_interval_start/end`, never `now()`.
+- **Airflow schedules data intervals.** The run for `[start, end)` executes after `end`; tasks read `data_interval_start/end`, never `now()`. (Airflow 2 default; see the Airflow 3 note in Section 2.)
 - **dbt:** models are SELECTs, `ref()` builds the DAG, tests guard keys and values, incremental models merge on `unique_key`, snapshots implement SCD2.
 - **Backfills** reuse the same idempotent tasks; limit `max_active_runs` to protect the source.
 
@@ -18,6 +18,7 @@
 | XCom vs data passing | Small metadata (paths, counts) vs datasets, which belong in storage. |
 | Full refresh vs incremental | Rebuild everything vs merge only changed rows. |
 | `catchup` vs backfill | Scheduler automatically creates missed intervals vs you run a range explicitly. |
+| Airflow 2 vs 3 | Airflow 3: `catchup` defaults to False, a cron `schedule` runs at the tick with `data_interval_start == data_interval_end`, backfill is `airflow backfill create`, imports move to `airflow.sdk`. |
 
 **Priority:** Must — Sections 1, 2, 3 · Should — 4, 5, 6 · Later — 7
 
@@ -103,20 +104,28 @@ Run        — one execution of a DAG for a specific logical_date
 XCom       — mechanism for tasks to pass data to each other
 ```
 
+> **Version note:** the examples use Airflow 2. Airflow 3 (GA April 2025) maps a cron `schedule` to
+> `CronTriggerTimetable`, so the `[start, end)` window below is empty. To keep interval semantics, pass
+> `schedule=CronDataIntervalTimetable("0 3 * * *", timezone="UTC")` (from `airflow.timetables.interval`)
+> or set `[scheduler] create_cron_data_intervals = True`.
+
 ### Modern Airflow (TaskFlow API)
 
 ```python
 # dags/ecommerce_etl.py
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta
+from pathlib import Path
 
 from airflow.decorators import dag, task
+from airflow.models import Variable
 from airflow.operators.email import EmailOperator
 from airflow.providers.postgres.hooks.postgres import PostgresHook
-import pandas as pd
 import requests
 
+RAW = Path("/data/raw/orders")   # shared storage (S3/GCS in production)
 
 DEFAULT_ARGS = {
     "owner": "data-team",
@@ -143,23 +152,27 @@ def ecommerce_daily_etl():
 
     @task()
     def extract_orders(logical_date=None) -> dict:
-        """Extract orders from source API for a given date."""
+        """Extract one day of orders to storage; XCom carries only the path and count."""
         date_str = logical_date.strftime("%Y-%m-%d")
         response = requests.get(
-            f"https://api.ecommerce.com/orders",
+            "https://api.ecommerce.com/orders",
             params={"date": date_str, "per_page": 1000},
-            headers={"Authorization": "Bearer {{var.value.api_token}}"},
+            # Jinja like {{ var.value.api_token }} is not rendered inside a task body
+            headers={"Authorization": f"Bearer {Variable.get('api_token')}"},
             timeout=30,
         )
         response.raise_for_status()
         orders = response.json()["orders"]
+        path = RAW / f"{date_str}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(orders))
         print(f"Extracted {len(orders)} orders for {date_str}")
-        return {"orders": orders, "date": date_str, "count": len(orders)}
+        return {"path": str(path), "date": date_str, "count": len(orders)}
 
     @task()
     def validate_orders(extracted: dict) -> dict:
         """Validate extracted data quality."""
-        orders = extracted["orders"]
+        orders = json.loads(Path(extracted["path"]).read_text())
         errors = []
 
         for order in orders:
@@ -179,9 +192,9 @@ def ecommerce_daily_etl():
         return extracted
 
     @task()
-    def transform_orders(validated: dict) -> list[dict]:
-        """Transform and clean order data."""
-        orders = validated["orders"]
+    def transform_orders(validated: dict) -> str:
+        """Transform and clean order data; return the path of the cleaned file."""
+        orders = json.loads(Path(validated["path"]).read_text())
         transformed = []
         for order in orders:
             transformed.append({
@@ -193,11 +206,14 @@ def ecommerce_daily_etl():
                 "source": order.get("source", "web"),
                 "etl_loaded_at": datetime.utcnow().isoformat(),
             })
-        return transformed
+        out = Path(validated["path"]).with_suffix(".clean.json")
+        out.write_text(json.dumps(transformed))
+        return str(out)
 
     @task()
-    def load_orders(transformed: list[dict]) -> int:
+    def load_orders(clean_path: str) -> int:
         """Upsert orders into PostgreSQL data warehouse."""
+        transformed = json.loads(Path(clean_path).read_text())
         hook = PostgresHook(postgres_conn_id="data_warehouse")
         conn = hook.get_conn()
         cursor = conn.cursor()
@@ -263,11 +279,15 @@ def extract_incremental(logical_date=None, **context) -> dict:
 ### Backfilling
 
 ```bash
-# Run pipeline for a historical date range
+# Run pipeline for a historical date range (Airflow 2)
 airflow dags backfill \
     --start-date 2024-01-01 \
     --end-date 2024-03-31 \
     ecommerce_daily_etl
+
+# Airflow 3: the scheduler runs backfills
+airflow backfill create --dag-id ecommerce_daily_etl \
+    --from-date 2024-01-01 --to-date 2024-03-31
 
 # Reset specific runs
 airflow tasks clear -s 2024-01-15 -e 2024-01-15 ecommerce_daily_etl
@@ -380,8 +400,8 @@ SELECT * FROM renamed
 WITH orders AS (
     SELECT * FROM {{ ref('stg_orders') }}
     {% if is_incremental() %}
-        -- Only process rows updated since last run
-        WHERE updated_at > (SELECT MAX(updated_at) FROM {{ this }})
+        -- >= re-reads rows tied at the max; the unique_key merge makes that harmless
+        WHERE updated_at >= (SELECT MAX(updated_at) FROM {{ this }})
     {% endif %}
 ),
 customers AS (
@@ -398,13 +418,14 @@ enriched AS (
         o.total_amount,
         o.acquisition_source,
         o.created_at,
+        o.updated_at,      -- the is_incremental() filter reads MAX(updated_at) from this table
         -- Derived metrics
         CASE
             WHEN o.total_amount >= 1000 THEN 'high_value'
             WHEN o.total_amount >= 100  THEN 'medium_value'
             ELSE 'low_value'
         END AS order_tier,
-        EXTRACT(DOW FROM o.created_at) = 0 AS is_weekend_order
+        EXTRACT(DOW FROM o.created_at) IN (0, 6) AS is_weekend_order
     FROM orders o
     LEFT JOIN customers c ON o.customer_id = c.customer_id
 )
@@ -675,19 +696,20 @@ FROM {{ source('ecommerce', 'customers') }}
 dbt snapshot   # creates/updates the snapshot table
 # dbt adds:
 #   dbt_scd_id       -- unique key for this version
-#   dbt_updated_at   -- when this record was last seen
+#   dbt_updated_at   -- the source updated_at of this version (used internally by dbt)
 #   dbt_valid_from   -- when this version became active
 #   dbt_valid_to     -- when this version was superseded (NULL = current)
-#   dbt_is_deleted   -- TRUE if the row was deleted in source
+#   dbt_is_deleted   -- only with hard_deletes='new_record' (dbt 1.9+): TRUE on the deletion row
 ```
 
 ```sql
--- Query: what country was customer 42 in on 2024-03-01?
+-- Query: what country was customer 42 in at the start of 2024-03-01?
+-- Half-open [valid_from, valid_to): on a change day exactly one version matches.
 SELECT country
 FROM snapshots.snap_customers
 WHERE customer_id = 42
-  AND '2024-03-01'::DATE BETWEEN dbt_valid_from::DATE
-      AND COALESCE(dbt_valid_to::DATE, '9999-12-31'::DATE);
+  AND dbt_valid_from <= TIMESTAMP '2024-03-01 00:00'
+  AND (dbt_valid_to > TIMESTAMP '2024-03-01 00:00' OR dbt_valid_to IS NULL);
 ```
 
 ---
@@ -763,7 +785,7 @@ Answer aloud first, then open the answer.
 3. What is Airflow's `data_interval_start`?
    <details><summary>Answer</summary>
 
-   The inclusive start of the data interval a run covers. For a daily DAG, the run for 2024-01-15 has start 2024-01-15T00:00 and end 2024-01-16T00:00, and it executes after the end.
+   The inclusive start of the data interval a run covers. For a daily DAG, the run for 2024-01-15 has start 2024-01-15T00:00 and end 2024-01-16T00:00, and it executes after the end. That is the Airflow 2 default; in Airflow 3 a cron schedule gives `start == end` unless you use `CronDataIntervalTimetable`.
 
    </details>
 

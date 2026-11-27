@@ -47,7 +47,7 @@ Here is the **master index** of the hardest, most interview-critical problems:
 | **Function on indexed column defeats index** | 3 | Use functional index or rewrite query without wrapping the column |
 | **Leading wildcard `LIKE '%...'` does full scan** | 3 | Add `pg_trgm` GIN index; or switch to full-text `tsvector`/`tsquery` |
 | **Stale planner statistics → wrong query plan** | 2, 3 | Run `ANALYZE`; increase `default_statistics_target`; add `CREATE STATISTICS` for correlated columns |
-| **Kafka consumer can't keep up (lag growing)** | 7 | Scale consumer instances (up to partition count); tune `max.poll.records`; profile processing code |
+| **Kafka consumer can't keep up (lag growing)** | 7 | Scale consumer instances (up to partition count); fetch bigger batches (`consume(num_messages=…)`; `max.poll.records` in the Java client); profile processing code |
 | **Duplicate Kafka messages after rebalance** | 7 | `enable.auto.commit=false`; commit offset only after successful processing (at-least-once); make the write an idempotent upsert |
 | **Hard deletes missing downstream** | 8, Capstone | `updated_at` batch extraction cannot see deletes; use CDC and carry `op = "d"` through as a soft-delete marker |
 | **Spark data skew (one partition does all the work)** | 6 | Detect with `groupBy(spark_partition_id()).count()`; fix by salting the skewed key |

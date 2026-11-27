@@ -128,7 +128,7 @@ CPython has a **generational GC** on top of reference counting, specifically to 
 ```python
 import gc
 
-print(gc.get_threshold())   # (700, 10, 10) — generation thresholds
+print(gc.get_threshold())   # (700, 10, 10) up to 3.12; (2000, 10, 10) from 3.13
 print(gc.get_count())       # (n0, n1, n2) — objects in each generation
 
 gc.disable()   # you can disable it (dangerous; only if no cycles)
@@ -154,7 +154,8 @@ print(a is b)   # True — same object!
 
 a = 1000
 b = 1000
-print(a is b)   # False — different objects
+print(a is b)   # True in a script: equal constants in one code object are shared
+print(int("1000") is int("1000"))   # False: two objects built at runtime
 
 # Short strings may also be interned
 s1 = "hello"
@@ -168,7 +169,7 @@ s2 = sys.intern("a very long string that won't be interned automatically")
 print(s1 is s2)   # True
 ```
 
-**Rule:** Always use `==` for value comparison; use `is` only for `None`, `True`, `False`.
+**Rule:** `is` results for equal values depend on how the objects were created, so always use `==` for value comparison; use `is` only for `None`, `True`, `False`.
 
 ---
 
@@ -184,7 +185,7 @@ It exists to protect CPython's reference counting from race conditions.
 ```
 Thread 1: runs bytecode   ──────────────────────
 Thread 2: waits for GIL   ───────────────────────
-                  (every ~15ms, GIL is released and re-acquired)
+        (after the 5 ms switch interval, Thread 2 asks and Thread 1 drops the GIL)
 ```
 
 ### Impact on Concurrency
@@ -237,7 +238,7 @@ for t in threads: t.join()
 ### Workarounds
 - **I/O-bound:** use `threading` or `asyncio` — GIL released during I/O
 - **CPU-bound:** use `multiprocessing` — each process has its own GIL
-- **CPython 3.13+:** experimental free-threaded mode (`--disable-gil`)
+- **CPython 3.13+:** optional free-threaded build (`python3.13t`); officially supported since 3.14, still not the default
 
 ---
 
@@ -295,7 +296,7 @@ def greet(name: str) -> str:
 
 code = greet.__code__
 print(code.co_varnames)    # ('name', 'greeting')
-print(code.co_consts)      # (None, 'Hello, ', '!')
+print(code.co_consts)      # ('Hello, ', '!'); 3.12–3.13 also list None first
 print(code.co_argcount)    # 1
 print(code.co_filename)    # file path
 ```
@@ -532,18 +533,21 @@ class WithSlots:
 a = WithDict(1, 2)
 b = WithSlots(1, 2)
 
-print(sys.getsizeof(a.__dict__))   # ~232 bytes for the dict
+print(sys.getsizeof(a.__dict__))   # 296 bytes for the dict (3.12–3.14)
 # b has no __dict__!
 
-# Memory comparison (using many objects)
+# Memory comparison: trace each class on its own (traced memory is cumulative)
 import tracemalloc
-tracemalloc.start()
-items_dict = [WithDict(i, i) for i in range(100_000)]
-print(tracemalloc.get_traced_memory())   # current, peak
-tracemalloc.reset_peak()
-items_slots = [WithSlots(i, i) for i in range(100_000)]
-print(tracemalloc.get_traced_memory())   # noticeably smaller
-tracemalloc.stop()
+
+def traced_bytes(cls, n=100_000):
+    tracemalloc.start()
+    items = [cls(i, i) for i in range(n)]
+    current, _peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    return current
+
+print(f"{traced_bytes(WithDict):,}")    # ~12.0 MB
+print(f"{traced_bytes(WithSlots):,}")   # ~8.8 MB
 ```
 
 **Use `__slots__` when:** you create millions of instances (data records, nodes, points).
@@ -586,9 +590,10 @@ print(db1 is db2)   # True — same instance
 class PluginMeta(type):
     registry: dict = {}
 
-    def __init_subclass__(cls, **kwargs):
-        super().__init_subclass__(**kwargs)
-        PluginMeta.registry[cls.__name__] = cls
+    def __init__(cls, name, bases, namespace, **kwargs):
+        super().__init__(name, bases, namespace, **kwargs)
+        if bases:   # skip BasePlugin itself
+            PluginMeta.registry[name] = cls
 
 
 class BasePlugin(metaclass=PluginMeta):
@@ -603,6 +608,8 @@ class JSONPlugin(BasePlugin):
 print(PluginMeta.registry)
 # {'CSVPlugin': <class 'CSVPlugin'>, 'JSONPlugin': <class 'JSONPlugin'>}
 ```
+
+The metaclass `__init__` runs for every class *built by* `PluginMeta`. An `__init_subclass__` defined on the metaclass would never fire here: it runs only when `PluginMeta` itself is subclassed. Section 10 gets the same registry by putting `__init_subclass__` on the base class, with no metaclass.
 
 ---
 
@@ -780,7 +787,7 @@ class GoodValidator(Validator):
 
 ## Section 11 — Python 3.13 Free-Threaded Mode (No GIL)
 
-Python 3.13 introduced experimental free-threaded builds (PEP 703).
+Python 3.13 added an optional free-threaded build (PEP 703); PEP 779 made it officially supported in 3.14. The default build still has the GIL.
 
 ```python
 # Check if running free-threaded
@@ -803,19 +810,18 @@ threads = [threading.Thread(target=cpu_work, args=(5_000_000,)) for _ in range(4
 start = time.perf_counter()
 for t in threads: t.start()
 for t in threads: t.join()
-print(f"Free-threaded: {time.perf_counter() - start:.2f}s")
-# ~4x faster than GIL-locked CPython for CPU-bound work!
+print(f"Elapsed: {time.perf_counter() - start:.2f}s")
+# Run it on both builds: only the free-threaded one spreads the threads across cores
 
-# CAUTION: free-threaded Python requires thread-safe code
-# - dict is NOT thread-safe in free-threaded mode
-# - Use threading.Lock() for shared mutable state
-# - Most C extensions need updates to work correctly
-# Production status as of 2024: experimental, not production-ready
+# CAUTION: removing the GIL does not remove your races
+# - Built-in dict/list/set use internal per-object locks, so one operation is safe,
+#   but read-modify-write sequences on shared state still need threading.Lock()
+# - Importing a C extension not marked free-thread-safe re-enables the GIL
 
 # Practical status:
-# - Python 3.12: GIL (default), no free-threaded option
+# - Python 3.12: GIL only
 # - Python 3.13: GIL (default) + experimental free-threaded build (opt-in)
-# - Python 3.14+: working toward stable free-threaded support
+# - Python 3.14+: free-threaded build officially supported (PEP 779), still opt-in
 ```
 
 ---

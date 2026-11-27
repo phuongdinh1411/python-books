@@ -15,7 +15,7 @@
 - **Order CDC events by WAL position (`lsn`), not `updated_at`.** Clocks and triggers lie; the log order doesn't.
 - **Silver is a Delta table — read it with a Delta reader** (`delta_scan`, `DeltaTable`), never `*.parquet`
   globs, which also pick up superseded and deleted files.
-- **Every hop is idempotent:** offsets committed after the write, Silver `MERGE` guarded by event time,
+- **Every hop is idempotent:** offsets committed after the write, Silver `MERGE` guarded by LSN,
   warehouse load is a full refresh or a keyed upsert.
 
 ## 🎯 What We Build
@@ -28,7 +28,7 @@
 | **Transformation** | dbt with incremental models, schema tests, freshness checks |
 | **Data Quality** | Great Expectations checkpoints in every pipeline stage |
 | **Storage** | Bronze = append-only Parquet files; Silver = Delta Lake table; Gold = PostgreSQL warehouse (dbt) |
-| **Orchestration** | Airflow 2.9 with TaskFlow API, SLAs, alerting, retries |
+| **Orchestration** | Airflow 2.9 with TaskFlow API, SLAs, alerting, retries (Airflow 3 removes SLAs and changes catchup, data-interval and backfill defaults; see pillar 5) |
 | **Observability** | Structured logs, Airflow task durations, consumer lag monitoring |
 | **Reliability** | Idempotent loads (upsert), Alembic for source DB, schema evolution |
 | **Developer UX** | Docker Compose, Makefile, seed data, README |
@@ -504,7 +504,7 @@ def _extract_records(messages: list[Message]) -> Iterator[tuple[str, dict]]:
             **row,
             "_op": op,
             "_source_lsn": payload.get("source", {}).get("lsn"),   # total order of changes
-            "_source_ts_ms": payload.get("ts_ms"),
+            "_source_ts_ms": payload.get("source", {}).get("ts_ms"),  # source commit time; envelope ts_ms is connector time
             "_kafka_offset": msg.offset(),
             "_kafka_partition": msg.partition(),
             "_ingested_at": datetime.now(timezone.utc).isoformat(),
@@ -533,10 +533,9 @@ class CDCConsumer:
         self._consumer.subscribe(
             CDC_TOPICS,
             on_assign=lambda c, p: logger.info("assigned partitions=%s", [x.partition for x in p]),
-            on_revoke=lambda c, p: (
-                logger.info("revoking, flushing offsets"),
-                c.commit(asynchronous=False),
-            ),
+            # No commit on revoke: close() also fires it, and a bare commit() would mark
+            # a batch whose Bronze write failed as consumed. run() commits after each write.
+            on_revoke=lambda c, p: logger.info("revoked partitions=%s", [x.partition for x in p]),
         )
         self._running = True
         signal.signal(signal.SIGTERM, self._stop)
@@ -614,6 +613,7 @@ from pyspark.sql.types import (
     BooleanType,
     DoubleType,
     IntegerType,
+    LongType,
     StringType,
     StructField,
     StructType,
@@ -631,7 +631,8 @@ SILVER_SCHEMA = StructType([
     StructField("created_at",   TimestampType(), nullable=False),
     StructField("updated_at",   TimestampType(), nullable=False),
     StructField("is_deleted",   BooleanType(),   nullable=False),
-    StructField("_event_ts",    TimestampType(), nullable=False),  # when the change happened
+    StructField("_source_lsn",  LongType(),      nullable=True),   # NULL for batch rows
+    StructField("_event_ts",    TimestampType(), nullable=False),  # commit time (CDC) or updated_at; never orders CDC
     StructField("_silver_at",   TimestampType(), nullable=False),
 ])
 
@@ -689,6 +690,7 @@ def clean_and_validate(df: DataFrame, quarantine_path: str) -> DataFrame:
             F.lit(None).cast(TimestampType()).alias("created_at"),
             F.lit(None).cast(TimestampType()).alias("updated_at"),
             F.lit(True).alias("is_deleted"),
+            "_source_lsn",
             "_event_ts",
         )
     )
@@ -716,25 +718,29 @@ def clean_and_validate(df: DataFrame, quarantine_path: str) -> DataFrame:
             .withColumn("_silver_at", F.current_timestamp()))
 
 
-def merge_to_silver(spark: SparkSession, silver_df: DataFrame, silver_path: str) -> None:
+def merge_to_silver(spark: SparkSession, silver_df: DataFrame, silver_path: str,
+                    source: str = "cdc") -> None:
     """Idempotent MERGE: re-running a day (or an older day) never regresses a row."""
     if not DeltaTable.isDeltaTable(spark, silver_path):
         logger.info("creating_new_silver_table path=%s", silver_path)
         silver_df.filter(~F.col("is_deleted")).write.format("delta").save(silver_path)
         return
 
-    newer = "s._event_ts >= t._event_ts"
+    # Batch rows have no LSN, so the batch path can only compare updated_at.
+    newer = ("(t._source_lsn IS NULL OR s._source_lsn > t._source_lsn)" if source == "cdc"
+             else "(s.updated_at >= t.updated_at)")
     (
         DeltaTable.forPath(spark, silver_path).alias("t")
         .merge(silver_df.alias("s"), "t.id = s.id")
         .whenMatchedUpdate(
             condition=f"s.is_deleted AND {newer}",
-            set={"is_deleted": "true", "_event_ts": "s._event_ts",
-                 "_silver_at": "s._silver_at"})
+            set={"is_deleted": "true", "_source_lsn": "s._source_lsn",
+                 "_event_ts": "s._event_ts", "_silver_at": "s._silver_at"})
         .whenMatchedUpdate(
             condition=f"NOT s.is_deleted AND {newer}",
             set={c: f"s.{c}" for c in ["customer_id", "status", "total", "created_at",
-                                       "updated_at", "is_deleted", "_event_ts", "_silver_at"]})
+                                       "updated_at", "is_deleted", "_source_lsn",
+                                       "_event_ts", "_silver_at"]})
         .whenNotMatchedInsert(
             condition="NOT s.is_deleted",
             values={f.name: f"s.{f.name}" for f in SILVER_SCHEMA.fields})
@@ -750,7 +756,7 @@ def run(lake_path: str, date: str, source: str) -> None:
     try:
         bronze_df = read_bronze(spark, lake_path, date, source)
         silver_df = clean_and_validate(bronze_df, f"{lake_path}/quarantine/orders/{date}")
-        merge_to_silver(spark, silver_df, f"{lake_path}/silver/orders")
+        merge_to_silver(spark, silver_df, f"{lake_path}/silver/orders", source)
     finally:
         spark.stop()
 

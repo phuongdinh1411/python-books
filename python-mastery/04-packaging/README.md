@@ -15,6 +15,7 @@
 | Pair | Difference |
 |---|---|
 | Runtime vs dev dependencies | Shipped to users (`[project] dependencies`) vs only for development (`[dependency-groups] dev`: pytest, ruff). |
+| Extras vs dependency groups | Extras (`[project.optional-dependencies]`) are published optional features users opt into (`pip install pkg[postgres]`); groups (`[dependency-groups]`) are local-only tool sets (dev, lint) and never published. |
 | `~=2.28` vs `==2.28.*` | `>=2.28,<3` vs any 2.28.x. |
 | sdist vs wheel | Needs a build step (maybe a compiler) vs ready to install. |
 | `pyproject.toml` vs lockfile | What you *accept* (ranges) vs what you *got* (exact versions and hashes). |
@@ -118,13 +119,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = [
-    "pytest>=8.0",
-    "pytest-cov",
-    "mypy",
-    "ruff",
-]
-postgres = [
+postgres = [                       # extra: pip install my-awesome-lib[postgres]
     "asyncpg>=0.29",
     "sqlalchemy[asyncio]>=2.0",
 ]
@@ -135,6 +130,14 @@ Documentation = "https://my-awesome-lib.readthedocs.io"
 
 [project.scripts]
 my-cli = "my_project.cli:main"   # creates a CLI entry point
+
+[dependency-groups]                # PEP 735: never published
+dev = [
+    "pytest>=8.0",
+    "pytest-cov",
+    "mypy",
+    "ruff",
+]
 ```
 
 ### Version Specifiers
@@ -177,15 +180,16 @@ source .venv/bin/activate  # activate (Unix)
 .venv\Scripts\activate     # activate (Windows)
 
 # Install dependencies
-uv add httpx pydantic        # adds to [project.dependencies]
-uv add --dev pytest ruff     # adds to [project.optional-dependencies].dev
-uv add --group postgres asyncpg sqlalchemy  # named extras
+uv add httpx pydantic        # adds to [project] dependencies
+uv add --dev pytest ruff     # adds to [dependency-groups] dev
+uv add --group lint mypy     # adds to another dependency group
+uv add --optional postgres asyncpg sqlalchemy  # adds a "postgres" extra
 
-# Install all deps (from pyproject.toml)
-uv sync                      # installs + creates uv.lock
+# Install deps (from pyproject.toml)
+uv sync                      # project + dev group; creates/updates uv.lock
 
-# Install with optional extras
-uv sync --extra dev --extra postgres
+# Include extras or other groups
+uv sync --extra postgres --group lint   # or --all-groups
 
 # Remove a package
 uv remove httpx
@@ -529,7 +533,7 @@ repos:
 
 ### Exercise 1 — Create and Publish a Package
 1. Create a package `str-tools` with 3 utility functions
-2. Set up `pyproject.toml` with metadata, deps, and optional `dev` extras
+2. Set up `pyproject.toml` with metadata, deps, and a `dev` dependency group
 3. Write tests with pytest
 4. Build and publish to TestPyPI
 5. Install it in a fresh venv and verify it works

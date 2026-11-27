@@ -1,7 +1,7 @@
 # Chapter 8 – Streams and Network Protocols
 
 ## Core Idea
-Chapter 8 moves beyond raw sockets to asyncio's higher-level **Streams API** — `asyncio.start_server` / `start_client`, `StreamReader`, and `StreamWriter`. It also introduces the lower-level **Protocol API** for full control. The running example is a multi-user chat server that fans messages out to all connected clients concurrently.
+Chapter 8 moves beyond raw sockets to asyncio's higher-level **Streams API** — `asyncio.start_server` / `open_connection`, `StreamReader`, and `StreamWriter`. It also introduces the lower-level **Protocol API** for full control. The running example is a multi-user chat server that fans messages out to all connected clients concurrently.
 
 ---
 
@@ -73,12 +73,16 @@ A chat server needs to:
 import asyncio
 
 users: dict[str, asyncio.StreamWriter] = {}
+background: set[asyncio.Task] = set()
+
+async def send(writer: asyncio.StreamWriter, text: str):
+    writer.write(text.encode())
+    await writer.drain()
 
 async def broadcast(sender: str, message: str):
-    for username, writer in users.items():
-        if username != sender:
-            writer.write(f'{sender}: {message}\n'.encode())
-            await writer.drain()
+    recipients = [w for name, w in users.items() if name != sender]   # snapshot, no await inside
+    await asyncio.gather(*(send(w, f'{sender}: {message}\n') for w in recipients),
+                         return_exceptions=True)
 
 async def handle_client(reader: asyncio.StreamReader,
                         writer: asyncio.StreamWriter):
@@ -87,7 +91,9 @@ async def handle_client(reader: asyncio.StreamReader,
     print(f'{username} joined')
     try:
         while line := await reader.readline():
-            asyncio.create_task(broadcast(username, line.decode().strip()))
+            task = asyncio.create_task(broadcast(username, line.decode().strip()))
+            background.add(task)
+            task.add_done_callback(background.discard)
     finally:
         del users[username]
         writer.close()
@@ -101,7 +107,7 @@ async def main():
 asyncio.run(main())
 ```
 
-Each incoming message spawns a broadcast task so the client coroutine doesn't block waiting for slow recipients.
+Each incoming message spawns a broadcast task so the client coroutine doesn't wait for slow recipients; the `background` set keeps a reference, because the loop holds tasks only weakly. Inside `broadcast`, every recipient gets its own concurrent `send`, so one slow client doesn't delay the rest, and `return_exceptions=True` stops one broken connection from hiding the others. The snapshot of `users` matters: a client can leave, and be deleted from the dict, while a broadcast is suspended at an `await`; iterating the live dict then raises `RuntimeError: dictionary changed size during iteration`.
 
 ---
 
@@ -160,4 +166,4 @@ async def read_stdin():
 ---
 
 ## Key Takeaway
-The Streams API is the right abstraction for most TCP server/client code. `start_server` + `StreamReader`/`StreamWriter` eliminates raw socket boilerplate. Broadcast patterns (fan-out) should create a new task per recipient so a slow or disconnecting client does not block others. Drop down to the Protocol API only for advanced framing or performance requirements.
+The Streams API is the right abstraction for most TCP server/client code. `start_server` + `StreamReader`/`StreamWriter` eliminates raw socket boilerplate. Broadcast patterns (fan-out) should send to each recipient concurrently, over a snapshot of the user list, so a slow or disconnecting client does not block others. Drop down to the Protocol API only for advanced framing or performance requirements.

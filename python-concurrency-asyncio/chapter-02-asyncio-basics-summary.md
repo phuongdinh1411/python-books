@@ -96,14 +96,18 @@ except asyncio.TimeoutError:
 
 ### Futures
 ```python
-from asyncio import Future
+import asyncio
 
-future = Future()
-future.set_result(42)
-result = await future   # 42
+async def main():
+    loop = asyncio.get_running_loop()
+    future = loop.create_future()
+    loop.call_later(0.1, future.set_result, 42)   # the result arrives later
+    print(await future)                            # 42
+
+asyncio.run(main())
 ```
 
-Rarely used directly in application code — `Task` is the preferred way to schedule work. Futures are building blocks for library authors.
+Create futures with `loop.create_future()` inside a coroutine; a bare `Future()` with no running loop warns on 3.12–3.13 and raises `RuntimeError` from 3.14. They are rarely used directly in application code — `Task` is the preferred way to schedule work. Futures are building blocks for library authors.
 
 ### Relationship diagram
 ```

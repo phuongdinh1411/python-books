@@ -33,7 +33,7 @@
 - Use `ThreadPoolExecutor` and `ProcessPoolExecutor` safely
 - Bridge sync libraries into async code with `run_in_executor`
 - Identify and fix: deadlocks, race conditions, blocking the event loop
-- Implement common async patterns: producer-consumer, rate limiting, pub/sub
+- Implement common async patterns: producer-consumer, bounded concurrency, pub/sub
 
 ---
 
@@ -104,39 +104,47 @@ print(results)
 
 ```python
 import threading
+import time
 
 counter = 0  # SHARED STATE — DANGEROUS!
 
 def increment():
     global counter
-    for _ in range(100_000):
-        counter += 1   # NOT atomic: READ, ADD, WRITE
+    for _ in range(1_000):
+        tmp = counter        # READ
+        time.sleep(0)        # let another thread run between READ and WRITE
+        counter = tmp + 1    # WRITE
 
 threads = [threading.Thread(target=increment) for _ in range(5)]
 for t in threads: t.start()
 for t in threads: t.join()
 
-print(counter)   # Expected: 500000, Actual: less due to race!
+print(counter)   # Expected: 5000, Actual: far less — updates were lost
 ```
+
+`counter += 1` is the same READ, ADD, WRITE and is not atomic either. CPython only switches threads at certain points in the bytecode, so a plain `+=` loop usually happens to print the right total; that is luck, not safety. The `sleep(0)` just makes the switch happen where it hurts.
 
 **Fix: Use a Lock**
 
 ```python
 import threading
+import time
 
 counter = 0
 lock = threading.Lock()
 
 def safe_increment():
     global counter
-    for _ in range(100_000):
+    for _ in range(1_000):
         with lock:   # only one thread at a time
-            counter += 1
+            tmp = counter
+            time.sleep(0)
+            counter = tmp + 1
 
 threads = [threading.Thread(target=safe_increment) for _ in range(5)]
 for t in threads: t.start()
 for t in threads: t.join()
-print(counter)   # Always 500000
+print(counter)   # Always 5000
 ```
 
 ### Locks, RLocks, Events, Semaphores
@@ -214,6 +222,8 @@ with ThreadPoolExecutor(max_workers=3) as executor:
 
 ## Section 2 — `multiprocessing`
 
+Under the **spawn** start method (default on macOS and Windows) and **forkserver** (Linux default since 3.14), each child process re-imports your main module. Code that starts processes must therefore sit under `if __name__ == "__main__":`, or every child tries to start children of its own and fails with a "bootstrapping phase" `RuntimeError`.
+
 ### Basic Process Usage
 
 ```python
@@ -224,17 +234,17 @@ def cpu_work(n: int, result_queue: Queue):
     result = sum(i * i for i in range(n))
     result_queue.put(result)
 
-q = Queue()
-processes = [
-    Process(target=cpu_work, args=(10_000_000, q))
-    for _ in range(4)
-]
+if __name__ == "__main__":
+    q = Queue()
+    processes = [
+        Process(target=cpu_work, args=(10_000_000, q))
+        for _ in range(4)
+    ]
 
-for p in processes: p.start()
-for p in processes: p.join()
-
-results = [q.get() for _ in processes]
-print(results)
+    for p in processes: p.start()
+    results = [q.get() for _ in processes]   # drain before join, or a full pipe can block the child
+    for p in processes: p.join()
+    print(results)
 ```
 
 ### `ProcessPoolExecutor` (Preferred)
@@ -246,12 +256,13 @@ import math
 def heavy_compute(n: int) -> float:
     return sum(math.sqrt(i) for i in range(n))
 
-numbers = [10_000_000] * 8  # 8 heavy tasks
+if __name__ == "__main__":
+    numbers = [10_000_000] * 8  # 8 heavy tasks
 
-with ProcessPoolExecutor(max_workers=4) as executor:
-    results = list(executor.map(heavy_compute, numbers))
+    with ProcessPoolExecutor(max_workers=4) as executor:
+        results = list(executor.map(heavy_compute, numbers))
 
-print(results)
+    print(results)
 ```
 
 ### Shared Memory (Python 3.8+)
@@ -267,19 +278,20 @@ def modify_array(shm_name: str, shape: tuple, dtype):
     arr[:] = arr * 2   # modify in-place
     shm.close()
 
-# Create shared array
-data = np.array([1, 2, 3, 4, 5], dtype=np.int64)
-shm = shared_memory.SharedMemory(create=True, size=data.nbytes)
-shared_arr = np.ndarray(data.shape, dtype=data.dtype, buffer=shm.buf)
-shared_arr[:] = data   # copy data into shared memory
+if __name__ == "__main__":
+    # Create shared array
+    data = np.array([1, 2, 3, 4, 5], dtype=np.int64)
+    shm = shared_memory.SharedMemory(create=True, size=data.nbytes)
+    shared_arr = np.ndarray(data.shape, dtype=data.dtype, buffer=shm.buf)
+    shared_arr[:] = data   # copy data into shared memory
 
-p = Process(target=modify_array, args=(shm.name, data.shape, data.dtype))
-p.start()
-p.join()
+    p = Process(target=modify_array, args=(shm.name, data.shape, data.dtype))
+    p.start()
+    p.join()
 
-print(shared_arr)   # [2, 4, 6, 8, 10]
-shm.close()
-shm.unlink()   # free shared memory
+    print(shared_arr)   # [ 2  4  6  8 10]
+    shm.close()
+    shm.unlink()   # free shared memory
 ```
 
 ---
@@ -428,7 +440,7 @@ asyncio.run(with_timeout())
 asyncio.run(cancel_task())
 ```
 
-### `asyncio.Semaphore` — Rate Limiting
+### `asyncio.Semaphore` — Bounding Concurrency
 
 ```python
 import asyncio
@@ -458,14 +470,15 @@ asyncio.run(main())
 import asyncio
 import random
 
-async def producer(queue: asyncio.Queue, n: int):
+async def producer(queue: asyncio.Queue, n: int, n_consumers: int):
     for i in range(n):
         item = random.randint(1, 100)
         await queue.put(item)
         print(f"Produced: {item}")
         await asyncio.sleep(0.1)
-    # Signal completion
-    await queue.put(None)
+    # Signal completion: one sentinel per consumer, or the others wait forever
+    for _ in range(n_consumers):
+        await queue.put(None)
 
 async def consumer(queue: asyncio.Queue, name: str):
     while True:
@@ -480,7 +493,7 @@ async def consumer(queue: asyncio.Queue, name: str):
 async def main():
     queue = asyncio.Queue(maxsize=5)   # backpressure!
     
-    prod = asyncio.create_task(producer(queue, 10))
+    prod = asyncio.create_task(producer(queue, 10, n_consumers=2))
     cons1 = asyncio.create_task(consumer(queue, "Consumer-1"))
     cons2 = asyncio.create_task(consumer(queue, "Consumer-2"))
     
@@ -518,7 +531,8 @@ async def main():
         result = await loop.run_in_executor(pool, cpu_heavy, 10_000_000)
     print(result)
 
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())
 ```
 
 ### Async Context Managers and Iterators
@@ -664,7 +678,7 @@ async def main():
 
     counter = 0
     await asyncio.gather(*[unsafe_increment() for _ in range(100)])
-    print(f"Unsafe: {counter}")   # Likely not 100
+    print(f"Unsafe: {counter}")   # Always 1: every task reads 0 before any task writes
 
     counter = 0
     await asyncio.gather(*[safe_increment(lock) for _ in range(100)])
@@ -767,6 +781,58 @@ async def with_deadline(deadline: float):
     async with asyncio.timeout_at(deadline):   # absolute time
         result = await slow_db_query()
 ```
+
+### Putting It Together — Bounded, Timed, Cancellable
+
+The pattern interviewers ask for: cap concurrency, time out each call and the whole batch, and clean up on every exit path.
+
+```python
+import asyncio
+import random
+from collections import Counter
+
+async def fetch(url: str) -> str:
+    await asyncio.sleep(random.uniform(0.1, 1.5))   # stands in for a network call
+    return f"data from {url}"
+
+async def fetch_all(urls: list[str], limit: int = 5, deadline: float = 2.0) -> dict[str, str]:
+    sem = asyncio.Semaphore(limit)
+    status: dict[str, str] = {}
+    in_flight: set[str] = set()
+
+    async def fetch_one(url: str) -> None:
+        async with sem:                          # at most `limit` requests at once
+            in_flight.add(url)
+            try:
+                async with asyncio.timeout(1.0): # per-request budget
+                    await fetch(url)
+                status[url] = "ok"
+            except TimeoutError:
+                status[url] = "timeout"          # one slow URL does not fail the batch
+            except asyncio.CancelledError:
+                status[url] = "cancelled"
+                raise                            # record or log, then always re-raise
+            finally:
+                in_flight.discard(url)           # runs on success, timeout and cancellation
+
+    try:
+        async with asyncio.timeout(deadline):    # budget for the whole batch
+            async with asyncio.TaskGroup() as tg:
+                for url in urls:
+                    tg.create_task(fetch_one(url))
+    except TimeoutError:
+        pass                                     # the TaskGroup has cancelled and awaited every task
+    assert not in_flight
+    return status
+
+status = asyncio.run(fetch_all([f"https://example.com/{i}" for i in range(20)]))
+print(Counter(status.values()), "never started:", 20 - len(status))
+# e.g. Counter({'ok': 8, 'cancelled': 5, 'timeout': 3}) never started: 4
+```
+
+- When the batch deadline fires, `asyncio.timeout` cancels the task waiting in the `TaskGroup`; the group cancels every child and waits for them, and only then does `TimeoutError` surface. Tasks still queued on the semaphore are cancelled before they start.
+- `asyncio.timeout` and `TaskGroup` are both built on cancellation. Swallowing `CancelledError` breaks both, so catch it only to record or log, then re-raise.
+- `asyncio.shield(aw)` keeps an inner operation (say, a final commit) running when its caller is cancelled. The caller still gets `CancelledError`, so keep a reference to the shielded task and use it sparingly.
 
 ---
 
@@ -913,6 +979,27 @@ Answer aloud first, then open the answer.
    <details><summary>Answer</summary>
 
    Exceptions are returned as items in the result list instead of raising the first one; check each item with `isinstance(r, BaseException)`. Without it, the first exception propagates and the remaining awaitables keep running.
+
+   </details>
+
+11. What happens when one task in a `TaskGroup` fails?
+   <details><summary>Answer</summary>
+
+   The group cancels the remaining tasks, waits for all of them to finish, then raises an `ExceptionGroup` holding every non-cancellation error. Handle it with `except*`. Unlike `gather`, no task is left running after the `async with` block exits.
+
+   </details>
+
+12. How should a coroutine handle `CancelledError`?
+   <details><summary>Answer</summary>
+
+   It is raised at the `await` where the task is suspended. Put cleanup in `finally` or `async with`. If you catch it to log, re-raise it: `TaskGroup` and `asyncio.timeout` rely on it propagating. `asyncio.shield` keeps an inner operation running, but the caller is still cancelled.
+
+   </details>
+
+13. `asyncio.wait_for` vs `asyncio.timeout`?
+   <details><summary>Answer</summary>
+
+   Both cancel the work at the deadline and raise `TimeoutError` (`asyncio.TimeoutError` is an alias since 3.11). `wait_for` wraps one awaitable. `asyncio.timeout` is a context manager, so one budget covers several awaits; `asyncio.timeout_at` takes an absolute loop time, which fits a per-request deadline.
 
    </details>
 

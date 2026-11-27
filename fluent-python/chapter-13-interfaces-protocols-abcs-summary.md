@@ -19,8 +19,14 @@ Python goes to great lengths to make built-in protocols work with partial implem
 - Monkey-patching (adding methods at runtime) can make an object satisfy a protocol
 
 ```python
+# fragment
+from collections import abc
+
 class Struggle:
-    def __len__(self): return 23   # only this, yet for-loop, reversed, etc. all work
+    def __len__(self): return 23
+
+isinstance(Struggle(), abc.Sized)   # True: Sized.__subclasshook__ only checks for __len__
+# ...but for, `in` and reversed() all raise TypeError: iteration falls back on __getitem__, not __len__
 
 # Monkey-patch to satisfy the shuffle protocol:
 FrenchDeck.__setitem__ = lambda self, pos, card: self._cards.__setitem__(pos, card)

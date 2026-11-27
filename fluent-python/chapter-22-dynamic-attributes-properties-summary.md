@@ -64,9 +64,9 @@ class Circle:
     def area(self):
         return math.pi * self.radius ** 2
 ```
-**Caveat**: `cached_property` only works when there is a writable `__dict__`. It does not work with `__slots__` or if the class defines `__set_name__`.
+**Caveat**: `cached_property` stores the result in the instance `__dict__`, so it needs a writable one: it raises `TypeError` on a `__slots__` class without `__dict__`, and it can't be used on metaclasses (a class's `__dict__` is a read-only proxy). The value goes stale if `radius` changes; invalidate it with `del c.area`.
 
-### Alternative: `@property` + `@functools.cache`
+### Anti-pattern: `@property` + `@functools.cache`
 ```python
 class Circle:
     @property
@@ -74,6 +74,7 @@ class Circle:
     def area(self):
         return math.pi * self.radius ** 2
 ```
+Avoid this on methods. The cache lives on the class and holds a reference to every `self`, so instances are never freed (flake8-bugbear B019); instances must be hashable; and there is no way to invalidate one instance's value.
 
 ## Validation with Properties
 ```python
@@ -108,9 +109,10 @@ def quantity(storage_name):
     return property(qty_getter, qty_setter)
 
 class LineItem:
-    quantity = quantity('quantity')   # class-level property
+    weight = quantity('weight')   # class-level property
     price = quantity('price')
 ```
+Don't name an attribute after the factory: `quantity = quantity('quantity')` rebinds `quantity` inside the class body, so the next line would call a `property` object (`TypeError`).
 
 ## `__getattribute__` vs `__getattr__`
 | Method | When called |

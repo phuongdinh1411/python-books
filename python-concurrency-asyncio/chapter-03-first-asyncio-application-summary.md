@@ -95,14 +95,17 @@ async def main():
     server.listen()
 
     loop = asyncio.get_running_loop()
+    tasks = set()
     while True:
         conn, _ = await loop.sock_accept(server)
-        asyncio.create_task(handle_client(conn))  # each client in its own task
+        task = asyncio.create_task(handle_client(conn))  # each client in its own task
+        tasks.add(task)
+        task.add_done_callback(tasks.discard)
 
 asyncio.run(main())
 ```
 
-Each client gets its own task. Tasks yield at every `await`, so the event loop freely interleaves all clients.
+Each client gets its own task. The `tasks` set matters: the event loop keeps only weak references to tasks, so an unreferenced task can be garbage-collected mid-flight. Tasks yield at every `await`, so the event loop freely interleaves all clients.
 
 ---
 
@@ -125,7 +128,7 @@ task = asyncio.create_task(bad_coroutine())
 task.add_done_callback(handle_exception)
 ```
 
-Always add a done callback or store the task reference and await it.
+Always add a done callback or await the task, and keep a reference to it either way (see the `tasks` set above).
 
 ---
 
@@ -135,32 +138,40 @@ A server needs to stop cleanly when it receives `SIGINT` (Ctrl+C) or `SIGTERM`. 
 
 ### Strategy
 
-1. Register a Unix signal handler with `loop.add_signal_handler`.
-2. On signal: stop accepting new connections.
-3. Gather all running client tasks and `await asyncio.gather(*tasks)` to let them finish.
-4. Close the server socket.
+1. Register Unix signal handlers with `loop.add_signal_handler`; they just set an `Event`.
+2. On signal: stop accepting new connections and close the server socket.
+3. `await asyncio.wait(tasks, timeout=...)` to let in-flight clients finish.
+4. Cancel whatever is still pending, and await the cancellations.
 
 ```python
-import signal
+# fragment
+import asyncio, signal
 
 async def main():
-    server = ...  # set up socket
+    server = ...  # set up socket as above
     loop = asyncio.get_running_loop()
     tasks = set()
+    stop = asyncio.Event()
 
-    def shutdown(signame):
-        print(f'Received {signame}, shutting down')
-        for task in tasks:
+    async def accept_forever():
+        while True:
+            conn, _ = await loop.sock_accept(server)
+            task = asyncio.create_task(handle_client(conn))
+            tasks.add(task)
+            task.add_done_callback(tasks.discard)
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(sig, stop.set)
+
+    acceptor = asyncio.create_task(accept_forever())
+    await stop.wait()
+    acceptor.cancel()                                  # 2. stop accepting
+    server.close()
+    if tasks:
+        _, pending = await asyncio.wait(tasks, timeout=5)   # 3. grace period
+        for task in pending:                           # 4. cancel stragglers
             task.cancel()
-
-    loop.add_signal_handler(signal.SIGINT,  lambda: shutdown('SIGINT'))
-    loop.add_signal_handler(signal.SIGTERM, lambda: shutdown('SIGTERM'))
-
-    while True:
-        conn, _ = await loop.sock_accept(server)
-        task = asyncio.create_task(handle_client(conn))
-        tasks.add(task)
-        task.add_done_callback(tasks.discard)
+        await asyncio.gather(*pending, return_exceptions=True)
 ```
 
 > **Note:** `loop.add_signal_handler` is Unix-only. On Windows use `signal.signal` instead.
@@ -168,4 +179,4 @@ async def main():
 ---
 
 ## Key Takeaway
-Sockets underpin every network library. Understanding the non-blocking socket → selectors → asyncio progression reveals *what the event loop is actually doing*. The pattern — create a task per connection, track tasks in a set, cancel and gather on shutdown — appears in every asyncio server you will ever write.
+Sockets underpin every network library. Understanding the non-blocking socket → selectors → asyncio progression reveals *what the event loop is actually doing*. The pattern — create a task per connection, track tasks in a set, and on shutdown stop accepting, wait with a timeout, then cancel the stragglers — appears in every asyncio server you will ever write.

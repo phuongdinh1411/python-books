@@ -47,7 +47,7 @@ Chapters 1–4 are the technical heart; read them in order. Use chapters 5–14 
 - **Concurrency vs. parallelism:** asyncio gives you concurrent I/O on *one* thread. CPU-bound work needs `ProcessPoolExecutor` for real parallelism.
 - **`gather` vs. `wait`:** `gather` raises on the first exception by default; `wait` never raises — you must inspect each task's `.exception()`. `gather` preserves input order; `wait` returns unordered sets.
 - **`run_in_executor(None, fn)` vs. `ProcessPoolExecutor`:** `None` uses the default *thread* pool — good for blocking I/O but still GIL-limited for CPU work. Pass an explicit `ProcessPoolExecutor` for CPU-bound parallelism.
-- **asyncio Lock vs. threading.Lock:** `asyncio.Lock` is `await`-based and only works inside coroutines. `threading.Lock` is blocking and used in regular threads. Never create an `asyncio.Lock` at module level (use inside an `async def`).
+- **asyncio Lock vs. threading.Lock:** `asyncio.Lock` is `await`-based and only works inside coroutines. `threading.Lock` is blocking and used in regular threads. Creating an `asyncio.Lock` at module level is fine on 3.10+ (it binds to a loop lazily); just never share one primitive across event loops (several `asyncio.run` calls, per-test loops).
 - **ASGI vs. WSGI:** WSGI has no `await`; it cannot support WebSockets or async frameworks. ASGI is the successor — use Uvicorn/Hypercorn as the ASGI server.
 - **Bounded vs. unbounded queues:** an unbounded `asyncio.Queue` grows without limit if producers outrun consumers. Always set `maxsize` in production.
 
@@ -94,7 +94,7 @@ Extend this: add retry logic with exponential back-off. Then add a circuit break
 **Answer cues:**  
 1. asyncio is single-threaded; use `ProcessPoolExecutor` for CPU parallelism.  
 2. The entire event loop thread is blocked; no other tasks can run until `requests.get()` returns.  
-3. `return_exceptions=True` puts exceptions in the result list instead of raising immediately; bare `gather` cancels remaining tasks and raises on first exception.  
+3. `return_exceptions=True` puts exceptions in the result list instead of raising; bare `gather` raises the first exception immediately, but the other tasks keep running (not cancelled). Use `TaskGroup` for cancel-on-failure.  
 4. Only when no `await` exists between the read and the write on that shared state.  
 5. Without a bound, a slow consumer causes memory to grow without limit as the producer fills the queue.  
 6. `sleep(0)` yields to the event loop for one iteration, allowing other tasks to run; no sleep skips the yield entirely.

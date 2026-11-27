@@ -77,12 +77,14 @@ def __format__(self, fmt_spec=''):
 ```
 
 ## Duck Typing and Protocols
-Python's sequence protocol is informal: implement `__len__` and `__getitem__` and you're treated as a sequence — no inheritance required. This is the essence of **duck typing**.
+Python's sequence protocol is informal: implement `__len__` and `__getitem__` and you get indexing, iteration, `in` and `reversed()` — no inheritance required. This is the essence of **duck typing**. Mutating operations need the *mutable* sequence protocol: `random.shuffle` swaps items in place, so it also needs `__setitem__`.
 
 ```python
 class Shuffle:
-    def __len__(self): return 5
-    def __getitem__(self, i): return i * 2
+    def __init__(self): self._items = [0, 2, 4, 6, 8]
+    def __len__(self): return len(self._items)
+    def __getitem__(self, i): return self._items[i]
+    def __setitem__(self, i, value): self._items[i] = value
 
 import random
 random.shuffle(Shuffle())   # works, even without list inheritance

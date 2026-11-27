@@ -37,7 +37,7 @@ async def supervisor():
 
 ## The Real Impact of the GIL
 - **I/O-bound tasks**: threads work well — the GIL is released during I/O (file reads, network calls, etc.)
-- **CPU-bound tasks**: threads do NOT help — the GIL prevents true parallel execution of Python code
+- **CPU-bound tasks**: on the default (GIL) build, threads do NOT help — the GIL prevents true parallel execution of Python code. Optional free-threaded builds (3.13+, PEP 703; officially supported in 3.14) remove that limit
 - **CPU-bound with C extensions**: many extension libraries (NumPy, OpenSSL) release the GIL, enabling real parallelism
 
 ## Homegrown Process Pool for CPU-Bound Work
@@ -74,4 +74,4 @@ Processes have higher overhead (memory, startup) but bypass the GIL entirely.
 | Failure isolation | None | Good | None |
 
 ## Closing Thoughts
-The GIL is not a bug — it simplifies the CPython implementation and makes single-threaded Python faster. The trade-off is CPU-bound parallelism, which requires `multiprocessing` or C extensions that release the GIL. For I/O-bound concurrency (the dominant case in web services), threads or async coroutines both work, with coroutines scaling better at high concurrency due to lower overhead. Choose the model that matches your bottleneck.
+The GIL is not a bug — it simplifies the CPython implementation and makes single-threaded Python faster. The trade-off is CPU-bound parallelism, which on the default build requires `multiprocessing` or C extensions that release the GIL. For I/O-bound concurrency (the dominant case in web services), threads or async coroutines both work, with coroutines scaling better at high concurrency due to lower overhead. Choose the model that matches your bottleneck.

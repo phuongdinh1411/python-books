@@ -131,16 +131,19 @@ async with conn.transaction():
 ```
 
 ### Nested transactions (savepoints)
-asyncpg automatically uses PostgreSQL savepoints for nested `async with conn.transaction()` blocks:
+asyncpg automatically uses PostgreSQL savepoints for nested `async with conn.transaction()` blocks. The inner block rolls back to its savepoint but does **not** swallow the exception; catch it between the two blocks, or it also rolls back the outer transaction:
 
 ```python
+# fragment
 async with conn.transaction():          # outer — full transaction
     await conn.execute('INSERT ...')
-    async with conn.transaction():      # inner — savepoint
-        await conn.execute('INSERT ...')
-        raise Exception('oops')        # rolls back to savepoint only
-    # outer transaction still active — continues
-    await conn.execute('INSERT ...')
+    try:
+        async with conn.transaction():  # inner — savepoint
+            await conn.execute('INSERT ...')
+            raise Exception('oops')
+    except Exception:
+        pass                            # only the savepoint was rolled back
+    await conn.execute('INSERT ...')    # outer continues
 # outer commits
 ```
 
@@ -158,4 +161,4 @@ except Exception:
 ---
 
 ## Key Takeaway
-`asyncpg` + a connection pool lets you run hundreds of concurrent database queries on a single thread. The pattern — `create_pool`, `pool.acquire()` inside tasks, `asyncio.gather` across tasks — maps directly to the web request pattern from Chapter 4. Async generators solve the memory problem for large result sets. Nested transactions isolate partial failures without aborting the outer work.
+`asyncpg` + a connection pool lets you run hundreds of concurrent database queries on a single thread. The pattern — `create_pool`, `pool.acquire()` inside tasks, `asyncio.gather` across tasks — maps directly to the web request pattern from Chapter 4. Async generators solve the memory problem for large result sets. Nested transactions (savepoints) isolate partial failures without aborting the outer work, provided you catch the inner exception.

@@ -1,17 +1,19 @@
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.responses import RedirectResponse
 from database.connection import conn
 from routes import user_router, event_router
 import uvicorn
 
-app = FastAPI()
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    conn()
+    yield
+
+app = FastAPI(lifespan=lifespan)
 
 app.include_router(user_router, prefix="/user")
 app.include_router(event_router, prefix="/event")
-
-@app.on_event("startup")
-def on_startup():
-    conn()
 
 @app.get("/")
 async def home():

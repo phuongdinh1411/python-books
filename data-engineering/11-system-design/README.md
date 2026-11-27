@@ -208,7 +208,8 @@ def enforce_and_quarantine(df, expected_schema):
 
 # Schema registry (Confluent): enforce at Kafka level
 # Producers register schema; consumers get type-safe deserialization
-# Schema compatibility modes: BACKWARD (new can read old), FORWARD (old can read new)
+# Compatibility: BACKWARD (default; new schema reads old data): upgrade consumers first.
+# FORWARD (old schema reads new data): upgrade producers first. FULL: either order.
 ```
 
 ### Deep Dive: Backpressure
@@ -1061,4 +1062,4 @@ Answer aloud first, then open the answer.
 | **Financial data warehouse serving wrong point-in-time values** | Bi-temporal model mandatory; test with known corporate-action events (splits, restatements) to verify no look-ahead leakage |
 | **Worker pool exhausted; new jobs queue indefinitely** | Add Airflow pool limits and auto-scaling; use Kubernetes-based workers that scale to zero and spin up on demand |
 | **Real-time tick pipeline produces out-of-order bars** | Set watermark equal to maximum expected network jitter + exchange delay; accept and merge late arrivals within the watermark window |
-| **Data lineage gap — can't trace where a column came from** | Instrument Airflow with `openlineage-airflow`; use `dbt-openlineage` for model-level lineage; emit all events to Marquez or DataHub |
+| **Data lineage gap — can't trace where a column came from** | Use the Airflow OpenLineage provider (`apache-airflow-providers-openlineage`); run dbt through `dbt-ol` (`openlineage-dbt`) for model-level lineage; emit all events to Marquez or DataHub |

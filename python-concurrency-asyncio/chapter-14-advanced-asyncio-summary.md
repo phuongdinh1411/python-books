@@ -24,7 +24,7 @@ async def cooperative_loop():
         await asyncio.sleep(0)   # yield to event loop; then resume immediately
 ```
 
-This is the async equivalent of `threading.yield()`. Use it to make long-running coroutines cooperative.
+It plays the role `time.sleep(0)` plays for threads (there is no `threading.yield()`). Use it to make long-running coroutines cooperative.
 
 ---
 
@@ -97,15 +97,22 @@ asyncio's event loop is itself a Python class implementing `AbstractEventLoop`. 
 
 ### Using `uvloop`
 ```python
+# needs: uvloop
 import asyncio
 import uvloop
 
-asyncio.set_event_loop_policy(uvloop.EventLoopPolicy())
-asyncio.run(main())   # now uses uvloop instead of the default loop
+async def main():
+    print(type(asyncio.get_running_loop()))   # <class 'uvloop.Loop'>
+
+asyncio.run(main(), loop_factory=uvloop.new_event_loop)   # 3.12+
+# or: uvloop.run(main())
 ```
+
+Event-loop *policies* (`set_event_loop_policy`, `uvloop.EventLoopPolicy`) are deprecated from 3.14 and slated for removal in 3.16; pass a `loop_factory` instead.
 
 ### Custom loop skeleton
 ```python
+# fragment
 import asyncio
 
 class CustomEventLoop(asyncio.SelectorEventLoop):
@@ -116,9 +123,7 @@ class CustomEventLoop(asyncio.SelectorEventLoop):
         super().run_forever()
         print('Custom loop stopped')
 
-policy = asyncio.DefaultEventLoopPolicy()
-policy._loop_factory = CustomEventLoop
-asyncio.set_event_loop_policy(policy)
+asyncio.run(main(), loop_factory=CustomEventLoop)   # 3.12+
 ```
 
 Writing a full event loop requires implementing `_run_once` (the core iteration), selector interaction, and all the scheduling primitives. Most developers should use `uvloop` rather than writing their own.
@@ -130,15 +135,22 @@ Writing a full event loop requires implementing `_run_once` (the core iteration)
 Low-level scheduling without coroutines. Useful for integrating non-async callbacks:
 
 ```python
-loop = asyncio.get_event_loop()
+import asyncio
 
 def callback():
     print('called synchronously by the loop')
 
-loop.call_soon(callback)             # run on next iteration
-loop.call_later(2.0, callback)       # run after 2 seconds
-loop.call_at(loop.time() + 2.0, callback)   # run at absolute loop time
+async def main():
+    loop = asyncio.get_running_loop()
+    loop.call_soon(callback)             # run on next iteration
+    loop.call_later(2.0, callback)       # run after 2 seconds
+    loop.call_at(loop.time() + 2.0, callback)   # run at absolute loop time
+    await asyncio.sleep(2.1)
+
+asyncio.run(main())
 ```
+
+Inside coroutines, get the loop with `asyncio.get_running_loop()`. `asyncio.get_event_loop()` with no running loop warns on 3.12–3.13 and raises `RuntimeError` from 3.14.
 
 These are building blocks for `asyncio.sleep` and other primitives.
 
@@ -148,7 +160,7 @@ These are building blocks for `asyncio.sleep` and other primitives.
 
 | | `asyncio.run(coro)` | `loop.run_until_complete(coro)` |
 |---|---|---|
-| Creates new loop | ✅ Always | Only if none exists |
+| Creates new loop | ✅ Always | ❌ Never — it is a method on a loop you already created |
 | Closes loop on finish | ✅ Always | ❌ |
 | Cancels pending tasks | ✅ | ❌ |
 | Best for | Application entry points | Testing, frameworks |
@@ -163,7 +175,7 @@ Prefer `asyncio.run` in application code. Use `run_until_complete` only when you
 |---|---|---|
 | Yield to event loop | `await asyncio.sleep(0)` | Long CPU-ish coroutines that must stay cooperative |
 | Per-task state | `contextvars.ContextVar` | Request IDs, tracing spans, locale |
-| Custom loop | `uvloop`, `asyncio.set_event_loop_policy` | Need faster C event loop in production |
+| Custom loop | `asyncio.run(main(), loop_factory=...)`, `uvloop.run` | Need faster C event loop in production |
 | Low-level callbacks | `loop.call_soon`, `loop.call_later` | Framework authors, integrating non-async code |
 | Debug helpers | `asyncio.current_task()`, `asyncio.all_tasks()` | Debugging, graceful shutdown |
 

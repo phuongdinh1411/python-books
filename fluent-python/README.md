@@ -83,7 +83,7 @@ Then choose a deep-dive track based on your needs — see the chapter map below.
 - **Overriding vs non-overriding descriptor**: a data descriptor (`__get__` + `__set__`) takes precedence over instance `__dict__`; a non-overriding descriptor (`__get__` only) can be shadowed by an instance attribute.
 - **Iterator vs iterable**: an iterable produces an iterator via `__iter__`; an iterator has `__next__` and remembers its position. Never make them the same object.
 - **`is` vs `==`**: `is` checks identity (same object in memory); `==` checks value equality. Use `is` only for singletons (`None`, `True`, `False`).
-- **Thread vs process for CPU-bound work**: threads do NOT bypass the GIL; only `ProcessPoolExecutor` or C extensions that release the GIL give true CPU parallelism.
+- **Thread vs process for CPU-bound work**: on the default (GIL) build, threads do NOT bypass the GIL; only `ProcessPoolExecutor` or C extensions that release the GIL give true CPU parallelism. Optional free-threaded builds (3.13+, PEP 703) are the exception.
 - **`await` ≠ parallel**: `await` yields control cooperatively; it is not multi-threaded. A blocking call inside an `async` function freezes the event loop.
 - **Covariant vs invariant collections**: `list[Dog]` is NOT a subtype of `list[Animal]`; `Sequence[Dog]` IS (read-only view, covariant).
 
@@ -91,20 +91,23 @@ Then choose a deep-dive track based on your needs — see the chapter map below.
 
 Implement a `Measured` descriptor that validates a numeric value is within a range, then build a `Sensor` dataclass using it:
 
+Declare each descriptor as the field's default. Python then calls `__set_name__` when the class is created, and the generated `__init__` validates through `__set__`. Attaching descriptors *after* `@dataclass` skips `__set_name__`, so `_name` never exists.
+
 ```python
 from dataclasses import dataclass
 
 class Measured:
+    def __init__(self, lo, hi, default):
+        self.lo, self.hi, self.default = lo, hi, default
+
     def __set_name__(self, owner, name):
         self.name = name
         self._name = '_' + name
 
-    def __init__(self, lo, hi):
-        self.lo, self.hi = lo, hi
-
     def __get__(self, obj, objtype=None):
-        if obj is None: return self
-        return getattr(obj, self._name, None)
+        if obj is None:
+            return self.default          # dataclass reads this as the field default
+        return getattr(obj, self._name)
 
     def __set__(self, obj, value):
         if not (self.lo <= value <= self.hi):
@@ -113,12 +116,11 @@ class Measured:
 
 @dataclass
 class Sensor:
-    temperature: float = 0.0
-    humidity: float = 0.0
+    temperature: float = Measured(-40, 85, default=20.0)
+    humidity: float = Measured(0, 100, default=50.0)
 
-# Replace plain float fields with Measured descriptors
-Sensor.temperature = Measured(-40, 85)
-Sensor.humidity = Measured(0, 100)
+print(Sensor(humidity=60.0))   # Sensor(temperature=20.0, humidity=60.0)
+# Sensor(temperature=200)      -> ValueError: temperature must be in [-40, 85]
 ```
 
 Extend to: make `Sensor` iterable (yields `(name, value)` pairs), hashable, and printable with `__repr__`. Add a generator that reads from a stream and yields `Sensor` objects.
@@ -131,4 +133,4 @@ Extend to: make `Sensor` iterable (yields `(name, value)` pairs), hashable, and 
 4. A `TypeVar` is declared `covariant=True`. What does that mean for a `Container[T]`? Can you append to a `Container[int]` if it is typed as `Container[float]`?
 5. What is the MRO for `class D(B, C)` where both `B` and `C` inherit from `A`? In what order are methods resolved?
 
-**Answer cues:** `classmethod` for alternate construction requiring class reference; `__new__` for controlling the type of the returned object; subclass `UserDict` instead; all callers in the async chain must be `async def`; covariant means `Container[int] :> Container[float]` (subtypes allowed as sources); MRO is D→B→C→A→object.
+**Answer cues:** `classmethod` for alternate construction requiring class reference; `__new__` for controlling the type of the returned object; subclass `UserDict` instead; all callers in the async chain must be `async def`; covariant means `Container[int] <: Container[float]`, so a `Container[int]` may be passed as a `Container[float]`; appending a float through that reference would corrupt it, which is why covariance is safe only for read-only containers and `list` is invariant; MRO is D→B→C→A→object.

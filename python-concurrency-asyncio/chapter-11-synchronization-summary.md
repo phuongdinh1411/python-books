@@ -69,16 +69,25 @@ async def disconnect(username, lock):
         socket.close()
 ```
 
-### Watch out: don't create locks at module level
+### Watch out: one primitive, one event loop
+Before 3.10, a primitive grabbed the current loop when it was created, so a module-level `Lock()` could bind to the wrong loop. Since 3.10 (which also removed the `loop` parameter) it binds lazily, the first time it needs a loop, so module-level creation is fine. The pitfall that remains is sharing one primitive across event loops:
 ```python
-# BAD — creates a new event loop at import time
-lock = asyncio.Lock()
+# raises RuntimeError
+import asyncio
 
-# GOOD — create inside an async context
+lock = asyncio.Lock()                       # not bound to any loop yet
+
+async def hold():
+    async with lock:
+        await asyncio.sleep(0.01)
+
 async def main():
-    lock = asyncio.Lock()
+    await asyncio.gather(hold(), hold())    # contention binds the lock to this loop
+
+asyncio.run(main())   # OK
+asyncio.run(main())   # RuntimeError: <Lock ...> is bound to a different event loop
 ```
-Python 3.10+ removes this footgun by deprecating the `loop` parameter on asyncio primitives.
+Typical culprits: several `asyncio.run()` calls in one process, or per-test event loops sharing a module-level lock.
 
 ---
 

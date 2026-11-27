@@ -248,7 +248,9 @@ for stat in top_stats[:5]:
 ## Section 4 — `py-spy` (Production-Safe Sampling Profiler)
 
 `py-spy` is a **sampling profiler** — it peeks at the Python stack periodically
-without instrumenting your code. Zero production overhead.
+without instrumenting or restarting your code. Overhead is low but not zero: by default it
+pauses the target briefly for each sample; `--nonblocking` avoids the pauses at the cost of
+occasional inaccurate samples. Attaching needs root on macOS and ptrace permission on Linux.
 
 ```bash
 pip install py-spy
@@ -261,6 +263,9 @@ py-spy record -o profile.svg -- python my_script.py
 
 # Profile with subprocesses
 py-spy record --subprocesses -o profile.svg -- python my_script.py
+
+# Speedscope format, for interactive exploration
+py-spy record --format speedscope -o profile.json -- python my_script.py
 ```
 
 ### Reading Flame Graphs
@@ -279,7 +284,7 @@ Stack depth = call depth
 Hover/click = exact percentages
 ```
 
-Upload the `.svg` to https://www.speedscope.app/ for interactive exploration.
+Open the `.svg` in a browser, or load the speedscope `profile.json` at https://www.speedscope.app/ (speedscope cannot import SVG).
 
 ---
 
@@ -433,11 +438,18 @@ python -m memray flamegraph output.bin
 # Generate allocation table (text)
 python -m memray table output.bin
 
-# Find memory leaks (objects that are never freed)
-python -m memray stats output.bin --temporal
+# Find memory leaks: allocations still alive at exit
+# (run with PYTHONMALLOC=malloc so pymalloc's cached memory is not reported as leaks)
+python -m memray flamegraph --leaks output.bin
+
+# High-level summary (peak, largest allocators)
+python -m memray stats output.bin
 
 # Live view (like top, but for memory)
-python -m memray live 12345   # 12345 = PID
+python -m memray run --live my_script.py
+
+# Attach to an already-running process
+python -m memray attach 12345   # 12345 = PID
 
 # Profile a specific function in code
 import memray
@@ -467,7 +479,7 @@ Look for:
 ## Section 8 — `Austin` — Zero-Overhead Sampling Profiler
 
 Austin is an external frame sampler — it peeks at Python's stack using ptrace/proc
-without instrumenting the code. Zero production overhead.
+without instrumenting the code, so the overhead on the target is minimal.
 
 ```bash
 # Install
@@ -485,9 +497,9 @@ austin -f speedscope python my_script.py > profile.json
 # Then: open https://speedscope.app and drag profile.json
 
 # py-spy vs Austin comparison:
-# py-spy:   easier install, sudo not needed, slower sampling
-# Austin:   faster sampling (100μs), lower overhead, more accurate
-# Both:     safe for production, no code changes needed
+# py-spy:   easier install, flame graphs built in, pauses the target per sample unless --nonblocking
+# Austin:   finer sampling intervals (100μs), output needs a separate viewer
+# Both:     no code changes; attaching needs root on macOS, ptrace permission on Linux
 ```
 
 ---
@@ -567,7 +579,7 @@ Answer aloud first, then open the answer.
 3. Why is `py-spy` safe to use in production?
    <details><summary>Answer</summary>
 
-   It reads the target process's memory from outside at intervals. The target is not instrumented or restarted, so overhead is low and behavior is unchanged. It needs ptrace permission (root or `CAP_SYS_PTRACE` in containers).
+   It reads the target process's memory from outside at intervals. The target is not instrumented or restarted, so overhead is low and behavior is unchanged. By default it pauses the target briefly per sample (`--nonblocking` avoids that). Attaching needs root on macOS and ptrace permission on Linux (root or `CAP_SYS_PTRACE` in containers).
 
    </details>
 
