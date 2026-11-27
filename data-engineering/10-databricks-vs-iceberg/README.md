@@ -1,6 +1,35 @@
 # Databricks (Delta Lake) vs Apache Iceberg
 ## Comprehensive Comparison Guide
 
+---
+
+## ⚡ In 60 Seconds
+
+**Mental model:** both Delta Lake and Apache Iceberg are *open table formats* — they add ACID transactions, time travel, and schema evolution on top of Parquet files in object storage. The difference is in governance and engine support: Delta Lake is Databricks-native (deepest tooling on Databricks), while Iceberg is engine-agnostic by design (equal first-class support on Spark, Flink, Trino, Snowflake, BigQuery, Athena).
+
+**Key decisions:**
+- Databricks-first shop → Delta Lake (Photon, Unity Catalog, DLT)
+- Multi-cloud / multi-engine / AWS-native → Iceberg (Athena, EMR, Glue native; vendor-neutral)
+- Need partition evolution or hidden partitioning → Iceberg wins clearly
+- Spark Structured Streaming → both work; Delta has slightly more mature checkpointing
+
+**Say this in an interview:** *"Both solve the same problem — ACID + time travel on object storage. I choose based on engine lock-in: Delta if the team is Databricks-committed, Iceberg if we need portability or already use Athena / Trino."*
+
+---
+
+## 🚫 Do Not Confuse
+
+| Pair | Distinction |
+|------|------------|
+| **Delta Lake (format) vs Databricks (platform)** | Delta Lake is the open table format; Databricks is the commercial platform. You can use Delta Lake outside Databricks and Iceberg *on* Databricks. |
+| **Copy-on-write vs merge-on-read** | CoW rewrites data files on every update — fast reads, slow writes. MoR writes delete files and merges at read time — fast writes, slower reads until compaction. |
+| **Time travel vs CDC** | Time travel queries an old snapshot (read-only). Change Data Feed / CDC streams what actually changed row-by-row between snapshots. |
+| **Iceberg partition evolution vs schema evolution** | Partition evolution changes *how data is physically organised* without rewriting files. Schema evolution changes *column definitions*. Both are non-destructive in Iceberg. |
+| **Nessie vs a catalog** | Nessie *is* a catalog implementation — but adds Git-like branching across many tables. It sits above storage, not beside it. |
+| **`OPTIMIZE` / `VACUUM` vs compaction** | Delta's `OPTIMIZE` merges small files; `VACUUM` removes old files past the retention window. Iceberg's compaction (`rewrite_data_files`) does both. |
+
+---
+
 > **What this guide covers:**
 > This compares two things at two levels:
 > 1. **Table formats:** Delta Lake (Databricks' open format) vs Apache Iceberg (Netflix/Apple origin)
