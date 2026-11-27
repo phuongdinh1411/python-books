@@ -1,6 +1,6 @@
-# 🏗️ Data Engineering Mastery — Production-Grade Course
+# 🏗️ Data Engineering Mastery
 
-> Build the complete skill set for a Senior Data Engineer:
+> The data skills a Senior Software Engineer on a data-heavy team is expected to have:
 > *SQL mastery · PostgreSQL internals · query optimization · columnar analytics ·
 > ETL/ELT with Airflow + dbt · Spark batch · Kafka streaming · Delta Lake ·
 > end-to-end capstone platform · Delta Lake vs Apache Iceberg*
@@ -18,7 +18,7 @@ By the end of this course you will have built and can demo:
 | Airflow + dbt ELT pipeline with incremental models | Pipeline orchestration, data modeling |
 | PySpark batch job reading/writing Delta Lake | Distributed processing, data lakes |
 | Kafka producer + consumer with idempotent upsert | Streaming, at-least-once semantics |
-| **Full capstone**: Bronze → Silver → Gold data platform | All pillars combined |
+| **Capstone blueprint**: Bronze → Silver → Gold data platform | All pillars combined |
 
 ---
 
@@ -29,7 +29,7 @@ By the end of this course you will have built and can demo:
 | New to data engineering | Pillar 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → Capstone |
 | Know SQL, new to pipelines | Pillar 3 (skim) → 4 → 5 → 6 → 7 |
 | Know Spark, weak on SQL/DB | Pillar 1 → 2 → 3 → then Capstone |
-| Interviewing soon | Pillars 1, 2, 3, 5 → Capstone → Pillar 10 |
+| Interviewing soon | Pillars 1 → 2 → 3 → 7 → 5 → 11; read the Capstone's design, skip building it; Pillar 10 last |
 
 ---
 
@@ -41,14 +41,15 @@ Here is the **master index** of the hardest, most interview-critical problems:
 | Challenge | Pillar | Canonical Approach |
 |-----------|--------|--------------------|
 | **Duplicates after pipeline re-run** | 5, Capstone | `INSERT ... ON CONFLICT DO UPDATE` (upsert); never plain `INSERT` for idempotent loads |
-| **Look-ahead bias in backtesting** | 11 | Bi-temporal table: `valid_time` + `system_time`; query with `WHERE system_start <= 'as_of_date'` |
+| **Look-ahead bias in backtesting** | 11 | Bi-temporal table: `valid_time` + `system_time`; query with `WHERE system_start <= :as_of AND system_end > :as_of` |
 | **Schema change from upstream breaks pipeline** | 8, Capstone | Bronze accepts raw (schema-on-read); Silver enforces + quarantines; never block ingestion on schema |
 | **NULL trap — `col = NULL` returns nothing** | 1 | Use `IS NULL` / `IS NOT NULL`; `COALESCE` for defaults |
 | **Function on indexed column defeats index** | 3 | Use functional index or rewrite query without wrapping the column |
 | **Leading wildcard `LIKE '%...'` does full scan** | 3 | Add `pg_trgm` GIN index; or switch to full-text `tsvector`/`tsquery` |
 | **Stale planner statistics → wrong query plan** | 2, 3 | Run `ANALYZE`; increase `default_statistics_target`; add `CREATE STATISTICS` for correlated columns |
 | **Kafka consumer can't keep up (lag growing)** | 7 | Scale consumer instances (up to partition count); tune `max.poll.records`; profile processing code |
-| **Duplicate Kafka messages after rebalance** | 7 | `enable.auto.commit=false`; commit offset only after successful processing; use idempotent upsert |
+| **Duplicate Kafka messages after rebalance** | 7 | `enable.auto.commit=false`; commit offset only after successful processing (at-least-once); make the write an idempotent upsert |
+| **Hard deletes missing downstream** | 8, Capstone | `updated_at` batch extraction cannot see deletes; use CDC and carry `op = "d"` through as a soft-delete marker |
 | **Spark data skew (one partition does all the work)** | 6 | Detect with `groupBy(spark_partition_id()).count()`; fix by salting the skewed key |
 | **Too many small files in data lake** | 8 | Periodic `OPTIMIZE` / `rewrite_data_files`; target 128 MB–1 GB per file; Airflow maintenance DAG |
 | **Delta table unreadable by Snowflake/Athena** | 10 | Enable UniForm on Delta 3.0+; or use Apache Iceberg natively |
@@ -59,7 +60,7 @@ Here is the **master index** of the hardest, most interview-critical problems:
 
 ---
 
-## 🗺️ 10 Pillars
+## 🗺️ 11 Pillars
 
 | # | Pillar | Folder | Effort |
 |---|--------|--------|--------|
@@ -74,6 +75,12 @@ Here is the **master index** of the hardest, most interview-critical problems:
 | 9 | 🏗️ Capstone — Full Data Platform | `09-capstone/` | 2 weeks |
 | 10 | Delta Lake vs Apache Iceberg | `10-databricks-vs-iceberg/` | 1 week |
 | 11 | 🏗️ System Design for Data Engineers | `11-system-design/` | 1 week |
+
+**Supplementary Deep Dives:**
+
+| Topic | Folder |
+|-------|--------|
+| 🔍 MySQL vs PostgreSQL — Deep Comparison | [`mysql-vs-postgresql/`](mysql-vs-postgresql/README.md) |
 
 **Total: ~17 weeks part-time (2–3 hrs/day)**
 

@@ -1,4 +1,4 @@
-# 🐍 Python Mastery — Production-Grade Course
+# 🐍 Python Mastery
 
 > A structured, hands-on curriculum to reach advanced Python proficiency
 > as required for senior/staff Python engineering roles.
@@ -104,10 +104,10 @@ docker run -d --name tm_redis -p 6379:6379 redis:7
 
 ## 🔑 How to Use This Guide
 
-1. **Read** each pillar's `guide.md` top-to-bottom before coding
-2. **Code every example** in the guide — don't just read
+1. **Read** each pillar's `README.md` top-to-bottom before coding
+2. **Code every example** — don't just read
 3. **Complete every exercise** before moving to the next section
-4. **Check your understanding** using the self-check questions in each guide
+4. **Check your understanding** using the self-check questions in each pillar
 5. **Build the capstone** in `09-capstone/` using everything you learned
 
 ---

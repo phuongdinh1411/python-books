@@ -624,7 +624,8 @@ class ConnectionManager:
         self.active.append(ws)
 
     def disconnect(self, ws: WebSocket) -> None:
-        self.active.remove(ws)
+        if ws in self.active:          # broadcast() may already have dropped it
+            self.active.remove(ws)
 
     async def send(self, ws: WebSocket, message: dict) -> None:
         await ws.send_json(message)
@@ -656,19 +657,19 @@ async def websocket_endpoint(ws: WebSocket, client_id: str):
         await manager.broadcast({"type": "leave", "user": client_id})
 
 
-# Test WebSocket with httpx
-# pip install httpx[ws]
-import pytest
-from httpx import AsyncClient, ASGITransport
+# Test with Starlette's TestClient (httpx.AsyncClient has no WebSocket support)
+from fastapi.testclient import TestClient
 
-@pytest.mark.asyncio
-async def test_websocket():
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        async with client.websocket_connect("/ws/alice") as ws:
-            await ws.send_json({"text": "Hello"})
-            msg = await ws.receive_json()
-            assert msg["from"] == "alice"
+def test_websocket():
+    client = TestClient(app)
+    with client.websocket_connect("/ws/alice") as ws:
+        assert ws.receive_json() == {"type": "join", "user": "alice"}   # own join broadcast
+        ws.send_json({"text": "Hello"})
+        assert ws.receive_json() == {"type": "message", "from": "alice", "data": {"text": "Hello"}}
 ```
+
+`ConnectionManager` keeps connections in process memory, so a broadcast reaches only clients on the
+same worker. With several workers or pods, fan out through a shared channel such as Redis pub/sub.
 
 ---
 

@@ -57,7 +57,8 @@ class City:
 
 ### `@dataclass` Class Options
 ```python
-@dataclass(frozen=True)   # immutable; enables hashing
+# fragment: alternative decorator options; use one, or combine them in one call
+@dataclass(frozen=True)   # immutable; with eq=True (default) also generates __hash__
 @dataclass(order=True)    # generate __lt__, __le__, __gt__, __ge__
 @dataclass(slots=True)    # use __slots__ for compact storage (3.10+)
 @dataclass(eq=False)      # skip __eq__ generation

@@ -115,7 +115,7 @@ task-manager/
 [project]
 name = "task-manager"
 version = "0.1.0"
-description = "Production-grade async Task Management API"
+description = "Async Task Management API"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",

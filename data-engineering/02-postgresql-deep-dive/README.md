@@ -503,6 +503,8 @@ min_pool_size = 5
 
 ## Section 6 — MySQL Differences (For Cross-DB Work)
 
+> 💡 **Full deep comparison:** See [`mysql-vs-postgresql/README.md`](../mysql-vs-postgresql/README.md) for a comprehensive side-by-side covering architecture, MVCC, indexes, JSON, partitioning, replication, migration guide, and interview cheat sheet.
+
 ```sql
 -- Key differences between PostgreSQL and MySQL:
 

@@ -1,7 +1,14 @@
 # 🔄 Python Queue Patterns — Guide
 
-> Three production-grade queue implementations, from simplest to most powerful.
-> Read this first to choose the right pattern for your problem.
+> Three queue implementations built from scratch to teach the internals, from simplest to most powerful.
+> Read this first to choose the right pattern. In production, prefer a maintained library (see the end).
+
+## In 60 seconds
+
+- **Durable queues give at-least-once delivery, not exactly-once.** A worker can finish the work and crash before acking, so every task must be idempotent.
+- **Redis:** claim with `BLMOVE` into a per-worker processing list (the job is never "in flight" only in memory), ack with `LREM`, and let a reaper move jobs back when a worker's heartbeat expires.
+- **PostgreSQL:** claim with `SELECT … FOR UPDATE SKIP LOCKED`, and fence every later write with a `lease_token` so a stale worker cannot overwrite the job after it was reclaimed.
+- **asyncio.Queue** is in-process only: a crash loses everything in it.
 
 ---
 
@@ -60,7 +67,8 @@ Do you need jobs to survive a process restart?
 | **Cron/recurring** | Custom | Custom | ✅ Advisory lock |
 | **Priority queues** | ✅ PriorityQueue | Custom (sort set) | ✅ `ORDER BY priority` |
 | **Job history/query** | In-memory dict | Redis HASH (TTL) | ✅ SQL forever |
-| **Throughput** | 100k+/s | 50k+/s | 1k–5k/s |
+| **Throughput (order of magnitude, hardware-dependent)** | 100k+/s | 10k+/s | 1k–5k/s |
+| **Delivery guarantee** | At-most-once (lost on crash) | At-least-once (processing list + reaper) | At-least-once (lease + reaper) |
 | **Admin UI** | Health endpoint | RQ Dashboard / Flower | psql, Grafana, Metabase |
 | **Transactional enqueue** | ❌ | ❌ | ✅ Same DB transaction |
 | **Dead-letter queue** | In-memory deque | Redis LIST | PostgreSQL table |
@@ -71,7 +79,7 @@ Do you need jobs to survive a process restart?
 
 ## 🏗️ Architecture Patterns Covered
 
-Each guide builds a full production system including:
+Each guide walks through:
 
 ### Common to all three:
 - Job data model with status lifecycle (`pending → running → done/failed`)
@@ -92,10 +100,10 @@ Each guide builds a full production system including:
 - `asyncio.TaskGroup` worker pattern (Python 3.11+)
 
 ### Redis Queue specific:
-- `BRPOP` blocking dequeue (zero CPU when idle)
+- `BLMOVE` reliable claim into a per-worker processing list (blocking, zero CPU when idle)
 - Delayed jobs via sorted set (`ZADD` with Unix timestamp score)
-- Heartbeat + stuck-job reaper
-- Atomic Lua dequeue script
+- Heartbeat + reaper that moves orphaned jobs back to the queue
+- Lua scripts for atomic multi-key moves (scheduler, DLQ requeue)
 - Result backend with configurable TTL
 - FastAPI admin API (DLQ management, job inspection)
 - msgpack serialization (3–5× smaller than JSON)
@@ -103,6 +111,7 @@ Each guide builds a full production system including:
 
 ### PostgreSQL Queue specific:
 - `SELECT FOR UPDATE SKIP LOCKED` atomic dequeue
+- `lease_token` fencing so stale workers cannot overwrite a reclaimed job
 - Schema with partial indexes optimized for dequeue patterns
 - LISTEN/NOTIFY for zero-latency job pickup (no polling needed)
 - Cron scheduler with advisory lock leader election
@@ -142,7 +151,7 @@ DATABASE_URL=postgresql://postgres:secret@localhost/queuedb \
 | [**dramatiq**](https://dramatiq.io/) | Redis/RabbitMQ | Simpler than Celery, better defaults |
 | [**rq**](https://python-rq.org/) | Redis | Simple Redis queue, great dashboard (RQ Dashboard) |
 | [**SAQ**](https://github.com/tobymao/saq) | Redis | Async-native, similar to arq |
-| [**procrastinate**](https://procrastinate.readthedocs.io/) | PostgreSQL | Production-grade PG queue library |
+| [**procrastinate**](https://procrastinate.readthedocs.io/) | PostgreSQL | Mature PostgreSQL queue library |
 | [**apscheduler**](https://apscheduler.readthedocs.io/) | Various | Cron + interval scheduling |
 
 > **Recommendation:** Use the custom implementations here to understand internals.

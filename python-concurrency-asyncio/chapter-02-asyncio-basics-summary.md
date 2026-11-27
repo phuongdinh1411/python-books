@@ -189,10 +189,11 @@ Debug mode enables extra warnings (unawaited coroutines, slow callbacks, etc.):
 
 ```python
 asyncio.run(main(), debug=True)          # via asyncio.run
-# or
+```
+
+```bash
 PYTHONASYNCIODEBUG=1 python app.py      # via environment variable
-# or
-python -X dev app.py                    # via command-line flag
+python -X dev app.py                    # dev mode (includes asyncio debug)
 ```
 
 ---

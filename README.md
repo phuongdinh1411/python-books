@@ -1,8 +1,40 @@
 # Python Books — Fast Learning Guide
 
+Two things live here: **interview-prep courses** (Python, data engineering, networking/security, queues) and **chapter summaries for seven Python books**. The courses are the main path; the books are deep-dive references.
+
+## Interview Preparation Track (Senior SWE: Python + data engineering)
+
+| Course | What it covers | Use it for |
+|---|---|---|
+| [Python Mastery](python-mastery/README.md) | Internals, concurrency, profiling, FastAPI, SQLAlchemy, pytest, mypy | Python depth questions and the API coding round |
+| [Data Engineering](data-engineering/README.md) | SQL, PostgreSQL, ETL/Airflow, Spark, Kafka, Delta, data system design | SQL rounds, pipeline design, financial data design |
+| [Network & Security](network-security/README.md) | TCP/HTTP/TLS, API design, auth (JWT/OAuth/mTLS), SSRF, webhooks | "How does it work underneath?" and security follow-ups |
+| [Queues](queues/README.md) | asyncio.Queue, Redis reliable queue, PostgreSQL `SKIP LOCKED` queue | Delivery guarantees, crash windows, idempotency |
+
+**Code maturity labels.** Each course marks code as one of: *sketch* (illustrates an idea, not runnable alone), *runnable example*, or *verified* (executed against the real dependency, e.g. Postgres, Redis, Spark). Do not quote a guarantee from a sketch in an interview without being able to defend it.
+
+### Eight-week route
+
+The full courses add up to ~33 weeks. This route picks what matters for the interview. Adjust it to your interview date and confirmed format.
+
+| Week | Focus | Read | You are ready when you can… |
+|---|---|---|---|
+| 1 | Python internals + asyncio | [Internals](python-mastery/01-python-internals/README.md), [Concurrency](python-mastery/02-concurrency/README.md) | Explain the GIL and the event loop; write bounded concurrency with timeout, cancellation, cleanup |
+| 2 | FastAPI + async SQLAlchemy + pytest | [FastAPI](python-mastery/05-fastapi-flask/README.md), [SQLAlchemy](python-mastery/06-sqlalchemy/README.md), [pytest](python-mastery/07-pytest/README.md) | Build a small authenticated service with transactions, ownership checks, and integration tests |
+| 3 | SQL + PostgreSQL | [SQL](data-engineering/01-sql-fundamentals/README.md), [PostgreSQL](data-engineering/02-postgresql-deep-dive/README.md), [Query optimization](data-engineering/03-query-optimization/README.md) | Solve window-function problems; defend an index from `EXPLAIN ANALYZE` |
+| 4 | Kafka + idempotent ingestion | [Streaming](data-engineering/07-streaming-data/README.md), [Queues](queues/README.md) | Walk through crash-before/after-commit; explain why at-least-once + idempotent writes is the default |
+| 5 | ETL/Airflow + backfills | [ETL/ELT](data-engineering/05-etl-elt-pipelines/README.md), [Large-scale](data-engineering/08-large-scale-processing/README.md) | Design a rerun-safe pipeline with data-quality checks and a backfill plan |
+| 6 | Financial system design | [System design for DE](data-engineering/11-system-design/README.md) | In 45 minutes: market-data pipeline, point-in-time (bitemporal) store, capacity math, failure modes |
+| 7 | Network/security + low-level design | [Protocols](network-security/01-protocols/README.md), [API design](network-security/02-api-design/README.md), [Secure communication](network-security/03-secure-communication/README.md) | Explain TLS, JWT refresh rotation, OAuth, SSRF defenses; defend module boundaries and invariants |
+| 8 | Mocks + behavioral | Your notes + the "Interview Q&A" sections | Timed design and coding mocks; 4–6 STAR stories about failures, trade-offs, ownership |
+
+Lower priority if time is short: metaclasses, Flask, packaging/publishing, Delta vs Iceberg comparison, the data-platform capstone build (know its design instead). See [WORLDQUANT_CONTENT_REVIEW.md](WORLDQUANT_CONTENT_REVIEW.md) for the review behind this route and what was fixed.
+
+## Book Summaries
+
 Chapter summaries for seven books, organized to help you understand the main ideas and then apply them. These are learning notes, not replacements for the books or a verified reproduction of every chapter.
 
-## Choose a Book
+### Choose a Book
 
 | Your goal | Start here | Main lesson | Prerequisites |
 |---|---|---|---|
@@ -16,7 +48,7 @@ Chapter summaries for seven books, organized to help you understand the main ide
 
 **Suggested order:** Powerful Python → Effective Python → Fluent Python → Robust Python. Then choose High Performance Python or Using Asyncio based on a real project need. Read *Python Concurrency with asyncio* after *Using Asyncio* for a deeper, more applied treatment. You do not need to read all seven in order.
 
-## How to Use the Summaries
+### How to Use the Summaries
 
 1. **Orient:** read a book guide's one-minute overview and mental model.
 2. **Prioritize:** follow its quick route instead of reading every chapter equally.
@@ -26,7 +58,7 @@ Chapter summaries for seven books, organized to help you understand the main ide
 
 Reading alone builds familiarity; explaining and changing working code builds usable knowledge. Route time estimates are approximate skim times, excluding practice.
 
-## Find a Topic Across Books
+### Find a Topic Across Books
 
 | Topic | First explanation | Deeper follow-up |
 |---|---|---|
@@ -49,7 +81,7 @@ Reading alone builds familiarity; explaining and changing working code builds us
 | Test quality | [Powerful, Ch. 7](powerful-python/chapter-07-automated-testing-summary.md) | [Robust, Ch. 21–24](robust-python/README.md#chapter-map) |
 | Interfaces and dependencies | [Robust, Ch. 11](robust-python/chapter-11-defining-your-interfaces-summary.md) | [Robust, Ch. 16](robust-python/chapter-16-dependencies-summary.md) and [Ch. 19](robust-python/chapter-19-pluggable-python-summary.md) |
 
-## Version and Example Conventions
+### Version and Example Conventions
 
 - **Book editions:** the High Performance Python notes identify the third edition; the Effective Python notes follow the 90-item, second-edition structure. Other editions are not recorded in the existing notes and still need confirmation against your copies.
 - **Modern additions:** these notes mix book-era material with later Python/library features. Version notes distinguish major updates where identified; not every addition has been traced to the original text.
@@ -58,7 +90,7 @@ Reading alone builds familiarity; explaining and changing working code builds us
 - **Code blocks:** many are sketches, not standalone scripts. Names such as `fetch_url`, `MenuItem`, and `raw_dict` stand for application code/data. Supply imports, dependencies, and input fixtures before running them. The short examples in the book guides use only the standard library.
 - **Performance numbers:** treat existing tables as illustrative reported results, not promises or independently reproduced measurements. Hardware, input, library versions, warm-up, and numerical equivalence matter.
 
-## Review Status
+### Review Status
 
 All 99 chapter summaries received an editorial/technical pass (75 original + 24 Fluent Python). Clear errors were corrected and book-level reading guides added. The remaining limitation is **source fidelity**: no source books or benchmark artifacts are present here, so completeness, quotations, exact timings, and edition alignment are not certified.
 

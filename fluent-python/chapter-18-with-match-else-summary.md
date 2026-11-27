@@ -88,14 +88,16 @@ def evaluate(exp, env):
 
 ### OR-patterns
 ```python
-case ['quit'] | ['exit']:
-    sys.exit()
+match command:
+    case ['quit'] | ['exit']:
+        sys.exit()
 ```
 
 ### Guard clauses
 ```python
-case [x, y] if x == y:
-    print('equal pair')
+match pair:
+    case [x, y] if x == y:
+        print('equal pair')
 ```
 
 ## `else` Clauses Beyond `if`
