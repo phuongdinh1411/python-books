@@ -558,22 +558,21 @@ SELECT pg_terminate_backend(12345); -- sends SIGTERM (hard kill)
 ### pg_locks — Detect Lock Contention
 
 ```sql
--- Find blocking locks
+-- Who is blocking whom? (query text lives in pg_stat_activity, not pg_locks)
 SELECT
-    blocked.pid     AS blocked_pid,
-    blocked.query   AS blocked_query,
-    blocking.pid    AS blocking_pid,
-    blocking.query  AS blocking_query,
-    blocked_activity.wait_event_type,
-    blocked_activity.wait_event
-FROM pg_locks blocked
-JOIN pg_stat_activity blocked_activity ON blocked.pid = blocked_activity.pid
-JOIN pg_locks blocking
-    ON blocking.granted = TRUE
-   AND blocked.relation = blocking.relation
-   AND blocked.pid != blocking.pid
-JOIN pg_stat_activity blocking_activity ON blocking.pid = blocking_activity.pid
-WHERE NOT blocked.granted;
+    blocked.pid                    AS blocked_pid,
+    LEFT(blocked.query, 80)        AS blocked_query,
+    blocking.pid                   AS blocking_pid,
+    LEFT(blocking.query, 80)       AS blocking_query,
+    blocking.state                 AS blocking_state,   -- 'idle in transaction' = classic culprit
+    blocked.wait_event_type,
+    NOW() - blocked.query_start    AS waiting_for
+FROM pg_stat_activity AS blocked
+CROSS JOIN LATERAL unnest(pg_blocking_pids(blocked.pid)) AS b(pid)
+JOIN pg_stat_activity AS blocking ON blocking.pid = b.pid
+ORDER BY waiting_for DESC;
+-- pg_blocking_pids() understands every lock type (row, relation, advisory),
+-- unlike a hand-written self-join on pg_locks.relation.
 
 -- Lock types to know:
 -- AccessShareLock      -- SELECT

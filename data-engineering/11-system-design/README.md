@@ -200,9 +200,11 @@ When downstream is slower than upstream, you must not lose data or crash.
 # Monitor: kafka-consumer-groups --describe | watch the LAG column
 
 # Spark Structured Streaming: maxOffsetsPerTrigger
-spark.readStream.format("kafka") \
-    .option("maxOffsetsPerTrigger", 100_000) \  # limit per micro-batch
+(
+    spark.readStream.format("kafka")
+    .option("maxOffsetsPerTrigger", 100_000)  # cap records per micro-batch
     .load()
+)
 # If processing is slower than arrival: lag grows, triggering more batches
 
 # Airflow DAG: pool + concurrency limits
@@ -306,15 +308,24 @@ At-least-once (simpler, cheaper):
   - Chosen for: most pipelines — duplicates are cheaper than complexity
 
 Exactly-once (Kafka Transactions):
-  - Kafka Transactions: atomic produce + offset commit
+  - Atomic: produce output records + commit input offsets, in one transaction
   - Producer: enable.idempotence=true + transactional.id
   - Consumer: isolation.level=read_committed
-  - Cost: 10–20% throughput reduction
-  - Chosen for: financial settlement, trade confirmations (never duplicate a trade)
+  - Scope: ONLY Kafka → (process) → Kafka. The guarantee ends at the Kafka boundary.
+  - Cost: extra latency/throughput overhead (commit markers, coordinator round trips) — measure
 
-For tick data: at-least-once + dedup is sufficient
-  - A duplicate tick costs < 1μs to deduplicate
-  - The complexity of Kafka Transactions at 10M/s is not worth it
+Writing to PostgreSQL, a payment API, or any external system is NOT covered:
+  a crash after the DB write but before the offset commit → message reprocessed.
+  For external effects, get "exactly-once effects" with:
+  - Idempotent sink: UPSERT keyed by a natural/event ID (dedup in the sink)
+  - Offsets stored in the SAME DB transaction as the results (consumer reads its
+    position from the DB on restart)
+  - Outbox pattern for the reverse direction: write business row + outbox row in
+    one DB transaction; a relay publishes the outbox to Kafka
+
+For tick data: at-least-once + dedup by (exchange, instrument, seq_no) is sufficient.
+For settlement: Kafka transactions inside the streaming tier + idempotent,
+  transactional writes at the ledger (unique transfer_id).
 ```
 
 ### Deep Dive: Late Data Handling
@@ -322,25 +333,33 @@ For tick data: at-least-once + dedup is sufficient
 Ticks arrive out of order due to network jitter and exchange delays.
 
 ```python
-# Flink / Spark watermark: define how late data can be
-stream.withWatermark("event_time", "30 seconds")  # accept up to 30s late
-      .groupBy(
-          F.window("event_time", "1 minute"),
-          "instrument_id"
-      ).agg(
-          F.first("price").alias("open"),
-          F.max("price").alias("high"),
-          F.min("price").alias("low"),
-          F.last("price").alias("close"),
-          F.sum("volume").alias("volume"),
-      )
+# Spark Structured Streaming: event-time OHLCV with a watermark
+from pyspark.sql import functions as F
 
-# After watermark passes: window is finalized and emitted
-# Late arrivals after watermark: dropped (or sent to late-data topic)
-
-# Trade-off: larger watermark = more accurate bars but higher latency
-# For 1-min bars: 30s watermark → results available 90s after window close
+bars = (
+    ticks
+    .withWatermark("event_time", "30 seconds")       # tolerate up to 30s of lateness
+    .groupBy(F.window("event_time", "1 minute"), "instrument_id")
+    .agg(
+        # first()/last() are NOT ordered by event time after a shuffle — they return
+        # whichever row Spark sees first. Use min/max over an ordered struct instead:
+        F.min(F.struct("event_time", "seq_no", "price")).getField("price").alias("open"),
+        F.max("price").alias("high"),
+        F.min("price").alias("low"),
+        F.max(F.struct("event_time", "seq_no", "price")).getField("price").alias("close"),
+        F.sum("volume").alias("volume"),
+    )
+)
+# seq_no is the deterministic tie-breaker for ticks with identical timestamps.
 ```
+
+How the watermark actually works:
+
+- **Watermark = max event time seen so far − 30 s.** It is one value for the whole query, not one per instrument, and it advances only when newer events arrive. If the entire stream goes quiet, no window closes.
+- A window `[10:00, 10:01)` is finalized (append mode) once the watermark passes 10:01, i.e. after an event with time ≥ 10:01:30 has been seen, and then the next trigger fires. There is no fixed wall-clock "result after N seconds" guarantee.
+- Spark guarantees to keep rows within the threshold; rows older than the watermark *may* be dropped (not guaranteed either way). If corrections matter, capture late ticks in a separate path instead of relying on the aggregation.
+- **Trade-off:** a larger watermark gives more complete bars but higher latency and more state.
+- **Serving pattern:** publish *provisional* bars at low latency (update mode). Then publish the *final* bar once the window closes, and issue a correction if late ticks arrive. Consumers must know which one they are reading.
 
 ### Deep Dive: Fan-Out to 50 Consumers
 
@@ -555,15 +574,17 @@ Point-in-time query:
   "Give me all fundamentals as a researcher would have seen them on 2024-01-01"
   WHERE valid_time <= '2024-01-01'
     AND system_time <= '2024-01-01'  -- only data we had at that moment
-  ORDER BY system_time DESC          -- latest revision known at that time
+  then keep, per key, the row with the latest system_time (see query below)
 ```
 
 ### Schema Design
 
+One executable schema, partitioned from the start. On a partitioned table, the primary key must include the partition key.
+
 ```sql
--- Bi-temporal prices table
+-- Bi-temporal prices table, partitioned by trading day
 CREATE TABLE prices (
-    id              BIGSERIAL PRIMARY KEY,
+    id              BIGINT GENERATED ALWAYS AS IDENTITY,
     instrument_id   INTEGER     NOT NULL,
     symbol          VARCHAR(20) NOT NULL,
     exchange        VARCHAR(10) NOT NULL,
@@ -577,34 +598,66 @@ CREATE TABLE prices (
     adj_close       NUMERIC(18,6),  -- corporate-action adjusted
 
     -- Bi-temporal columns
-    valid_date      DATE        NOT NULL,  -- the trading day
-    system_start    TIMESTAMPTZ NOT NULL DEFAULT NOW(),  -- when we learned this
-    system_end      TIMESTAMPTZ NOT NULL DEFAULT 'infinity',  -- NULL if current
+    valid_date      DATE        NOT NULL,                     -- business time: the trading day
+    system_start    TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),  -- when we learned it
+    system_end      TIMESTAMPTZ NOT NULL DEFAULT 'infinity',  -- 'infinity' = current version
 
     -- Source tracking
     source          VARCHAR(50) NOT NULL,
-    source_file     TEXT,
-    etl_run_id      UUID
-);
+    etl_run_id      UUID,
 
--- Current records only (99% of queries)
-CREATE INDEX idx_prices_current ON prices (instrument_id, valid_date)
+    PRIMARY KEY (id, valid_date),
+    CHECK (system_start < system_end)
+) PARTITION BY RANGE (valid_date);
+
+CREATE TABLE prices_2023 PARTITION OF prices FOR VALUES FROM ('2023-01-01') TO ('2024-01-01');
+CREATE TABLE prices_2024 PARTITION OF prices FOR VALUES FROM ('2024-01-01') TO ('2025-01-01');
+-- ... one per year (automate with pg_partman or a scheduled job)
+
+-- At most ONE current version per (instrument, day) — enforced, not hoped for
+CREATE UNIQUE INDEX uq_prices_current ON prices (instrument_id, valid_date)
     WHERE system_end = 'infinity';
 
 -- Point-in-time lookup
 CREATE INDEX idx_prices_pit ON prices (instrument_id, valid_date, system_start);
-
--- Corporate action: a split happened — need to retroactively adjust prices
--- New rows: same valid_date, new system_start, old rows system_end = now
-INSERT INTO prices (instrument_id, valid_date, close, adj_close, system_start)
-VALUES (42, '2023-01-15', 150.00, 75.00, NOW());  -- 2:1 split adjustment
-
-UPDATE prices SET system_end = NOW()
-WHERE instrument_id = 42
-  AND valid_date = '2023-01-15'
-  AND system_end = 'infinity'
-  AND system_start < NOW();
 ```
+
+### Revising a Fact (e.g. a 2:1 split adjustment)
+
+Closing the old version and inserting the new one must happen in **one transaction** and share **one boundary timestamp**. Otherwise readers can see zero or two "current" rows.
+
+```sql
+CREATE OR REPLACE FUNCTION revise_price(
+    p_instrument_id INT, p_valid_date DATE, p_close NUMERIC, p_adj_close NUMERIC,
+    p_source TEXT, p_run_id UUID
+) RETURNS VOID LANGUAGE plpgsql AS $$
+DECLARE
+    v_now TIMESTAMPTZ := clock_timestamp();   -- one boundary for close + open
+    v_old prices%ROWTYPE;
+BEGIN
+    -- Lock the current version so concurrent revisions serialize
+    SELECT * INTO v_old FROM prices
+    WHERE instrument_id = p_instrument_id AND valid_date = p_valid_date
+      AND system_end = 'infinity'
+    FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'no current version for % on %', p_instrument_id, p_valid_date;
+    END IF;
+
+    UPDATE prices SET system_end = v_now
+    WHERE id = v_old.id AND valid_date = v_old.valid_date;
+
+    INSERT INTO prices (instrument_id, symbol, exchange, open, high, low, close, volume,
+                        adj_close, valid_date, system_start, source, etl_run_id)
+    VALUES (v_old.instrument_id, v_old.symbol, v_old.exchange, v_old.open, v_old.high,
+            v_old.low, p_close, v_old.volume, p_adj_close, p_valid_date, v_now,
+            p_source, p_run_id);
+END $$;
+
+SELECT revise_price(42, '2023-01-15', 150.00, 75.00, 'corp_actions', gen_random_uuid());
+```
+
+Why `clock_timestamp()` and not `NOW()`: `NOW()` is frozen at transaction start. If you revise the same row twice in one transaction, `NOW()` gives `system_start = system_end` and breaks the `CHECK`. `clock_timestamp()` advances. The function captures it once, so the close and the open share exactly the same boundary.
 
 ### Point-in-Time Query Pattern
 
@@ -634,21 +687,15 @@ ORDER BY instrument_id, valid_date;
 
 ### Partitioning Strategy
 
+The schema above is already range-partitioned by `valid_date`:
+
 ```sql
--- Partition by year for fast range scans
-CREATE TABLE prices PARTITION BY RANGE (valid_date);
-
-CREATE TABLE prices_2020 PARTITION OF prices
-    FOR VALUES FROM ('2020-01-01') TO ('2021-01-01');
-CREATE TABLE prices_2021 PARTITION OF prices
-    FOR VALUES FROM ('2021-01-01') TO ('2022-01-01');
--- ...
-
--- Query for one year only reads that partition
 EXPLAIN SELECT * FROM prices
 WHERE valid_date BETWEEN '2024-01-01' AND '2024-12-31';
--- Partition Pruning: only scans prices_2024 → 10x faster than full table scan
+-- Partition pruning: only prices_2024 is scanned
 ```
+
+The benefit is that work scales with the partitions touched, not with total history. Old partitions can also be detached or archived cheaply. A partition key that queries don't filter on gives no pruning.
 
 ---
 
@@ -701,6 +748,7 @@ Researcher polls: GET /backtest/{job_id}/status
 ### Deep Dive: Avoiding Look-Ahead Bias
 
 ```python
+# sketch — BacktestResult, compute_pnl, load_prices_pit are application code
 class BacktestEngine:
     def __init__(self, universe: list[str], start: str, end: str):
         self._prices = load_prices_pit(universe, start, end)  # point-in-time
@@ -713,7 +761,7 @@ class BacktestEngine:
             snapshot = self._prices.as_of(date)   # ← no look-ahead!
             signals = strategy(snapshot)           # researcher's function
             # Execute next trading day's open (simulating overnight decision)
-            next_open = self._prices.at(date + 1_trading_day)
+            next_open = self._prices.at(self._next_trading_day(date))
             pnl[date] = compute_pnl(signals, next_open)
         return BacktestResult(pnl)
 ```
@@ -744,16 +792,23 @@ with ProcessPoolExecutor(max_workers=32) as pool:
     ]
     results = [f.result() for f in futures]
 
-# Strategy 2: Spark for massive parallelism
-# Treat each (instrument, date) as a row
-# Apply strategy as a Pandas UDF (vectorized)
-from pyspark.sql.functions import pandas_udf
+# Strategy 2: Spark — one pandas DataFrame per instrument
+# groupBy().applyInPandas(fn, schema): fn receives ALL rows of one group as a
+# pandas DataFrame and returns a DataFrame matching `schema`.
+# (A scalar @pandas_udf maps column batches to columns; it cannot be passed to
+#  a grouped apply. The old groupBy().apply(GROUPED_MAP udf) form is deprecated.)
+import pandas as pd
 
-@pandas_udf("double")  # returns signal for each row
-def compute_signal(prices: pd.Series) -> pd.Series:
-    return strategy(prices)
+def backtest_instrument(pdf: pd.DataFrame) -> pd.DataFrame:
+    pdf = pdf.sort_values("valid_date")             # order is not guaranteed — sort
+    pdf["signal"] = strategy(pdf["close"])
+    return pdf[["instrument_id", "valid_date", "signal"]]
 
-spark_df.groupBy("instrument_id").apply(compute_signal)
+signals = spark_df.groupBy("instrument_id").applyInPandas(
+    backtest_instrument,
+    schema="instrument_id int, valid_date date, signal double",
+)
+# Each group must fit in one executor's memory.
 ```
 
 ---
@@ -768,10 +823,11 @@ spark_df.groupBy("instrument_id").apply(compute_signal)
    Solution: upsert (ON CONFLICT DO UPDATE) or partition-replace
    Test: run pipeline twice → row count is the same
 
-2. EXACTLY-ONCE DELIVERY
+2. EXACTLY-ONCE EFFECTS
    Problem: a message processed twice causes double-spend / duplicate records
-   Solution: Kafka transactions OR at-least-once + idempotent consumer (dedup key)
-   Rule: use exactly-once only where truly needed (high cost); dedup is usually fine
+   Solution: at-least-once delivery + idempotent consumer (dedup key / UPSERT);
+             Kafka transactions give exactly-once only for Kafka→Kafka processing
+   Rule: the external side effect is where duplicates must be neutralized
 
 3. BACKPRESSURE
    Problem: fast producer overwhelms slow consumer → OOM or data loss
@@ -781,7 +837,7 @@ spark_df.groupBy("instrument_id").apply(compute_signal)
 4. POINT-IN-TIME CORRECTNESS
    Problem: backtesting uses future data → false signal
    Solution: bi-temporal table (valid_time + system_time)
-   Query: WHERE system_start <= 'as_of_date'
+   Query: WHERE system_start <= :as_of AND system_end > :as_of
 
 5. SCHEMA EVOLUTION
    Problem: source changes schema → pipeline breaks
@@ -797,22 +853,27 @@ spark_df.groupBy("instrument_id").apply(compute_signal)
 ### CAP Theorem Applied to Data Systems
 
 ```
-Consistency + Availability — no Partition Tolerance:
-  → Traditional RDBMS (PostgreSQL single-node)
-  → Use when: ACID required, single-region, low volume
+CAP: during a network PARTITION, a replicated system must choose between
+  C (every read sees the latest write, or errors) and
+  A (every request gets a non-error answer, possibly stale).
+Partitions are not optional in distributed systems, so "CA" only describes a
+single node (e.g. one PostgreSQL primary) — it is not a third choice.
 
-Consistency + Partition Tolerance — no Availability:
-  → HBase, Zookeeper, etcd
-  → Use when: distributed coordination, never return stale data
+PACELC adds the everyday case: Else (no partition) choose Latency vs Consistency.
 
-Availability + Partition Tolerance — no Consistency:
-  → Cassandra, DynamoDB, Kafka (eventual consistency)
-  → Use when: high write throughput, eventual consistency OK
+Most systems are CONFIGURABLE, so label the configuration, not the product:
+  PostgreSQL + synchronous replica  → CP-leaning (writes block if replica is gone)
+  PostgreSQL + async replicas       → reads from replicas can be stale
+  Cassandra / DynamoDB              → tunable: QUORUM reads+writes ≈ C; ONE ≈ A, low latency
+  Kafka                             → acks=all + min.insync.replicas=2 favours C
+                                      (producer errors rather than lose data);
+                                      unclean.leader.election=true favours A
+  etcd / ZooKeeper                  → CP (majority quorum; minority side stops serving)
 
 For financial data:
-  - Price ticks: AP (Availability + Partition) — stale tick is OK
-  - Trade settlement: CP (Consistency + Partition) — never lose a trade
-  - Research DW: CP with relaxed availability — accuracy over uptime
+  - Price ticks: favour availability/latency — a slightly stale tick is acceptable
+  - Trade settlement / ledger: favour consistency — reject rather than double-book
+  - Research warehouse: consistency of published snapshots over uptime
 ```
 
 ---
@@ -895,7 +956,7 @@ Spark vs single-machine, storage tier optimization
 
 | Challenge | Approach |
 |-----------|----------|
-| **Look-ahead bias in backtesting** | Use bi-temporal table (`valid_time` + `system_time`); query with `WHERE system_start <= 'as_of_date'` to simulate what was known at that time |
+| **Look-ahead bias in backtesting** | Use bi-temporal table (`valid_time` + `system_time`); query with `WHERE system_start <= :as_of AND system_end > :as_of` (current rows have `system_end = 'infinity'`) to simulate what was known at that time |
 | **Schema change from upstream source breaks the whole pipeline** | Accept raw in Bronze (schema-on-read); enforce and quarantine in Silver; never block Bronze ingestion on schema validation |
 | **Pipeline re-run after failure creates duplicate rows** | All writes must be idempotent: upsert (`ON CONFLICT DO UPDATE`), partition-replace (`replaceWhere`), or content-hash dedup key |
 | **Scheduler runs duplicate DAG instances after failover** | Use PostgreSQL advisory lock (or Redis `SETNX`) for leader election; only one scheduler process holds the lock at a time |

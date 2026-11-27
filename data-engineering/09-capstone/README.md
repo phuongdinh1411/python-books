@@ -1,10 +1,24 @@
-# Capstone — Production-Grade End-to-End Data Platform
+# Capstone — End-to-End Data Platform (Portfolio Lab)
 
 > **Duration:** 2 weeks | The project you show when interviewing for data engineering roles.
+>
+> **Status:** a blueprint, not a verified one-command deployment. The configuration fixes below address
+> known integration traps (Kafka listeners, Airflow connections, a shared lake, CDC deletes,
+> Delta-aware reads), but the full stack has not been run end-to-end here. Treat each step as a lab:
+> make it run, then write the acceptance test that proves it.
 
----
+## In 60 seconds
 
-## 🎯 What "Production-Grade" Means Here
+- **One writer per Bronze table.** CDC writes `bronze/orders_cdc/`; the optional batch DAG writes
+  `bronze/orders_batch/`. Mixing two writers with different schemas in one folder is a classic bug.
+- **CDC carries deletes; batch extraction cannot see hard deletes.** That is the main reason to prefer CDC.
+- **Order CDC events by WAL position (`lsn`), not `updated_at`.** Clocks and triggers lie; the log order doesn't.
+- **Silver is a Delta table — read it with a Delta reader** (`delta_scan`, `DeltaTable`), never `*.parquet`
+  globs, which also pick up superseded and deleted files.
+- **Every hop is idempotent:** offsets committed after the write, Silver `MERGE` guarded by event time,
+  warehouse load is a full refresh or a keyed upsert.
+
+## 🎯 What We Build
 
 | Concern | What We Build |
 |---------|--------------|
@@ -13,11 +27,11 @@
 | **Batch** | PySpark jobs with broadcast joins, proper partitioning, Delta Lake merge |
 | **Transformation** | dbt with incremental models, schema tests, freshness checks |
 | **Data Quality** | Great Expectations checkpoints in every pipeline stage |
-| **Storage** | Bronze/Silver/Gold Delta Lake on local filesystem (swap for S3 in cloud) |
+| **Storage** | Bronze = append-only Parquet files; Silver = Delta Lake table; Gold = PostgreSQL warehouse (dbt) |
 | **Orchestration** | Airflow 2.9 with TaskFlow API, SLAs, alerting, retries |
 | **Observability** | Structured logs, Airflow task durations, consumer lag monitoring |
 | **Reliability** | Idempotent loads (upsert), Alembic for source DB, schema evolution |
-| **Developer UX** | Docker Compose (one command), Makefile, seed data, README |
+| **Developer UX** | Docker Compose, Makefile, seed data, README |
 
 ---
 
@@ -41,7 +55,7 @@
                               │
               ┌───────────────▼────────────────┐
               │        BRONZE LAYER             │
-              │  Delta Lake (raw, append-only)  │
+              │  Parquet files (raw, append)    │
               │  /data/lake/bronze/             │
               └───────────────┬────────────────┘
                               │  PySpark job
@@ -53,6 +67,7 @@
               └───────────────┬────────────────┘
                               │  dbt models
               ┌───────────────▼────────────────┐
+              │  load_silver_to_dw (DuckDB)     │
               │         GOLD LAYER             │
               │  dbt (star schema, aggregates)  │
               │  PostgreSQL Data Warehouse      │
@@ -142,7 +157,7 @@ data-platform/
 
 ---
 
-## Step 1 — Infrastructure (One-Command Setup)
+## Step 1 — Infrastructure (Docker Compose)
 
 ### `docker-compose.yml`
 
@@ -205,12 +220,18 @@ services:
     environment:
       KAFKA_BROKER_ID: 1
       KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+      # Two listeners: containers connect to kafka:29092, the host to localhost:9092.
+      # With only PLAINTEXT://localhost:9092, Kafka Connect would be told to dial
+      # "localhost" — i.e. itself — and fail.
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:29092,EXTERNAL://0.0.0.0:9092
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
       KAFKA_LOG_RETENTION_HOURS: 168
     healthcheck:
-      test: kafka-topics --bootstrap-server localhost:9092 --list
+      test: kafka-topics --bootstrap-server kafka:29092 --list
       interval: 10s
       timeout: 5s
       retries: 10
@@ -224,7 +245,7 @@ services:
       postgres-source: { condition: service_healthy }
     ports: ["8083:8083"]
     environment:
-      BOOTSTRAP_SERVERS: kafka:9092
+      BOOTSTRAP_SERVERS: kafka:29092
       GROUP_ID: 1
       CONFIG_STORAGE_TOPIC: __connect_configs
       OFFSET_STORAGE_TOPIC: __connect_offsets
@@ -232,35 +253,74 @@ services:
 
   # ── Airflow ────────────────────────────────────────────────────────
   airflow:
-    image: apache/airflow:2.9.1-python3.12
+    build: ./airflow                 # custom image: Java + Spark + Delta + dbt (below)
     container_name: dp_airflow
     depends_on:
       postgres-dw: { condition: service_healthy }
     environment:
       AIRFLOW__CORE__EXECUTOR: LocalExecutor
       AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://dw_user:dw_password@postgres-dw:5432/data_warehouse
-      AIRFLOW__CORE__FERNET_KEY: "CHANGE-ME-use-python-m-cryptography.fernet-Fernet.generate_key"
+      # Must be a real key: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+      AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:?set AIRFLOW_FERNET_KEY in .env}
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
-      AIRFLOW__LOGGING__LOG_FORMAT: "%(asctime)s [%(levelname)s] %(message)s"
-      SOURCE_DB_CONN: postgresql+psycopg2://postgres:password@postgres-source:5432/ecommerce
-      DW_DB_CONN: postgresql+psycopg2://dw_user:dw_password@postgres-dw:5432/data_warehouse
-      LAKE_PATH: /data/lake
+      # Airflow creates a connection from any AIRFLOW_CONN_<CONN_ID> env var.
+      # This is what PostgresHook(postgres_conn_id="source_postgres") looks up.
+      AIRFLOW_CONN_SOURCE_POSTGRES: postgresql://postgres:password@postgres-source:5432/ecommerce
+      AIRFLOW_CONN_DW_POSTGRES: postgresql://dw_user:dw_password@postgres-dw:5432/data_warehouse
+      AIRFLOW_VAR_LAKE_PATH: /data/lake
     volumes:
       - ./airflow/dags:/opt/airflow/dags
       - ./spark_jobs:/opt/spark_jobs
       - ./dbt:/opt/dbt
-      - lake_data:/data/lake
+      - ./data/lake:/data/lake       # bind mount: the SAME directory the host CDC consumer writes
     ports: ["8080:8080"]
     command: >
-      bash -c "airflow db migrate && airflow users create -u admin -p admin
-               -f Admin -l User -r Admin -e admin@example.com &&
-               airflow webserver & airflow scheduler"
+      bash -c "airflow db migrate &&
+               (airflow users create -u admin -p admin -f Admin -l User -r Admin
+                  -e admin@example.com || true) &&
+               (airflow scheduler &) && exec airflow webserver"
 
 volumes:
   postgres_source_data:
   postgres_dw_data:
-  lake_data:
 ```
+
+The stock Airflow image has no Java, Spark, or dbt, so `spark-submit` and `dbt` would fail inside it:
+
+```dockerfile
+# airflow/Dockerfile
+FROM apache/airflow:2.9.1-python3.12
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends openjdk-17-jre-headless \
+    && rm -rf /var/lib/apt/lists/*
+USER airflow
+RUN pip install --no-cache-dir "pyspark==3.5.*" "delta-spark==3.2.*" "dbt-postgres==1.8.*" \
+    "duckdb>=1.0" "apache-airflow-providers-postgres"
+```
+
+`infrastructure/kafka/connectors/debezium-postgres.json`:
+
+```json
+{
+  "name": "ecommerce-cdc",
+  "config": {
+    "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
+    "database.hostname": "postgres-source",
+    "database.port": "5432",
+    "database.user": "postgres",
+    "database.password": "password",
+    "database.dbname": "ecommerce",
+    "topic.prefix": "ecommerce",
+    "plugin.name": "pgoutput",
+    "publication.name": "ecommerce_pub",
+    "table.include.list": "public.orders,public.customers,public.products",
+    "snapshot.mode": "initial",
+    "tombstones.on.delete": "true"
+  }
+}
+```
+
+`snapshot.mode=initial` emits every existing row as an `op="r"` event before streaming changes. For CDC-sourced tables this makes a separate initial batch load unnecessary.
 
 ---
 
@@ -377,7 +437,8 @@ LIMIT 200000;
 ```python
 #!/usr/bin/env python3
 """
-Consumes Debezium CDC events from Kafka and writes them to Bronze Delta Lake.
+Consumes Debezium CDC events from Kafka and appends them to Bronze as Parquet files.
+Offsets are committed only after the files are written → at-least-once; Silver dedups.
 Runs as a long-lived process alongside Airflow.
 """
 from __future__ import annotations
@@ -386,7 +447,7 @@ import json
 import logging
 import os
 import signal
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
 
@@ -424,7 +485,7 @@ def _extract_records(messages: list[Message]) -> Iterator[tuple[str, dict]]:
     for msg in messages:
         raw = msg.value()
         if raw is None:
-            continue  # tombstone (delete marker)
+            continue  # tombstone (compaction marker that follows a delete event)
         try:
             envelope = json.loads(raw.decode("utf-8"))
         except json.JSONDecodeError as e:
@@ -433,17 +494,21 @@ def _extract_records(messages: list[Message]) -> Iterator[tuple[str, dict]]:
 
         payload = envelope.get("payload", {})
         op = payload.get("op")  # c=insert, u=update, d=delete, r=snapshot
-        after = payload.get("after")
-
-        if op in ("c", "u", "r") and after:
-            table = _table_from_topic(msg.topic())
-            yield table, {
-                **after,
-                "_op": op,
-                "_kafka_offset": msg.offset(),
-                "_kafka_partition": msg.partition(),
-                "_ingested_at": datetime.utcnow().isoformat(),
-            }
+        # Deletes carry the old row in `before` (only the primary key unless the
+        # table has REPLICA IDENTITY FULL). Dropping them would make deleted rows
+        # live forever in Silver.
+        row = payload.get("before") if op == "d" else payload.get("after")
+        if op not in ("c", "u", "r", "d") or not row:
+            continue
+        yield _table_from_topic(msg.topic()), {
+            **row,
+            "_op": op,
+            "_source_lsn": payload.get("source", {}).get("lsn"),   # total order of changes
+            "_source_ts_ms": payload.get("ts_ms"),
+            "_kafka_offset": msg.offset(),
+            "_kafka_partition": msg.partition(),
+            "_ingested_at": datetime.now(timezone.utc).isoformat(),
+        }
 
 
 def _write_bronze_batch(table: str, records: list[dict]) -> None:
@@ -452,11 +517,11 @@ def _write_bronze_batch(table: str, records: list[dict]) -> None:
         return
 
     df = pd.DataFrame(records)
-    today = datetime.utcnow().strftime("%Y/%m/%d")
-    out_dir = LAKE_PATH / "bronze" / table / today
+    now = datetime.now(timezone.utc)
+    out_dir = LAKE_PATH / "bronze" / f"{table}_cdc" / now.strftime("%Y/%m/%d")
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    ts = datetime.utcnow().strftime("%H%M%S%f")
+    ts = now.strftime("%H%M%S%f")
     path = out_dir / f"cdc-{ts}.parquet"
     df.to_parquet(path, index=False, compression="snappy")
     logger.info("bronze_written table=%s rows=%d path=%s", table, len(df), path)
@@ -528,11 +593,11 @@ if __name__ == "__main__":
 #!/usr/bin/env python3
 """
 Bronze → Silver: orders table.
-Reads raw Parquet from Bronze, cleans, deduplicates, type-enforces,
-and merges into a Silver Delta Lake table.
+Reads one day of Bronze Parquet, keeps the latest event per order (including
+deletes), validates, and MERGEs into the Silver Delta table.
 
 Usage:
-    spark-submit bronze_to_silver_orders.py --date 2024-01-15
+    spark-submit bronze_to_silver_orders.py --date 2024-01-15 --source cdc
 """
 from __future__ import annotations
 
@@ -543,7 +608,7 @@ from datetime import datetime
 
 from delta import configure_spark_with_delta_pip
 from delta.tables import DeltaTable
-from pyspark.sql import DataFrame, SparkSession
+from pyspark.sql import DataFrame, SparkSession, Window
 from pyspark.sql import functions as F
 from pyspark.sql.types import (
     BooleanType,
@@ -566,6 +631,7 @@ SILVER_SCHEMA = StructType([
     StructField("created_at",   TimestampType(), nullable=False),
     StructField("updated_at",   TimestampType(), nullable=False),
     StructField("is_deleted",   BooleanType(),   nullable=False),
+    StructField("_event_ts",    TimestampType(), nullable=False),  # when the change happened
     StructField("_silver_at",   TimestampType(), nullable=False),
 ])
 
@@ -579,88 +645,111 @@ def create_spark() -> SparkSession:
         .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
         .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
         .config("spark.sql.shuffle.partitions", "8")  # small data locally; tune for cluster
-        .config("spark.databricks.delta.schema.autoMerge.enabled", "true")
     )
     return configure_spark_with_delta_pip(builder).getOrCreate()
 
 
-def read_bronze(spark: SparkSession, lake_path: str, date: str) -> DataFrame:
-    """Read a day's worth of Bronze Parquet files."""
+def read_bronze(spark: SparkSession, lake_path: str, date: str, source: str) -> DataFrame:
+    """Read one day of Bronze files from ONE source (cdc or batch)."""
     year, month, day = date.split("-")
-    path = f"{lake_path}/bronze/orders/{year}/{month}/{day}/"
+    path = f"{lake_path}/bronze/orders_{source}/{year}/{month}/{day}/"
     logger.info("reading_bronze path=%s", path)
-    return spark.read.parquet(path)
+    df = spark.read.parquet(path)
+    if source == "batch":                      # batch rows look like snapshot events
+        df = (df.withColumn("_op", F.lit("r"))
+                .withColumn("_source_lsn", F.lit(None).cast("long"))
+                .withColumn("_source_ts_ms", F.lit(None).cast("long")))
+    return df
 
 
-def clean_and_validate(df: DataFrame) -> DataFrame:
-    """Apply all business rules; drop or flag bad rows."""
-    # 1. Cast types
-    df = df.withColumn("id",          F.col("id").cast(IntegerType())) \
-           .withColumn("customer_id", F.col("customer_id").cast(IntegerType())) \
-           .withColumn("total",       F.col("total").cast(DoubleType())) \
-           .withColumn("created_at",  F.col("created_at").cast(TimestampType())) \
-           .withColumn("updated_at",  F.col("updated_at").cast(TimestampType()))
-
-    # 2. Normalise status
-    df = df.withColumn("status", F.lower(F.trim(F.col("status"))))
-
-    # 3. Reject rows that violate hard constraints
-    rows_before = df.count()
-    df = df.filter(
-        F.col("id").isNotNull() &
-        F.col("customer_id").isNotNull() &
-        (F.col("total") >= 0) &
-        F.col("status").isin(*VALID_STATUSES)
-    )
-    rows_after = df.count()
-    dropped = rows_before - rows_after
-    if dropped:
-        logger.warning("validation_dropped_rows count=%d", dropped)
-
-    # 4. Deduplicate: keep the latest updated_at per id
+def latest_per_order(df: DataFrame) -> DataFrame:
+    """One row per id: the newest event wins, whether it is an upsert or a delete."""
     df = df.withColumn(
-        "_row_num",
-        F.row_number().over(
-            __import__("pyspark.sql.window", fromlist=["Window"])
-            .Window.partitionBy("id").orderBy(F.col("updated_at").desc())
+        "_event_ts",
+        F.coalesce(F.timestamp_millis(F.col("_source_ts_ms")),
+                   F.col("updated_at").cast(TimestampType())),
+    )
+    w = Window.partitionBy("id").orderBy(
+        F.col("_source_lsn").desc_nulls_last(), F.col("_event_ts").desc()
+    )
+    return df.withColumn("_rn", F.row_number().over(w)).filter("_rn = 1").drop("_rn")
+
+
+def clean_and_validate(df: DataFrame, quarantine_path: str) -> DataFrame:
+    """Return Silver-shaped rows: validated upserts + delete markers."""
+    df = latest_per_order(df.withColumn("id", F.col("id").cast(IntegerType())))
+
+    deletes = (
+        df.filter(F.col("_op") == "d")
+        .select(
+            "id",
+            F.lit(None).cast(IntegerType()).alias("customer_id"),
+            F.lit(None).cast(StringType()).alias("status"),
+            F.lit(None).cast(DoubleType()).alias("total"),
+            F.lit(None).cast(TimestampType()).alias("created_at"),
+            F.lit(None).cast(TimestampType()).alias("updated_at"),
+            F.lit(True).alias("is_deleted"),
+            "_event_ts",
         )
-    ).filter(F.col("_row_num") == 1).drop("_row_num")
+    )
 
-    # 5. Add audit columns
-    df = df.withColumn("is_deleted",  F.lit(False)) \
-           .withColumn("_silver_at",  F.current_timestamp())
+    upserts = (
+        df.filter(F.col("_op") != "d")
+        .withColumn("customer_id", F.col("customer_id").cast(IntegerType()))
+        .withColumn("total",       F.col("total").cast(DoubleType()))
+        .withColumn("created_at",  F.col("created_at").cast(TimestampType()))
+        .withColumn("updated_at",  F.col("updated_at").cast(TimestampType()))
+        .withColumn("status",      F.lower(F.trim(F.col("status"))))
+    )
+    is_valid = (
+        F.col("id").isNotNull() & F.col("customer_id").isNotNull()
+        & (F.col("total") >= 0) & F.col("status").isin(*VALID_STATUSES)
+    )
+    bad = upserts.filter(~is_valid)
+    if bad.limit(1).count():
+        bad.write.mode("append").parquet(quarantine_path)   # never silently drop
+        logger.warning("quarantined_rows path=%s", quarantine_path)
+    upserts = upserts.filter(is_valid).withColumn("is_deleted", F.lit(False))
 
-    return df.select([f.name for f in SILVER_SCHEMA.fields])
+    cols = [f.name for f in SILVER_SCHEMA.fields if f.name != "_silver_at"]
+    return (upserts.select(cols).unionByName(deletes.select(cols))
+            .withColumn("_silver_at", F.current_timestamp()))
 
 
 def merge_to_silver(spark: SparkSession, silver_df: DataFrame, silver_path: str) -> None:
-    """Idempotent MERGE into Silver Delta table."""
-    if DeltaTable.isDeltaTable(spark, silver_path):
-        logger.info("merging_into_existing_silver path=%s", silver_path)
-        DeltaTable.forPath(spark, silver_path).alias("target").merge(
-            silver_df.alias("source"),
-            "target.id = source.id",
-        ).whenMatchedUpdate(set={
-            "status":     "source.status",
-            "total":      "source.total",
-            "updated_at": "source.updated_at",
-            "is_deleted": "source.is_deleted",
-            "_silver_at": "source._silver_at",
-        }).whenNotMatchedInsertAll().execute()
-    else:
+    """Idempotent MERGE: re-running a day (or an older day) never regresses a row."""
+    if not DeltaTable.isDeltaTable(spark, silver_path):
         logger.info("creating_new_silver_table path=%s", silver_path)
-        silver_df.write.format("delta").save(silver_path)
+        silver_df.filter(~F.col("is_deleted")).write.format("delta").save(silver_path)
+        return
 
-    logger.info("silver_merge_complete rows=%d", silver_df.count())
+    newer = "s._event_ts >= t._event_ts"
+    (
+        DeltaTable.forPath(spark, silver_path).alias("t")
+        .merge(silver_df.alias("s"), "t.id = s.id")
+        .whenMatchedUpdate(
+            condition=f"s.is_deleted AND {newer}",
+            set={"is_deleted": "true", "_event_ts": "s._event_ts",
+                 "_silver_at": "s._silver_at"})
+        .whenMatchedUpdate(
+            condition=f"NOT s.is_deleted AND {newer}",
+            set={c: f"s.{c}" for c in ["customer_id", "status", "total", "created_at",
+                                       "updated_at", "is_deleted", "_event_ts", "_silver_at"]})
+        .whenNotMatchedInsert(
+            condition="NOT s.is_deleted",
+            values={f.name: f"s.{f.name}" for f in SILVER_SCHEMA.fields})
+        .execute()
+    )
+    logger.info("silver_merge_complete")
 
 
-def run(lake_path: str, date: str) -> None:
+def run(lake_path: str, date: str, source: str) -> None:
     spark = create_spark()
     spark.sparkContext.setLogLevel("WARN")
 
     try:
-        bronze_df = read_bronze(spark, lake_path, date)
-        silver_df = clean_and_validate(bronze_df)
+        bronze_df = read_bronze(spark, lake_path, date, source)
+        silver_df = clean_and_validate(bronze_df, f"{lake_path}/quarantine/orders/{date}")
         merge_to_silver(spark, silver_df, f"{lake_path}/silver/orders")
     finally:
         spark.stop()
@@ -671,20 +760,25 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--date", required=True, help="YYYY-MM-DD")
     parser.add_argument("--lake-path", default="/data/lake")
+    parser.add_argument("--source", choices=["cdc", "batch"], default="cdc")
     args = parser.parse_args()
-    run(lake_path=args.lake_path, date=args.date)
+    run(lake_path=args.lake_path, date=args.date, source=args.source)
 ```
 
 ---
 
 ## Step 5 — Airflow DAGs
 
-### `airflow/dags/bronze_ingestion.py`
+### `airflow/dags/bronze_ingestion.py` (alternative to CDC)
+
+Use this batch path only for tables you do not capture with CDC, or to compare the two approaches.
+Its blind spot is the main interview point: an `updated_at` window **cannot see hard deletes**, and it
+misses rows whose `updated_at` is not maintained by a trigger.
 
 ```python
 """
-Daily Bronze ingestion: pulls incremental data from source PostgreSQL
-and writes raw Parquet to the Bronze Delta Lake layer.
+Daily Bronze ingestion (batch): pulls rows changed in the data interval from the
+source PostgreSQL and writes them to bronze/orders_batch/ as Parquet.
 """
 from __future__ import annotations
 
@@ -734,15 +828,13 @@ def bronze_ingestion() -> None:
         date_str = context["data_interval_start"].strftime("%Y/%m/%d")
 
         hook = PostgresHook(postgres_conn_id="source_postgres")
+        # Same columns as the CDC rows; customer attributes are joined in dbt.
         df = hook.get_pandas_df(
             """
-            SELECT o.id, o.customer_id, o.status, o.total,
-                   o.created_at, o.updated_at,
-                   c.country, c.segment
-            FROM   orders o
-            JOIN   customers c ON o.customer_id = c.id
-            WHERE  o.updated_at >= %(start)s
-              AND  o.updated_at <  %(end)s
+            SELECT id, customer_id, status, total, created_at, updated_at
+            FROM   orders
+            WHERE  updated_at >= %(start)s
+              AND  updated_at <  %(end)s
             """,
             parameters={"start": start, "end": end},
         )
@@ -752,9 +844,9 @@ def bronze_ingestion() -> None:
         if df.empty:
             return ""
 
-        out_dir = LAKE_PATH / "bronze" / "orders" / date_str
+        out_dir = LAKE_PATH / "bronze" / "orders_batch" / date_str
         out_dir.mkdir(parents=True, exist_ok=True)
-        path = str(out_dir / "batch.parquet")
+        path = str(out_dir / "batch.parquet")   # fixed name → a retry overwrites, not duplicates
         pq.write_table(pa.Table.from_pandas(df), path, compression="snappy")
         return path
 
@@ -795,8 +887,8 @@ bronze_ingestion_dag = bronze_ingestion()
 
 ```python
 """
-Daily Silver processing: runs PySpark job to clean, deduplicate,
-and merge Bronze data into Silver Delta Lake.
+Daily Silver processing: runs the PySpark job that dedups Bronze CDC events
+and MERGEs them into the Silver Delta table.
 """
 from __future__ import annotations
 
@@ -833,10 +925,10 @@ def silver_processing() -> None:
         date = context["data_interval_start"].strftime("%Y-%m-%d")
         result = subprocess.run(
             [
-                "spark-submit",
-                "--packages", "io.delta:delta-spark_2.12:3.1.0",
+                "spark-submit",   # Delta jars come from configure_spark_with_delta_pip
                 f"{SPARK_JOBS_PATH}/bronze_to_silver_orders.py",
                 "--date", date,
+                "--source", "cdc",
                 "--lake-path", LAKE_PATH,
             ],
             capture_output=True,
@@ -846,21 +938,22 @@ def silver_processing() -> None:
         if result.returncode != 0:
             raise RuntimeError(f"Spark job failed:\n{result.stderr}")
 
-    @task(task_id="verify_silver_row_count")
-    def verify_silver_row_count(**context: dict) -> None:
-        """Check Silver row count increased after the job."""
+    @task(task_id="verify_silver")
+    def verify_silver() -> None:
+        """Silver must be non-empty and have exactly one row per order id."""
         import duckdb
-        date = context["data_interval_start"].strftime("%Y-%m-%d")
         con = duckdb.connect()
-        result = con.execute(f"""
-            SELECT COUNT(*) FROM read_parquet('{LAKE_PATH}/silver/orders/**/*.parquet')
-            WHERE DATE_TRUNC('day', updated_at) = '{date}'
+        con.execute("INSTALL delta; LOAD delta;")
+        # delta_scan reads the Delta log; a *.parquet glob would also count
+        # files that MERGE has already superseded.
+        total, distinct_ids = con.execute(f"""
+            SELECT COUNT(*), COUNT(DISTINCT id)
+            FROM delta_scan('{LAKE_PATH}/silver/orders')
         """).fetchone()
-        rows = result[0] if result else 0
-        if rows == 0:
-            raise ValueError(f"Silver has 0 rows for {date} — something went wrong")
+        if total == 0 or total != distinct_ids:
+            raise ValueError(f"Silver check failed: rows={total} distinct_ids={distinct_ids}")
 
-    run_orders_silver() >> verify_silver_row_count()
+    run_orders_silver() >> verify_silver()
 
 
 silver_processing_dag = silver_processing()
@@ -869,15 +962,18 @@ silver_processing_dag = silver_processing()
 ### `airflow/dags/gold_dbt_run.py`
 
 ```python
-"""Gold layer: runs dbt to build star schema from Silver data."""
+"""Gold layer: loads Silver into the warehouse, then runs dbt to build the star schema."""
 from __future__ import annotations
 
 import subprocess
 from datetime import datetime, timedelta
 
 from airflow.decorators import dag, task
+from airflow.models import Variable
 
 DBT_PATH = "/opt/dbt"
+LAKE_PATH = Variable.get("lake_path", "/data/lake")
+DW_DSN = "host=postgres-dw dbname=data_warehouse user=dw_user password=dw_password"
 
 @dag(
     dag_id="gold_dbt_run_daily",
@@ -888,6 +984,28 @@ DBT_PATH = "/opt/dbt"
     tags=["gold", "dbt", "daily"],
 )
 def gold_dbt_run() -> None:
+
+    @task
+    def load_silver_to_dw() -> None:
+        """dbt runs inside Postgres, so Silver must be copied there first.
+
+        Full refresh inside one Postgres transaction: simple and idempotent at
+        this size. At scale, switch to a keyed upsert of rows changed since the
+        last load (_silver_at > watermark).
+        """
+        import duckdb
+        con = duckdb.connect()
+        con.execute("INSTALL delta; LOAD delta; INSTALL postgres; LOAD postgres;")
+        con.execute(f"ATTACH '{DW_DSN}' AS dw (TYPE postgres)")
+        con.execute("CREATE SCHEMA IF NOT EXISTS dw.silver")
+        con.execute("BEGIN")
+        for table in ("orders", "customers", "products"):
+            con.execute(f"DROP TABLE IF EXISTS dw.silver.{table}")
+            con.execute(f"""
+                CREATE TABLE dw.silver.{table} AS
+                SELECT * FROM delta_scan('{LAKE_PATH}/silver/{table}')
+            """)
+        con.execute("COMMIT")
 
     @task
     def dbt_run() -> None:
@@ -916,7 +1034,7 @@ def gold_dbt_run() -> None:
             check=True,
         )
 
-    dbt_run() >> dbt_test() >> dbt_docs_generate()
+    load_silver_to_dw() >> dbt_run() >> dbt_test() >> dbt_docs_generate()
 
 
 gold_dbt_dag = gold_dbt_run()
@@ -957,27 +1075,35 @@ models:
 ### `dbt/models/staging/stg_orders.sql`
 
 ```sql
--- Staging: clean and rename raw Silver orders
+-- Staging: rename and type Silver orders. Soft-deleted rows are kept (with
+-- is_deleted) so the incremental fact table can learn about deletes.
 WITH source AS (
     SELECT * FROM {{ source('silver', 'orders') }}
-),
-cleaned AS (
-    SELECT
-        id::INTEGER                             AS order_id,
-        customer_id::INTEGER                    AS customer_id,
-        LOWER(TRIM(status))                     AS status,
-        total::NUMERIC(12,2)                    AS total_amount,
-        COALESCE(country, 'unknown')            AS country,
-        COALESCE(segment, 'regular')            AS customer_segment,
-        created_at::TIMESTAMPTZ                 AS created_at,
-        updated_at::TIMESTAMPTZ                 AS updated_at,
-        CURRENT_TIMESTAMP                       AS _stg_loaded_at
-    FROM source
-    WHERE id IS NOT NULL
-      AND total >= 0
-      AND status IN ('pending','completed','cancelled','refunded')
 )
-SELECT * FROM cleaned
+SELECT
+    id::INTEGER                             AS order_id,
+    customer_id::INTEGER                    AS customer_id,
+    status                                  AS status,
+    total::NUMERIC(12,2)                    AS total_amount,
+    created_at::TIMESTAMPTZ                 AS created_at,
+    updated_at::TIMESTAMPTZ                 AS updated_at,
+    is_deleted                              AS is_deleted,
+    _event_ts::TIMESTAMPTZ                  AS changed_at    -- moves on updates AND deletes
+FROM source
+```
+
+Validation already happened in Silver (bad rows are quarantined there); repeating the filters here
+would hide data-quality problems instead of failing tests.
+
+### `dbt/models/staging/stg_customers.sql`
+
+```sql
+SELECT
+    id::INTEGER                     AS customer_id,
+    COALESCE(country, 'unknown')    AS country,
+    COALESCE(segment, 'regular')    AS customer_segment
+FROM {{ source('silver', 'customers') }}
+WHERE NOT is_deleted
 ```
 
 ### `dbt/models/staging/_sources.yml`
@@ -987,12 +1113,12 @@ version: 2
 
 sources:
   - name: silver
-    description: "Silver Delta Lake tables (read via DuckDB or PostgreSQL views)"
+    description: "Silver Delta tables copied into Postgres by load_silver_to_dw"
     schema: silver
     freshness:
       warn_after: { count: 1, period: day }
       error_after: { count: 2, period: day }
-    loaded_at_field: updated_at
+    loaded_at_field: _silver_at
     tables:
       - name: orders
         description: "Cleaned orders from Bronze → Silver pipeline"
@@ -1011,6 +1137,8 @@ sources:
               - not_null
               - dbt_utils.expression_is_true:
                   expression: ">= 0"
+      - name: customers
+      - name: products
 ```
 
 ### `dbt/models/marts/finance/fct_orders.sql`
@@ -1028,9 +1156,11 @@ sources:
 WITH orders AS (
     SELECT * FROM {{ ref('stg_orders') }}
     {% if is_incremental() %}
-        WHERE updated_at > (SELECT MAX(updated_at) FROM {{ this }})
+        -- >= not >: rows sharing the max timestamp are re-merged, not skipped
+        WHERE changed_at >= (SELECT MAX(changed_at) FROM {{ this }})
     {% endif %}
 ),
+customers AS (SELECT * FROM {{ ref('stg_customers') }}),
 dim_dates AS (SELECT * FROM {{ ref('dim_date') }}),
 enriched AS (
     SELECT
@@ -1044,18 +1174,21 @@ enriched AS (
         d.is_weekend,
         o.status,
         o.total_amount,
-        o.country,
-        o.customer_segment,
+        COALESCE(c.country, 'unknown')            AS country,
+        COALESCE(c.customer_segment, 'regular')   AS customer_segment,
         CASE
             WHEN o.total_amount >= 1000 THEN 'high'
             WHEN o.total_amount >= 100  THEN 'medium'
             ELSE 'low'
         END                                       AS order_tier,
         o.status = 'completed'                    AS is_completed,
+        o.is_deleted,
         o.created_at,
         o.updated_at,
+        o.changed_at,
         CURRENT_TIMESTAMP                         AS _fct_loaded_at
     FROM orders o
+    LEFT JOIN customers c ON c.customer_id = o.customer_id
     LEFT JOIN dim_dates d ON d.date_actual = o.created_at::DATE
 )
 SELECT * FROM enriched
@@ -1076,11 +1209,12 @@ SELECT
     SUM(fo.total_amount) FILTER (WHERE fo.is_completed) AS net_revenue,
     AVG(fo.total_amount) FILTER (WHERE fo.is_completed) AS avg_order_value,
     COUNT(DISTINCT fo.customer_id)                AS unique_customers,
-    -- Running total per country
+    -- Running total per (country, segment): partition by every non-date group key
     SUM(SUM(fo.total_amount) FILTER (WHERE fo.is_completed))
-        OVER (PARTITION BY fo.country ORDER BY fo.created_at::DATE)
+        OVER (PARTITION BY fo.country, fo.customer_segment ORDER BY fo.created_at::DATE)
                                                   AS running_net_revenue
 FROM {{ ref('fct_orders') }} fo
+WHERE NOT fo.is_deleted
 GROUP BY 1, 2, 3
 ORDER BY 1, 2
 ```
@@ -1116,7 +1250,7 @@ models:
 
 ```python
 """
-DuckDB-based analytics engine: query Silver Parquet files directly
+DuckDB-based analytics engine: query the Silver Delta tables in place,
 without loading anything into a database.
 
 Usage:
@@ -1138,15 +1272,19 @@ class AnalyticsEngine:
         self._register_views()
 
     def _register_views(self) -> None:
+        # delta_scan follows the Delta log. A read_parquet('**/*.parquet') glob
+        # would also read files that MERGE/OPTIMIZE have logically removed,
+        # returning stale and duplicate rows.
+        self._con.execute("INSTALL delta; LOAD delta;")
         self._con.execute(f"""
             CREATE OR REPLACE VIEW orders AS
-            SELECT * FROM read_parquet('{self._lake}/silver/orders/**/*.parquet');
-
-            CREATE OR REPLACE VIEW customers AS
-            SELECT * FROM read_parquet('{self._lake}/silver/customers/**/*.parquet');
+            SELECT o.*, COALESCE(c.country, 'unknown') AS country
+            FROM delta_scan('{self._lake}/silver/orders') o
+            LEFT JOIN delta_scan('{self._lake}/silver/customers') c ON c.id = o.customer_id
+            WHERE NOT o.is_deleted;
 
             CREATE OR REPLACE VIEW products AS
-            SELECT * FROM read_parquet('{self._lake}/silver/products/**/*.parquet');
+            SELECT * FROM delta_scan('{self._lake}/silver/products');
         """)
 
     def execute(self, sql: str, params: dict | None = None) -> pd.DataFrame:
@@ -1252,47 +1390,73 @@ class AnalyticsEngine:
 
 ### `tests/unit/test_transformations.py`
 
+Test the real Spark functions, not a pandas re-implementation of them: a proxy test passes even
+when the job is wrong.
+
 ```python
-"""Unit tests for Spark transformation logic (using Pandas as a proxy)."""
-import pandas as pd
+"""Unit tests for the Silver job on a local SparkSession (no Docker needed)."""
+from datetime import datetime
+
 import pytest
+from delta.tables import DeltaTable
+
+from spark_jobs.bronze_to_silver_orders import (
+    clean_and_validate, create_spark, merge_to_silver,
+)
+
+# Explicit schema: a delete-only batch is all NULLs, which Spark cannot infer.
+BRONZE_DDL = ("id INT, customer_id INT, status STRING, total DOUBLE, created_at TIMESTAMP, "
+              "updated_at TIMESTAMP, _op STRING, _source_lsn LONG, _source_ts_ms LONG")
+T0 = datetime(2024, 1, 15, 10, 0)
 
 
-def clean_status(status: str | None) -> str:
-    if not status:
-        return "unknown"
-    s = status.lower().strip()
-    return s if s in {"pending", "completed", "cancelled", "refunded"} else "unknown"
+@pytest.fixture(scope="session")
+def spark():
+    session = create_spark()
+    yield session
+    session.stop()
 
 
-@pytest.mark.parametrize("raw,expected", [
-    ("completed", "completed"),
-    ("COMPLETED", "completed"),
-    ("  Pending  ", "pending"),
-    ("CANCELLED", "cancelled"),
-    ("garbage", "unknown"),
-    (None, "unknown"),
-    ("", "unknown"),
-])
-def test_clean_status(raw, expected):
-    assert clean_status(raw) == expected
+def events(spark, rows):
+    return spark.createDataFrame(rows, BRONZE_DDL)
 
 
-def test_negative_total_removed():
-    df = pd.DataFrame({"id": [1, 2, 3], "total": [100.0, -5.0, 0.0]})
-    result = df[df["total"] >= 0]
-    assert len(result) == 2
-    assert 2 not in result["id"].values
+def test_latest_event_by_lsn_wins_even_if_updated_at_is_older(spark, tmp_path):
+    df = events(spark, [
+        (1, 7, "pending",   10.0, T0, T0.replace(hour=12), "c", 100, 1),
+        (1, 7, "completed", 10.0, T0, T0.replace(hour=11), "u", 200, 2),
+    ])
+    out = clean_and_validate(df, str(tmp_path / "q")).collect()
+    assert [(r.id, r.status) for r in out] == [(1, "completed")]
 
 
-def test_deduplication_keeps_latest():
-    df = pd.DataFrame({
-        "id": [1, 1, 2],
-        "total": [100.0, 150.0, 200.0],
-        "updated_at": pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-01"]),
-    })
-    result = df.sort_values("updated_at", ascending=False).drop_duplicates("id")
-    assert result[result["id"] == 1]["total"].iloc[0] == 150.0
+def test_delete_becomes_marker_and_bad_rows_are_quarantined(spark, tmp_path):
+    df = events(spark, [
+        (1, 7, "pending", 10.0, T0, T0, "c", 100, 1),
+        (1, None, None, None, None, None, "d", 200, 2),
+        (2, 8, "garbage", 5.0, T0, T0, "c", 150, 1),
+    ])
+    out = {r.id: r for r in clean_and_validate(df, str(tmp_path / "q")).collect()}
+    assert out[1].is_deleted and 2 not in out
+    assert spark.read.parquet(str(tmp_path / "q")).count() == 1
+
+
+def test_merge_is_idempotent_and_applies_deletes(spark, tmp_path):
+    silver = str(tmp_path / "silver")
+    day1 = clean_and_validate(events(spark, [
+        (1, 7, "pending", 10.0, T0, T0, "c", 100, 1_705_312_800_000),
+        (2, 8, "pending", 20.0, T0, T0, "c", 110, 1_705_312_800_000),
+    ]), str(tmp_path / "q"))
+    merge_to_silver(spark, day1, silver)
+    merge_to_silver(spark, day1, silver)                    # rerun: no duplicates
+    day2 = clean_and_validate(events(spark, [
+        (1, None, None, None, None, None, "d", 300, 1_705_399_200_000),
+    ]), str(tmp_path / "q"))
+    merge_to_silver(spark, day2, silver)
+    merge_to_silver(spark, day1, silver)                    # late replay of day 1: no resurrection
+
+    rows = {r.id: r for r in DeltaTable.forPath(spark, silver).toDF().collect()}
+    assert len(rows) == 2 and rows[1].is_deleted and not rows[2].is_deleted
 ```
 
 ### `tests/integration/test_pipeline_e2e.py`
@@ -1315,10 +1479,10 @@ LAKE_PATH = Path(os.getenv("LAKE_PATH", "/data/lake"))
     reason="Lake path not found — run docker-compose up first",
 )
 def test_bronze_files_exist():
-    bronze_orders = LAKE_PATH / "bronze" / "orders"
-    assert bronze_orders.exists(), "No bronze/orders directory found"
+    bronze_orders = LAKE_PATH / "bronze" / "orders_cdc"
+    assert bronze_orders.exists(), "No bronze/orders_cdc directory found"
     parquet_files = list(bronze_orders.rglob("*.parquet"))
-    assert len(parquet_files) > 0, "No Parquet files in bronze/orders"
+    assert len(parquet_files) > 0, "No Parquet files in bronze/orders_cdc"
 
 
 @pytest.mark.skipif(not LAKE_PATH.exists(), reason="Lake path not found")
@@ -1328,24 +1492,23 @@ def test_silver_schema_matches():
         pytest.skip("Silver orders not yet built — run silver_processing DAG")
 
     import duckdb
-    df = duckdb.execute(
-        f"SELECT * FROM read_parquet('{silver_orders}/**/*.parquet') LIMIT 1"
-    ).df()
+    df = duckdb.execute(f"SELECT * FROM delta_scan('{silver_orders}') LIMIT 1").df()
     required = {"id", "customer_id", "status", "total", "created_at", "is_deleted"}
     assert required.issubset(set(df.columns)), f"Missing columns: {required - set(df.columns)}"
 
 
 @pytest.mark.skipif(not LAKE_PATH.exists(), reason="Lake path not found")
-def test_no_null_ids_in_silver():
+def test_silver_has_one_row_per_id():
     silver_orders = LAKE_PATH / "silver" / "orders"
     if not silver_orders.exists():
         pytest.skip("Silver not ready")
 
     import duckdb
-    result = duckdb.execute(
-        f"SELECT COUNT(*) FROM read_parquet('{silver_orders}/**/*.parquet') WHERE id IS NULL"
-    ).fetchone()
-    assert result[0] == 0, f"Found {result[0]} rows with null id in Silver"
+    nulls, total, distinct_ids = duckdb.execute(f"""
+        SELECT COUNT(*) FILTER (WHERE id IS NULL), COUNT(*), COUNT(DISTINCT id)
+        FROM delta_scan('{silver_orders}')
+    """).fetchone()
+    assert nulls == 0 and total == distinct_ids
 
 
 @pytest.mark.skipif(not LAKE_PATH.exists(), reason="Lake path not found")
@@ -1671,32 +1834,34 @@ pipeline-status: ## Show status of all Airflow DAGs
 
 ---
 
-## ✅ Production Checklist
+## ✅ Acceptance Checklist
 
 ### Ingestion & Reliability
 - [ ] Debezium CDC connector captures INSERT / UPDATE / DELETE
-- [ ] CDC consumer uses at-least-once + idempotent upsert (no duplicates)
+- [ ] CDC consumer commits offsets after the Bronze write (at-least-once); Silver MERGE makes duplicates harmless
+- [ ] Deleting a source row sets `is_deleted = true` in Silver (test it)
 - [ ] Airflow DAGs: retries with exponential backoff, failure callbacks
 - [ ] Airflow: `catchup=True` + `max_active_runs=1` for safe backfills
 - [ ] All Bronze writes are append-only (never modify historical data)
 
 ### Data Quality
 - [ ] Schema enforcement on Silver (cast errors → quarantine)
-- [ ] Deduplication by `id + updated_at` in every Silver job
+- [ ] Silver keeps the latest event per `id`, ordered by WAL `lsn` (not `updated_at`)
+- [ ] Re-running any day, or an older day after a newer one, leaves Silver unchanged
 - [ ] dbt source freshness checks (error after 2 days stale)
 - [ ] dbt schema tests: `not_null`, `unique`, `accepted_values`, `relationships`
 - [ ] Singular test: `assert_no_negative_revenue.sql`
-- [ ] Integration test: Silver has 0 null IDs after every run
+- [ ] Integration test: Silver has 0 null IDs and exactly one row per `id`
 
 ### Observability
 - [ ] Structured logs in every pipeline component
 - [ ] Consumer lag monitoring via `kafka-consumer-groups --describe`
 - [ ] Airflow task SLAs and email alerts on failure
-- [ ] Silver row-count verification step in every DAG
+- [ ] Silver verification step (non-empty, one row per id) in every DAG
 
 ### Developer Experience
-- [ ] `make up` starts everything in one command
-- [ ] `make register-connector` sets up CDC in one command
+- [ ] `make up` starts the stack from a clean checkout (with `.env` holding `AIRFLOW_FERNET_KEY`)
+- [ ] `make register-connector` sets up CDC
 - [ ] `make dbt-docs` generates interactive data lineage graph
 - [ ] `make query-silver` runs DuckDB ad-hoc analytics instantly
 
@@ -1708,11 +1873,14 @@ pipeline-status: ## Show status of all Airflow DAGs
 |-----------|----------|
 | **Docker Compose stack won't start (port conflict)** | Run `docker ps` to find conflicting containers; adjust host port mapping in `docker-compose.yml` |
 | **Debezium connector keeps restarting** | Check `wal_level=logical` on source Postgres; verify `REPLICATION` privilege for the Debezium user; inspect `GET /connectors/{name}/status` |
-| **CDC consumer writes partial batches to Bronze then crashes** | Commit Kafka offset only after `_write_bronze_batch` succeeds; Bronze is append-only so partial duplicates are cleaned up by Silver dedup |
+| **CDC consumer writes partial batches to Bronze then crashes** | Commit Kafka offset only after `_write_bronze_batch` succeeds; Bronze is append-only so duplicates are removed by Silver's latest-per-id step |
+| **Kafka Connect cannot reach the broker ("Connection to node -1 (localhost/127.0.0.1:9092)")** | The broker advertised `localhost`, which inside a container means the container itself. Advertise `kafka:29092` to containers and `localhost:9092` to the host (two listeners) |
+| **Deleted source rows still appear in reports** | The consumer or Silver job is dropping `op = "d"` events. Carry deletes through as `is_deleted` markers, and filter `NOT is_deleted` in marts |
 | **Silver MERGE is slow on first run (full table)** | Add `ZORDER BY (created_at)` after first build; ensure Bronze is partitioned by `year/month/day` so Spark reads only relevant files |
-| **dbt `source freshness` check always fails** | Confirm `loaded_at_field` column is a `TIMESTAMPTZ` and is indexed; verify Silver updated_at is propagated correctly |
-| **Airflow `bronze_ingestion` fails with "relation does not exist"** | The source Postgres connection string in `AIRFLOW__CORE__CONNECTIONS` doesn't match the hook `conn_id`; create connection via Airflow UI |
-| **DuckDB analytics query returns 0 rows** | Check Silver path glob (`/**/*.parquet`); verify files exist with `ls -lR /data/lake/silver/orders/`; confirm column names match views |
+| **dbt `source freshness` check always fails** | `loaded_at_field` must be a load timestamp (`_silver_at`), not a business column like `updated_at`, and `load_silver_to_dw` must have run |
+| **Airflow fails with "The conn_id `source_postgres` isn't defined"** | Define it as `AIRFLOW_CONN_SOURCE_POSTGRES` (env var name = `AIRFLOW_CONN_` + upper-case conn id) or in the Airflow UI |
+| **DuckDB shows duplicate or stale Silver rows** | You are globbing `*.parquet` under a Delta table. Use `delta_scan('/data/lake/silver/orders')`, which reads only files in the current Delta snapshot |
+| **Airflow sees an empty lake while the host consumer writes files** | Host and container must share the same directory: bind-mount `./data/lake:/data/lake`, not a named Docker volume |
 | **Integration tests skip because `LAKE_PATH` missing** | Run `export LAKE_PATH=./data/lake`; or trigger at least one Airflow DAG run first to populate Bronze |
 | **CI `dbt debug` fails (no live DB)** | Use `continue-on-error: true` for connection check in CI; validate syntax with `dbt parse` (no connection needed) |
 | **Consumer lag growing because CDC events arrive faster than Bronze writes** | Increase `BATCH_SIZE` in `CDCConsumer`; switch to async Parquet writes; add a second CDC consumer instance with the same `group.id` |

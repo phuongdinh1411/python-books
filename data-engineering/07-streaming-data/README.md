@@ -8,7 +8,7 @@
 
 - Understand Kafka's core concepts: topics, partitions, offsets, consumer groups
 - Produce and consume messages with the Python `confluent-kafka` client
-- Implement exactly-once semantics and handle consumer failures
+- Explain delivery semantics (at-most / at-least / exactly-once) and their scope; handle consumer failures
 - Use Spark Structured Streaming for stateful stream processing
 - Design streaming pipeline patterns: enrichment, deduplication, windowed aggregations
 - Monitor Kafka: consumer lag, throughput, partition leadership
@@ -91,7 +91,7 @@ logger = logging.getLogger(__name__)
 KAFKA_CONFIG = {
     "bootstrap.servers": "localhost:9092",
     "acks": "all",                   # wait for all replicas to acknowledge
-    "enable.idempotence": True,       # exactly-once producer semantics
+    "enable.idempotence": True,       # no duplicates from producer RETRIES (per partition, per session)
     "retries": 10,
     "max.in.flight.requests.per.connection": 5,
     "compression.type": "snappy",
@@ -170,7 +170,7 @@ CONSUMER_CONFIG = {
     "bootstrap.servers": "localhost:9092",
     "group.id": "order-processor",
     "auto.offset.reset": "earliest",   # start from beginning if no offset
-    "enable.auto.commit": False,        # manual commit for exactly-once
+    "enable.auto.commit": False,        # commit only after processing → at-least-once
     "max.poll.interval.ms": 300000,     # 5 min max processing time per poll
     "session.timeout.ms": 30000,
     "heartbeat.interval.ms": 10000,
@@ -300,12 +300,15 @@ At-least-once  → produce: retry on failure; consume: commit after processing
                  Risk: duplicates. Use when: most real-world cases
                  Fix duplicates with: idempotent consumer (upsert, dedup key)
 
-Exactly-once   → Kafka Transactions (expensive, complex)
-                 Use when: financial data, counters that must be precise
+Exactly-once   → Kafka Transactions: atomically produce outputs + commit input offsets
+                 Scope: Kafka → Kafka only (read-process-write). A write to PostgreSQL
+                 or an HTTP call is outside the transaction.
+                 For external sinks: at-least-once + idempotent sink, or store the
+                 offset in the same DB transaction as the result.
 ```
 
 ```python
-# Idempotent consumer pattern (at-least-once + dedup = effectively exactly-once)
+# Idempotent consumer pattern (at-least-once + dedup = exactly-once *effects*)
 def upsert_orders(orders: list[dict]) -> None:
     with db_session() as session:
         for order in orders:

@@ -133,15 +133,16 @@ delta_table.alias("target").merge(
 
 ```python
 # Query historical version
-spark.read \
-    .format("delta") \
-    .option("versionAsOf", 5) \           # specific version
+v5 = (
+    spark.read.format("delta")
+    .option("versionAsOf", 5)                          # specific version
     .load("s3://lake/silver/orders/")
-
-spark.read \
-    .format("delta") \
-    .option("timestampAsOf", "2024-01-15 10:00:00") \  # point-in-time
+)
+as_of = (
+    spark.read.format("delta")
+    .option("timestampAsOf", "2024-01-15 10:00:00")   # point-in-time
     .load("s3://lake/silver/orders/")
+)
 
 # View history
 delta_table = DeltaTable.forPath(spark, "s3://lake/silver/orders/")
@@ -150,21 +151,31 @@ delta_table.history(10).show()
 # Restore to previous version
 delta_table.restoreToVersion(3)
 
-# Vacuum (clean up old files, default 7-day retention)
+# Vacuum (delete files no longer referenced, older than retention; default 7 days)
+# After VACUUM you can no longer time-travel past the retention window.
 delta_table.vacuum(retentionHours=168)
 ```
 
 ### Schema Evolution
 
 ```python
-# Merge schema changes automatically
-new_data_with_new_col.write \
-    .format("delta") \
-    .option("mergeSchema", "true") \  # adds new columns
-    .mode("append") \
+# Additive schema change on write: new columns are added to the table schema
+(
+    new_data_with_new_col.write.format("delta")
+    .option("mergeSchema", "true")
+    .mode("append")
     .save("s3://lake/silver/orders/")
+)
 
-# Overwrite schema completely
+# Replace the schema entirely (destructive — e.g. column type change)
+(
+    df.write.format("delta")
+    .option("overwriteSchema", "true")
+    .mode("overwrite")
+    .save("s3://lake/silver/orders/")
+)
+
+# Allow MERGE statements to evolve the schema too
 spark.conf.set("spark.databricks.delta.schema.autoMerge.enabled", "true")
 ```
 
@@ -218,50 +229,83 @@ PostgreSQL WAL (Write-Ahead Log)
 #   "before": {old row or null for INSERT},
 #   "after":  {new row or null for DELETE},
 #   "op":     "c"=create, "u"=update, "d"=delete, "r"=read(snapshot)
+#   "source": {"lsn": ..., ...}   # WAL position — total order per table
 # }
-
+from delta.tables import DeltaTable
+from pyspark.sql import Window
 from pyspark.sql import functions as F
-from pyspark.sql.types import StructType, StringType
+from pyspark.sql.types import (DoubleType, LongType, StringType, StructType,
+                               TimestampType)
 
-cdc_schema = StructType() \
-    .add("before", StructType()...) \
-    .add("after", StructType()...) \
-    .add("op", StringType()) \
-    .add("ts_ms", "long")
+row_schema = (StructType()
+              .add("id", LongType()).add("customer_id", LongType())
+              .add("status", StringType()).add("total", DoubleType())
+              .add("updated_at", TimestampType()))
+cdc_schema = (StructType()
+              .add("before", row_schema).add("after", row_schema)
+              .add("op", StringType()).add("ts_ms", LongType())
+              .add("source", StructType().add("lsn", LongType())))
 
-cdc_stream = spark.readStream.format("kafka") \
-    .option("subscribe", "cdc.public.orders") \
-    .load() \
-    .select(F.from_json(F.col("value").cast("string"), cdc_schema).alias("cdc")) \
+cdc_stream = (
+    spark.readStream.format("kafka")
+    .option("subscribe", "cdc.public.orders")
+    .load()
+    .where(F.col("value").isNotNull())        # skip tombstones (null value after deletes)
+    .select(F.from_json(F.col("value").cast("string"), cdc_schema).alias("cdc"))
     .select("cdc.*")
+)
 
-# Apply CDC to Delta Lake target
+
 def apply_cdc(batch_df, batch_id):
+    # 1. One row per key: keep only the LATEST event in this micro-batch.
+    #    - MERGE fails if several source rows match one target row.
+    #    - Applying upserts and deletes in separate passes loses ordering
+    #      (update-then-delete in one batch could resurrect the row).
+    latest = (
+        batch_df
+        .withColumn("key", F.coalesce("after.id", "before.id"))  # deletes only have `before`
+        .withColumn("rn", F.row_number().over(
+            Window.partitionBy("key").orderBy(F.col("source.lsn").desc())))
+        .where("rn = 1")
+        .select("key", "op", F.col("source.lsn").alias("lsn"),
+                "after.customer_id", "after.status", "after.total", "after.updated_at")
+    )
+
+    # 2. One MERGE handles insert, update and delete together.
+    #    Only apply events newer than what the target already has (replays are no-ops).
     target = DeltaTable.forPath(spark, "s3://lake/silver/orders/")
+    (
+        target.alias("t")
+        .merge(latest.alias("s"), "t.id = s.key")
+        .whenMatchedUpdate(
+            condition="s.op = 'd' AND s.lsn > t.source_lsn",
+            set={"is_deleted": "true", "deleted_at": "current_timestamp()",
+                 "source_lsn": "s.lsn"})
+        .whenMatchedUpdate(
+            condition="s.op != 'd' AND s.lsn > t.source_lsn",
+            set={"customer_id": "s.customer_id", "status": "s.status",
+                 "total": "s.total", "updated_at": "s.updated_at",
+                 "is_deleted": "false", "source_lsn": "s.lsn"})
+        .whenNotMatchedInsert(
+            condition="s.op != 'd'",
+            values={"id": "s.key", "customer_id": "s.customer_id", "status": "s.status",
+                    "total": "s.total", "updated_at": "s.updated_at",
+                    "is_deleted": "false", "source_lsn": "s.lsn"})
+        .execute()
+    )
 
-    # Separate inserts/updates from deletes
-    upserts = batch_df.filter(F.col("op").isin("c", "u", "r")).select("after.*")
-    deletes = batch_df.filter(F.col("op") == "d").select("before.id")
 
-    # Apply upserts
-    if upserts.count() > 0:
-        target.alias("t").merge(
-            upserts.alias("s"), "t.id = s.id"
-        ).whenMatchedUpdateAll() \
-         .whenNotMatchedInsertAll() \
-         .execute()
-
-    # Apply deletes (soft delete)
-    if deletes.count() > 0:
-        target.update(
-            condition=F.col("id").isin(deletes.select("id").rdd.flatMap(lambda x: x).collect()),
-            set={"is_deleted": "true", "deleted_at": F.current_timestamp()}
-        )
-
-cdc_stream.writeStream.foreachBatch(apply_cdc) \
-    .option("checkpointLocation", "/checkpoints/cdc_orders") \
+(
+    cdc_stream.writeStream.foreachBatch(apply_cdc)
+    .option("checkpointLocation", "/checkpoints/cdc_orders")
     .start()
+)
 ```
+
+The target table needs `is_deleted`, `deleted_at`, and `source_lsn` columns in addition to the business columns.
+
+Why this is safe to replay: `foreachBatch` is at-least-once, so a batch can be re-run after a failure. The `s.lsn > t.source_lsn` condition makes re-applying an already-applied event a no-op.
+
 
 ---
 
@@ -385,55 +429,26 @@ SILVER_TABLES = [
 )
 def delta_maintenance():
 
+    # spark-submit has no "-e <code>" flag: it runs a file. Ship a small script
+    # (jobs/delta_maintenance.py, below) and pass the table + action as arguments.
     @task
-    def optimize_and_zorder(table_path: str) -> dict:
+    def optimize_and_zorder(table_path: str) -> None:
         """Compact small files and Z-ORDER by common filter columns."""
-        import subprocess
-        result = subprocess.run(
-            [
-                "spark-submit",
-                "--packages", "io.delta:delta-spark_2.12:3.1.0",
-                "-e",
-                f"""
-                from delta.tables import DeltaTable
-                from pyspark.sql import SparkSession
-                from delta import configure_spark_with_delta_pip
-                spark = configure_spark_with_delta_pip(
-                    SparkSession.builder.appName("Maintenance")
-                    .config("spark.sql.extensions",
-                            "io.delta.sql.DeltaSparkSessionExtension")
-                    .config("spark.sql.catalog.spark_catalog",
-                            "org.apache.spark.sql.delta.catalog.DeltaCatalog")
-                ).getOrCreate()
-                spark.sql("OPTIMIZE delta.`{table_path}` ZORDER BY (created_at)")
-                spark.stop()
-                """
-            ],
-            capture_output=True, text=True, check=False
-        )
-        return {"table": table_path, "success": result.returncode == 0}
-
-    @task
-    def vacuum_old_files(table_path: str) -> None:
-        """Remove files older than 7 days (keeps time-travel for 7d)."""
         import subprocess
         subprocess.run(
             ["spark-submit", "--packages", "io.delta:delta-spark_2.12:3.1.0",
-             "-e", f"""
-             from delta.tables import DeltaTable
-             from pyspark.sql import SparkSession
-             from delta import configure_spark_with_delta_pip
-             spark = configure_spark_with_delta_pip(
-                 SparkSession.builder.appName("Vacuum")
-                 .config("spark.sql.extensions",
-                         "io.delta.sql.DeltaSparkSessionExtension")
-                 .config("spark.databricks.delta.retentionDurationCheck.enabled", "false")
-             ).getOrCreate()
-             dt = DeltaTable.forPath(spark, "{table_path}")
-             dt.vacuum(retentionHours=168)   # 7 days
-             spark.stop()
-             """],
-            check=True
+             "/opt/jobs/delta_maintenance.py", "optimize", table_path],
+            check=True,            # fail the task (and alert) if Spark fails
+        )
+
+    @task
+    def vacuum_old_files(table_path: str) -> None:
+        """Remove unreferenced files older than 7 days (limits time travel to 7d)."""
+        import subprocess
+        subprocess.run(
+            ["spark-submit", "--packages", "io.delta:delta-spark_2.12:3.1.0",
+             "/opt/jobs/delta_maintenance.py", "vacuum", table_path],
+            check=True,
         )
 
     # Run maintenance for each table (sequential to limit resource usage)
@@ -441,6 +456,32 @@ def delta_maintenance():
         optimize_and_zorder(table) >> vacuum_old_files(table)
 
 delta_maintenance_dag = delta_maintenance()
+```
+
+```python
+# jobs/delta_maintenance.py — invoked by spark-submit
+import sys
+
+from delta import configure_spark_with_delta_pip
+from delta.tables import DeltaTable
+from pyspark.sql import SparkSession
+
+action, table_path = sys.argv[1], sys.argv[2]
+spark = configure_spark_with_delta_pip(
+    SparkSession.builder.appName(f"delta-{action}")
+    .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
+    .config("spark.sql.catalog.spark_catalog",
+            "org.apache.spark.sql.delta.catalog.DeltaCatalog")
+).getOrCreate()
+
+table = DeltaTable.forPath(spark, table_path)
+if action == "optimize":
+    table.optimize().executeZOrderBy("created_at")
+elif action == "vacuum":
+    table.vacuum(retentionHours=168)   # ≥ default 7 days: no safety-check override needed
+else:
+    raise SystemExit(f"unknown action {action}")
+spark.stop()
 ```
 
 **Compaction SLA guidelines:**
