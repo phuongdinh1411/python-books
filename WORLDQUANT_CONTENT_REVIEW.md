@@ -4,6 +4,33 @@
 
 **Useful learning library and strong topic coverage; not yet a verified, production-grade course or an efficient interview-preparation plan.** Use the material selectively. Do not memorize its security, queue-recovery, streaming-correctness, or capstone guarantees until the issues below are corrected.
 
+## Resolution status (follow-up pass)
+
+Findings below are kept as originally written. This table records what was fixed afterwards and how it was checked.
+
+| # | Finding | Status | How verified |
+|---|---|---|---|
+| 1 | SSRF validator accepts private addresses | Fixed: parse/reject separated, every DNS answer checked with `is_global` (incl. IPv4-mapped), rebinding/redirect/egress caveats | Function executed against private, loopback, link-local, mapped, and public inputs |
+| 2 | Redis queue loses jobs / reaper never requeues | Fixed: `BLMOVE` claim into per-worker processing list, `LREM` ack inside the outcome `MULTI`, heartbeat reaper `LMOVE`s orphans back; Lua for scheduler and DLQ | fakeredis (with Lua) harness |
+| 3 | PostgreSQL queue stale-worker overwrite | Fixed: `lease_token` set at claim, all transitions guarded by id + status + token; immutable partial-index predicates; jsonb decode | PostgreSQL 16 container: stale writes rejected, new owner's result kept |
+| 4 | Capstone "one-command" claim / integration | Fixed in text: dual Kafka listeners, real Fernet key via `.env`, `AIRFLOW_CONN_*`, custom Airflow image, shared bind-mounted lake; relabelled as a blueprint | Config reviewed; full stack **not** run |
+| 5 | CDC deletes dropped; Parquet globs on Delta | Fixed: deletes carried as markers, latest-per-id by LSN, guarded MERGE, `delta_scan`, explicit Silver→warehouse load before dbt | Silver job unit tests on PySpark 3.5 + Delta 3.2 (incl. rerun and late replay) |
+| 6 | OHLC unordered aggregates; watermark timing | Fixed: `min/max(struct(event_time, seq_no, price))`; watermark semantics corrected | PySpark run on shuffled out-of-order ticks |
+| 7 | Bitemporal revision SQL | Fixed: one partitioned schema, `revise_price()` with `FOR UPDATE` and `clock_timestamp()` | PostgreSQL 16: two revisions in one transaction, partition pruning |
+| 8 | mTLS example | Fixed: Uvicorn `ssl_*` parameters, SAN/EKU certs, proxy header overwrite, exact identity mapping | Signature checked against installed Uvicorn |
+| 9 | Refresh rotation not enforced | Fixed in security guide (token family CAS + reuse revocation); Python capstone labelled as re-issue-only with a link | Reviewed |
+| 10 | Middleware 429 returns 500 | Fixed: returns `JSONResponse(429)`, buckets by verified identity | FastAPI TestClient |
+| 11 | Delivery semantics overstated | Fixed: exactly-once scoped to Kafka→Kafka; idempotent sink / offsets-in-DB / outbox for external effects | Reviewed |
+| 12 | Webhook retries break dedup | Fixed: explicit retryable classification, stable delivery id from event id | Reviewed |
+| 13 | WebSocket test API | Fixed: `TestClient.websocket_connect`, asserts join broadcast first | pytest |
+| 14 | PG blocker query | Fixed: `pg_stat_activity` + `pg_blocking_pids()` | PostgreSQL 16 |
+| 15 | `spark-submit -e`; grouped UDF | Fixed: maintenance script submitted as a file; `applyInPandas` | CDC MERGE run on PySpark + Delta |
+| 16 | Planner app | Labelled as beginner demo with known limitations (`python-web/README.md`) | — |
+| 17 | Complexity/perf absolutes | Fixed: keyset pagination O(log N) + page; CAP rewritten with PACELC per configuration | Reviewed |
+| 18 | Security absolutes | Fixed: CA signature vs CertificateVerify; Kubernetes Secrets not encrypted at rest by default | Reviewed |
+| — | 14 parse failures | Fixed or labelled `# sketch` / `# fragment`; correct fence languages | Repository check: 0 parse failures, 0 broken local links |
+| — | Navigation | Root README links all courses and has the eight-week route; "11 Pillars"; stale `guide.md` link fixed | Link check |
+
 This review assesses alignment with the two local WorldQuant preparation documents, not independent knowledge of WorldQuant's current interview process. No source books were available to certify summary fidelity.
 
 ## Scope and evidence
