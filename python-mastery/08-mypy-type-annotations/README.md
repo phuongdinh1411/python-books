@@ -2,6 +2,28 @@
 
 > **Duration:** 1 week | **Priority:** 🟡 Medium-High
 
+## In 60 seconds
+
+- **Type hints are not enforced at runtime.** mypy (or pyright) checks them statically; Pydantic validates data at runtime boundaries.
+- Write `X | None` and handle `None` explicitly; mypy narrows the type after `if x is None`, `isinstance`, or a `TypeGuard`.
+- **Generics** (`TypeVar`, or `def first[T](xs: list[T]) -> T` in 3.12) relate types across a signature. **`Protocol`** types against behavior without inheritance.
+- `Literal`, `TypedDict`, `Final`, and `@overload` make APIs precise. `cast` and `# type: ignore` are escape hatches: use them rarely and leave a reason.
+- **Adopt strictness gradually:** new modules under `strict`, then tighten package by package.
+
+**Do not confuse**
+
+| Pair | Difference |
+|---|---|
+| `Protocol` vs ABC | Structural (any class with the right methods fits) vs nominal (must inherit or register; abstract methods block instantiation). |
+| `TypedDict` vs `BaseModel` | Static description of a dict, zero runtime cost vs runtime validation and parsing. |
+| `cast()` vs a runtime check | Tells the checker "trust me", does nothing at runtime vs actually verifies. |
+| `Any` vs `object` | Turns checking off vs the safest top type, which you must narrow before use. |
+| `Optional[X]` vs optional argument | "May be `None`" vs "has a default value". |
+
+**Priority:** Must — Sections 1, 2, 3, 4, 7 · Should — 5, 6, 8, 10 · Later — 9
+
+> **Say this in the interview:** "Type hints are checked statically, not at runtime, so I validate untrusted input with Pydantic at the boundary. Protocols let me depend on behavior instead of inheritance, which keeps code testable."
+
 ---
 
 ## 🎯 Learning Objectives
@@ -638,18 +660,79 @@ Design a plugin system using `Protocol`:
 
 ---
 
-## ✅ Self-Check Questions
+## ✅ Interview Q&A
+
+Answer aloud first, then open the answer.
 
 1. What is the difference between `Optional[str]` and `str | None`?
+   <details><summary>Answer</summary>
+
+   They are the same type. `str | None` is the newer syntax (PEP 604, Python 3.10+). Neither makes an argument optional; only a default value does.
+
+   </details>
+
 2. What does `TypeVar` enable that regular types don't?
+   <details><summary>Answer</summary>
+
+   It relates types across a signature: `def first(xs: list[T]) -> T` says the result has the element type. That enables generic functions and classes (`Repository[T]`) without falling back to `Any`.
+
+   </details>
+
 3. What is the key difference between Protocol and ABC (abstract base class)?
+   <details><summary>Answer</summary>
+
+   A Protocol is structural: any class with matching methods satisfies it, without inheriting, which also works for third-party classes. An ABC is nominal: classes must inherit or register, and abstract methods block instantiation at runtime. Protocols are checked statically; `@runtime_checkable` enables `isinstance` but only checks that methods exist.
+
+   </details>
+
 4. When would you use `TypedDict` over Pydantic's `BaseModel`?
+   <details><summary>Answer</summary>
+
+   When you only need a static description of dict-shaped data that is already trusted (internal JSON, `**kwargs`, legacy code) and want zero runtime cost. Use `BaseModel` at untrusted boundaries where you need validation and coercion.
+
+   </details>
+
 5. What does `Literal["a", "b"]` do?
+   <details><summary>Answer</summary>
+
+   Restricts a value to exactly those literals; mypy rejects anything else. Useful for modes and flags (`mode: Literal["r", "w"]`) and together with `@overload`.
+
+   </details>
+
 6. What does `Final` prevent?
+   <details><summary>Answer</summary>
+
+   Reassigning the name, and overriding it in subclasses for class attributes. mypy enforces it; at runtime nothing stops it, and it does not make the object immutable.
+
+   </details>
+
 7. When do you use `overload`?
+   <details><summary>Answer</summary>
+
+   When the return type depends on the argument types or literal values in a way one signature cannot express, e.g. `get(key) -> V | None` vs `get(key, default: V) -> V`. There is one real implementation; the overloads exist only for the checker.
+
+   </details>
+
 8. What does `TYPE_CHECKING` guard against?
+   <details><summary>Answer</summary>
+
+   Imports under `if TYPE_CHECKING:` run only for the type checker, never at runtime. That avoids circular imports and the cost of heavy modules used only in annotations. Those annotations must then be strings or use `from __future__ import annotations`.
+
+   </details>
+
 9. What does `mypy --strict` enable?
+   <details><summary>Answer</summary>
+
+   A bundle of strict flags, for example: disallow untyped definitions and calls, disallow generics without parameters (`list` instead of `list[int]`), warn on unused `# type: ignore`, warn when returning `Any`, and strict equality checks. The exact set depends on the mypy version.
+
+   </details>
+
 10. What is `Annotated` used for in FastAPI?
+   <details><summary>Answer</summary>
+
+   `Annotated[T, metadata]` attaches extra information to a type. FastAPI reads it: `Annotated[int, Query(gt=0)]` adds validation, and `Annotated[Session, Depends(get_db)]` declares a dependency. Such aliases can be reused across endpoints.
+
+   </details>
 
 ---
 

@@ -1,10 +1,21 @@
-# Capstone — Production-Grade Task Manager API
+# Capstone — Task Manager API (Portfolio Project)
 
 > **Duration:** 2 weeks | The project you put on your portfolio and show in interviews.
+>
+> **Status:** a complete blueprint whose snippets have not been run together here. Known gap: `/refresh`
+> re-issues tokens but does not rotate them (see the Limitation note in Step 8).
+
+## In 60 seconds
+
+- **Layers:** router → service → repository → async SQLAlchemy session. Each request receives its DB session and current user through `Depends`.
+- **Auth:** Argon2 password hashing, short-lived JWT access tokens, longer-lived refresh tokens. Real rotation needs server-side token state (see [Secure Communication](../../network-security/03-secure-communication/README.md#access--refresh-token-pattern)).
+- **Tests:** async test DB, dependency overrides, and a transaction rolled back per test.
+- **Operations:** structured JSON logs, Prometheus metrics, `/health` with a DB ping, Alembic migrations, Docker, and CI.
+- **Interview use:** be ready to walk through one request end to end, and to say what you would change for multiple instances (shared rate-limit store, token revocation, migrations during deploys).
 
 ---
 
-## 🎯 What "Production-Grade" Means Here
+## 🎯 What We Build
 
 | Concern | What We Build |
 |---------|--------------|
@@ -1746,7 +1757,7 @@ clean:           ## Remove caches and build artifacts
 
 ---
 
-## ✅ Production Checklist
+## ✅ Acceptance Checklist
 
 ### Security
 - [ ] Argon2id password hashing (bcrypt is acceptable; fast hashes are not)

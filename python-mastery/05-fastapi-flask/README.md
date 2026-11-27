@@ -2,6 +2,28 @@
 
 > **Duration:** 2 weeks | **Priority:** 🔴 Critical
 
+## In 60 seconds
+
+- **FastAPI = Starlette (ASGI routing) + Pydantic (validation) + dependency injection.** Type hints drive validation, OpenAPI docs, and DI.
+- **`Depends` is the core feature:** DB sessions, the current user, and settings arrive as parameters; tests swap them with `app.dependency_overrides`.
+- **`async def` endpoints run on the event loop and must not block.** Plain `def` endpoints run in a thread pool.
+- **Errors:** raise `HTTPException` in endpoints and dependencies. In middleware, *return* a response — an exception raised there becomes a 500.
+- **Lifespan** owns startup/shutdown resources. **`BackgroundTasks`** run after the response in the same process, with no retries: use a queue for work that must not be lost.
+
+**Do not confuse**
+
+| Pair | Difference |
+|---|---|
+| `async def` vs `def` endpoint | Runs on the event loop (must not block) vs runs in a thread pool. |
+| `BackgroundTasks` vs task queue | In-process, lost on crash vs durable, retried, separate workers. |
+| 401 vs 403 | Not authenticated (missing or invalid credentials) vs authenticated but not allowed. |
+| 422 vs 400 | FastAPI's schema validation failure vs a generic bad request you raise yourself. |
+| Flask `g` vs `session` | Per-request scratch space vs per-user data across requests (signed cookie). |
+
+**Priority:** Must — A1–A8, A10 · Should — A9, FastAPI vs Flask · Later — Part B (Flask)
+
+> **Say this in the interview:** "Each request gets its DB session and current user through `Depends`, which is also how I swap them in tests. Async endpoints never block; blocking work goes to a thread, and durable work goes to a queue."
+
 ---
 
 ## 🎯 Learning Objectives
@@ -783,17 +805,72 @@ Build a Flask endpoint that:
 
 ---
 
-## ✅ Self-Check Questions
+## ✅ Interview Q&A
+
+Answer aloud first, then open the answer.
 
 1. What is FastAPI's dependency injection, and what problem does it solve?
+   <details><summary>Answer</summary>
+
+   Endpoints declare what they need (DB session, current user, settings) as parameters with `Depends(...)`. FastAPI resolves them per request, including their own sub-dependencies, and runs cleanup for `yield` dependencies. It removes wiring boilerplate and gives tests one place to substitute fakes.
+
+   </details>
+
 2. How does `Depends` differ from directly calling a function?
+   <details><summary>Answer</summary>
+
+   With `Depends`, FastAPI calls the function for you on each request. It also injects request data (headers, query) into it, caches the result within the request, runs the code after `yield` once the response is sent, documents its parameters in OpenAPI, and allows `dependency_overrides`. A direct call does none of that.
+
+   </details>
+
 3. What is the lifespan context manager used for?
+   <details><summary>Answer</summary>
+
+   Code that runs once before the app serves requests and once at shutdown: create and dispose the DB engine, open and close shared HTTP clients, load models. It replaces the deprecated `@app.on_event` hooks.
+
+   </details>
+
 4. What is a Pydantic `BaseModel` and why does FastAPI use it?
+   <details><summary>Answer</summary>
+
+   A class with typed fields that validates and coerces input and serializes output. FastAPI uses it to validate request bodies (422 on bad input), to filter responses via `response_model`, and to generate the OpenAPI schema.
+
+   </details>
+
 5. How do you override a dependency in tests?
+   <details><summary>Answer</summary>
+
+   Set `app.dependency_overrides[get_db] = fake_get_db` in a fixture, and call `app.dependency_overrides.clear()` after the test.
+
+   </details>
+
 6. What is the Flask application factory pattern and why use it?
+   <details><summary>Answer</summary>
+
+   A `create_app(config)` function that builds and returns the Flask app. You can create differently configured apps (test vs production), avoid import-time globals and circular imports, and initialize extensions with `init_app`.
+
+   </details>
+
 7. What is a Blueprint in Flask?
+   <details><summary>Answer</summary>
+
+   A group of routes, templates, static files, and hooks registered on the app, usually under a URL prefix. It is Flask's unit of modularity, like FastAPI's `APIRouter`.
+
+   </details>
+
 8. How do `before_request` hooks differ from middleware?
+   <details><summary>Answer</summary>
+
+   `before_request` is a Flask hook that runs inside the app context before the view, can use `request` and `g`, and can return a response to short-circuit. WSGI middleware wraps the whole application, sees the raw WSGI environ, and runs outside Flask's context.
+
+   </details>
+
 9. What does `g` in Flask represent?
+   <details><summary>Answer</summary>
+
+   A per-request namespace (part of the application context) for data such as the current user or a DB connection. It is reset for every request; never use it for state shared across requests.
+
+   </details>
 
 ---
 

@@ -2,6 +2,28 @@
 
 > **Duration:** 3 weeks | **Priority:** 🔴 Critical
 
+## In 60 seconds
+
+- **Choose by bottleneck:** many concurrent I/O waits with async libraries → `asyncio`; I/O through blocking libraries → threads; CPU-bound pure Python → processes (or C code that releases the GIL).
+- `asyncio` is cooperative multitasking in **one thread**. A task only gives up control at `await`, so one blocking call freezes every task.
+- **Always bound and time out:** cap concurrency with a `Semaphore` or bounded `Queue`, and put a timeout on every network call.
+- Prefer **`TaskGroup`** (3.11+): when one task fails, the others are cancelled and errors surface together as an `ExceptionGroup`.
+- **Cancellation is an exception** (`CancelledError`) raised at an `await`. Clean up in `finally`/`async with`, and re-raise it rather than swallowing it.
+
+**Do not confuse**
+
+| Pair | Difference |
+|---|---|
+| Coroutine vs Task | A coroutine object does nothing until awaited; a Task schedules it on the loop to run concurrently. |
+| `gather` vs `TaskGroup` | With `gather`, the first exception propagates but the other awaitables keep running; `TaskGroup` cancels the siblings. |
+| Concurrency vs parallelism | Overlapping waits (asyncio, threads under the GIL) vs simultaneous CPU execution (processes). |
+| `asyncio.Lock` vs `threading.Lock` | The asyncio lock coordinates tasks inside one event loop and is not thread-safe; a threading lock blocks the whole thread, including the event loop, if used in async code. |
+| `Semaphore` vs rate limit | A semaphore caps how many run *at once*; a rate limiter caps how many start *per second*. |
+
+**Priority:** Must — Choosing the Right Model, Sections 3, 4, 5 · Should — 1, 2 · Later — 6, shared memory
+
+> **Say this in the interview:** "asyncio gives concurrency, not parallelism. I bound it with a semaphore, put a timeout on every network await, and push blocking or CPU work to an executor."
+
 ---
 
 ## 🎯 Learning Objectives
@@ -820,18 +842,79 @@ Build a 3-stage pipeline with `asyncio.Queue`:
 
 ---
 
-## ✅ Self-Check Questions
+## ✅ Interview Q&A
+
+Answer aloud first, then open the answer.
 
 1. When should you use `asyncio` vs `threading` vs `multiprocessing`?
+   <details><summary>Answer</summary>
+
+   `asyncio` for many concurrent I/O waits when async libraries exist (HTTP clients, DB drivers). Threads for I/O through blocking libraries or a handful of concurrent jobs. Processes for CPU-bound pure-Python work that needs several cores. Mixed workloads: asyncio plus `asyncio.to_thread` or a process pool.
+
+   </details>
+
 2. What is the event loop, and what does it do?
+   <details><summary>Answer</summary>
+
+   A loop running in one thread. It runs tasks that are ready, and when they all wait it asks the OS selector (epoll/kqueue) which sockets are ready and checks timers. When a task awaits something not ready, the loop switches to another ready task.
+
+   </details>
+
 3. What is the difference between a coroutine and a Task?
+   <details><summary>Answer</summary>
+
+   Calling an `async def` function returns a coroutine object; it does not run until awaited or scheduled. A Task wraps a coroutine and schedules it immediately, so it runs concurrently and can be awaited or cancelled. Keep a reference to created tasks: the loop holds only weak references.
+
+   </details>
+
 4. What does `asyncio.gather` do vs `asyncio.create_task`?
+   <details><summary>Answer</summary>
+
+   `create_task` schedules one coroutine to start now and returns a Task. `gather` awaits several awaitables (wrapping coroutines in tasks) and returns their results in input order.
+
+   </details>
+
 5. What happens if you call `time.sleep()` inside an async function?
+   <details><summary>Answer</summary>
+
+   It blocks the event loop thread, so no other task runs until it returns. Use `await asyncio.sleep()`.
+
+   </details>
+
 6. How do you safely run a blocking function inside `asyncio`?
+   <details><summary>Answer</summary>
+
+   `await asyncio.to_thread(fn, *args)` (3.9+) or `loop.run_in_executor(executor, fn, *args)`. For CPU-bound functions use a `ProcessPoolExecutor`, because a thread would still hold the GIL.
+
+   </details>
+
 7. What is `asyncio.Semaphore` and when would you use it?
+   <details><summary>Answer</summary>
+
+   A counter that limits how many tasks can be inside `async with sem:` at once. Use it to stay below a connection pool size or an API's concurrency limit. It limits concurrency, not requests per second.
+
+   </details>
+
 8. What is a deadlock? Give an example with threading.
+   <details><summary>Answer</summary>
+
+   Two or more threads each hold a lock the other needs, so all wait forever. Example: thread 1 takes lock A then B, thread 2 takes B then A. Prevent it with a single global lock order, `acquire(timeout=...)`, or fewer locks.
+
+   </details>
+
 9. How does `ProcessPoolExecutor` bypass the GIL?
+   <details><summary>Answer</summary>
+
+   Each worker is a separate process with its own interpreter and its own GIL. Arguments and results are pickled through a pipe, so they must be picklable and the work must outweigh the transfer cost.
+
+   </details>
+
 10. What does `return_exceptions=True` do in `asyncio.gather`?
+   <details><summary>Answer</summary>
+
+   Exceptions are returned as items in the result list instead of raising the first one; check each item with `isinstance(r, BaseException)`. Without it, the first exception propagates and the remaining awaitables keep running.
+
+   </details>
 
 ---
 

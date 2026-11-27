@@ -2,6 +2,27 @@
 
 > **Duration:** 1 week | **Priority:** 🟡 Medium-High
 
+## In 60 seconds
+
+- **Measure, don't guess:** profile a realistic workload, fix the biggest hotspot, re-measure.
+- **cProfile** records every call (exact counts, noticeable overhead). **py-spy** samples a running process from outside: no code changes, low overhead, safe in production.
+- **Memory:** compare `tracemalloc` snapshots to find growth; use memray when native (C) allocations matter.
+- **Order of wins:** algorithm and data structure (set vs list, no N+1 queries, batching) → vectorization (NumPy, Polars) → micro-optimizations.
+- **`timeit`** for micro-benchmarks: repeat several times and compare the minimum.
+
+**Do not confuse**
+
+| Pair | Difference |
+|---|---|
+| `tottime` vs `cumtime` | Time in the function's own body vs including everything it calls. |
+| Deterministic vs sampling profiler | Hooks every call (exact, slow) vs periodic stack samples (statistical, cheap). |
+| Memory leak vs high peak | Grows without bound over iterations vs large but bounded. |
+| `lru_cache(maxsize=N)` vs `cache` | Bounded with LRU eviction vs unbounded (`maxsize=None`). |
+
+**Priority:** Must — Golden Rule, Sections 1, 4, 6 · Should — 2, 3, 5 · Later — 7, 8, 9
+
+> **Say this in the interview:** "I profile with py-spy or cProfile on realistic input, fix the top hotspot — usually an algorithm or I/O pattern — and re-measure before touching micro-optimizations."
+
 ---
 
 ## 🎯 Learning Objectives
@@ -525,16 +546,65 @@ Compare these approaches for the same task (parsing 100k records):
 
 ---
 
-## ✅ Self-Check Questions
+## ✅ Interview Q&A
+
+Answer aloud first, then open the answer.
 
 1. What is the difference between `tottime` and `cumtime` in cProfile output?
+   <details><summary>Answer</summary>
+
+   `tottime` is time spent inside the function itself, excluding calls it makes. `cumtime` includes all callees. High `tottime` means the function's own code is hot; high `cumtime` with low `tottime` means it is slow because of what it calls.
+
+   </details>
+
 2. When would you use `line_profiler` over `cProfile`?
+   <details><summary>Answer</summary>
+
+   After cProfile has pointed to one function and you need to know which line inside it is slow. It has high overhead, so it only profiles functions you decorate.
+
+   </details>
+
 3. Why is `py-spy` safe to use in production?
+   <details><summary>Answer</summary>
+
+   It reads the target process's memory from outside at intervals. The target is not instrumented or restarted, so overhead is low and behavior is unchanged. It needs ptrace permission (root or `CAP_SYS_PTRACE` in containers).
+
+   </details>
+
 4. What is a flame graph and how do you read it?
+   <details><summary>Answer</summary>
+
+   A picture of sampled call stacks. Width is the share of samples (not time order); height is stack depth. Look for the widest boxes, especially wide boxes at the top of a stack: that is where the CPU spends its own time.
+
+   </details>
+
 5. What is the time complexity difference between `list` and `set` membership checks?
+   <details><summary>Answer</summary>
+
+   `x in list` scans linearly: O(n). `x in set` is a hash lookup: O(1) on average (O(n) worst case with heavy collisions). Building the set costs O(n), so it pays off when you test membership many times.
+
+   </details>
+
 6. Why are generators more memory-efficient than list comprehensions?
+   <details><summary>Answer</summary>
+
+   They yield one item at a time instead of building the whole list, so memory stays constant in the number of items. Trade-off: one pass only, no `len()` or indexing.
+
+   </details>
+
 7. When does `lru_cache` cause problems?
+   <details><summary>Answer</summary>
+
+   Unbounded caches (`maxsize=None`) grow forever. Arguments must be hashable. Decorating a method caches `self`, keeping instances alive. Results go stale if the underlying data changes. Each process has its own cache.
+
+   </details>
+
 8. What is the problem with `str1 + str2` in a loop?
+   <details><summary>Answer</summary>
+
+   Strings are immutable, so repeated `+` can copy the growing string each time: O(n²) in the worst case. Collect parts in a list and `''.join(parts)`. CPython sometimes optimizes in place, but do not rely on it.
+
+   </details>
 
 ---
 

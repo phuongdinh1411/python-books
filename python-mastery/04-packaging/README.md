@@ -2,6 +2,27 @@
 
 > **Duration:** 1 week | **Priority:** 🟡 Medium
 
+## In 60 seconds
+
+- **`pyproject.toml` is the one config file:** build system (PEP 517/518), project metadata (PEP 621), and tool settings (ruff, mypy, pytest).
+- **Wheel** = pre-built archive that installs by copying files. **sdist** = source archive that must be built on install.
+- **`src/` layout** makes tests import the *installed* package, which catches packaging mistakes.
+- **Applications pin; libraries range.** Applications commit a lockfile (`uv.lock`); libraries declare compatible ranges so they don't clash with users' other dependencies.
+- **uv** resolves, installs, manages virtual environments and Python versions, and writes the lockfile, all much faster than pip.
+
+**Do not confuse**
+
+| Pair | Difference |
+|---|---|
+| Runtime vs dev dependencies | Shipped to users (`[project] dependencies`) vs only for development (`[dependency-groups] dev`: pytest, ruff). |
+| `~=2.28` vs `==2.28.*` | `>=2.28,<3` vs any 2.28.x. |
+| sdist vs wheel | Needs a build step (maybe a compiler) vs ready to install. |
+| `pyproject.toml` vs lockfile | What you *accept* (ranges) vs what you *got* (exact versions and hashes). |
+
+**Priority:** Must — Sections 1, 2, 3, 5 · Should — 4 (wheel vs sdist), 7, 8 · Later — publishing, 6, 9, 10, 11
+
+> **Say this in the interview:** "Services commit a lockfile for reproducible builds; libraries publish compatible ranges. Everything is configured in pyproject.toml."
+
 ---
 
 ## 🎯 Learning Objectives
@@ -531,16 +552,65 @@ Using `uv`:
 
 ---
 
-## ✅ Self-Check Questions
+## ✅ Interview Q&A
+
+Answer aloud first, then open the answer.
 
 1. What does `pyproject.toml` replace?
+   <details><summary>Answer</summary>
+
+   `setup.py`/`setup.cfg` for metadata and build configuration, plus most per-tool config files (`mypy.ini`, `pytest.ini`, `.flake8`). Pinned `requirements.txt` is replaced by a lockfile such as `uv.lock`, not by `pyproject.toml` itself.
+
+   </details>
+
 2. What is the difference between `sdist` and `wheel`?
+   <details><summary>Answer</summary>
+
+   An sdist is a source archive; the installer must run the build backend (possibly compiling C) on the user's machine. A wheel is a pre-built `.whl` zip that installs by copying files; compiled wheels are platform-specific (tags like `cp312-manylinux_x86_64`). Wheels are faster and need no build tools.
+
+   </details>
+
 3. Why is the `src/` layout recommended?
+   <details><summary>Answer</summary>
+
+   The package is not importable from the repository root by accident, so tests run against the installed package. That catches files missing from the distribution and import-path bugs.
+
+   </details>
+
 4. What is a lockfile and when should you commit it?
+   <details><summary>Answer</summary>
+
+   A file with the exact resolved version (and usually hash) of every direct and transitive dependency. Commit it for applications and services so every build is identical. Libraries may commit it for their own CI, but their users never consume it.
+
+   </details>
+
 5. What does `~=2.28` mean as a version specifier?
+   <details><summary>Answer</summary>
+
+   Compatible release: `>=2.28, <3`. With three parts, `~=2.28.1` means `>=2.28.1, <2.29`.
+
+   </details>
+
 6. How does `uv add --dev` differ from `uv add`?
+   <details><summary>Answer</summary>
+
+   `uv add --dev` puts the package in the `dev` dependency group, which is not part of the published runtime dependencies. `uv add` adds it to `[project] dependencies`.
+
+   </details>
+
 7. What is an entry point (`[project.scripts]`)?
+   <details><summary>Answer</summary>
+
+   A `[project.scripts]` entry such as `mycli = "pkg.cli:main"`. On install, the installer creates an executable `mycli` that imports `pkg.cli` and calls `main()`.
+
+   </details>
+
 8. What is `importlib.metadata` used for?
+   <details><summary>Answer</summary>
+
+   Reading metadata of installed distributions at runtime, e.g. `importlib.metadata.version("mypkg")` or entry points. It lets the version live only in `pyproject.toml`.
+
+   </details>
 
 ---
 

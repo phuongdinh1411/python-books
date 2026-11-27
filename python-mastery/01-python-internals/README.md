@@ -2,6 +2,29 @@
 
 > **Duration:** 2 weeks | **Priority:** 🔴 Critical
 
+## In 60 seconds
+
+- Every object is a C struct with a **reference count** and a **type pointer**. CPython frees an object the moment its count reaches zero; the cyclic garbage collector exists only to find reference cycles.
+- The **GIL** lets one thread run Python bytecode at a time. It is released during blocking I/O and by C code that opts out (NumPy, hashlib on large buffers, zlib), so threads help I/O-bound work, not pure-Python CPU work.
+- **Attribute lookup order:** data descriptors on the type → instance `__dict__` → non-data descriptors and class attributes → `__getattr__`. `property`, functions, `classmethod`, and `staticmethod` are all descriptors.
+- `__slots__` removes the per-instance `__dict__`: less memory, no new attributes.
+- Reach for `__init_subclass__` or a class decorator before a metaclass.
+- Python 3.13's free-threaded build (PEP 703) is optional; the default build still has the GIL.
+
+**Do not confuse**
+
+| Pair | Difference |
+|---|---|
+| `is` vs `==` | Identity (same object) vs equality (`__eq__`). Interning of small ints and some strings makes `is` look like it works; never rely on it. |
+| Reference counting vs cyclic GC | Refcounting frees immediately and deterministically; the GC runs periodically and only reclaims unreachable cycles. |
+| Data vs non-data descriptor | A data descriptor defines `__set__` or `__delete__` and wins over the instance `__dict__`; a non-data descriptor (only `__get__`, e.g. a function) loses to it. |
+| `__repr__` vs `__str__` | Unambiguous developer view vs readable user view; `str()` falls back to `__repr__`. |
+| Metaclass vs `__init_subclass__` | A metaclass controls how the class object is built (namespace, `__new__`, `__call__`); `__init_subclass__` only runs when a subclass is defined, which is enough for registration and validation. |
+
+**Priority:** Must — Sections 1, 2, 4, 5 · Should — 3, 6, 8, 9 · Later — 7, 10, 11
+
+> **Say this in the interview:** "CPython frees memory by reference counting; the GC is only for cycles. The GIL serializes bytecode, not I/O, so threads help I/O-bound work and processes help CPU-bound pure Python."
+
 ---
 
 ## 🎯 Learning Objectives
@@ -875,18 +898,79 @@ Create 1,000,000 instances with and without `__slots__` and measure the memory d
 
 ---
 
-## ✅ Self-Check Questions
+## ✅ Interview Q&A
+
+Answer aloud first, then open the answer.
 
 1. What is `ob_refcnt` and when does CPython free memory?
+   <details><summary>Answer</summary>
+
+   `ob_refcnt` is the reference count in every object's C header. CPython deallocates the object as soon as it drops to 0. The memory usually returns to CPython's allocator pools, not necessarily to the OS.
+
+   </details>
+
 2. Why can't reference counting alone handle circular references?
+   <details><summary>Answer</summary>
+
+   In a cycle (`a.b = b; b.a = a`) each object keeps the other's count at 1 or more even when nothing outside points to them. The generational cyclic GC finds such unreachable groups and frees them.
+
+   </details>
+
 3. What is the GIL and what problem does it solve?
+   <details><summary>Answer</summary>
+
+   A mutex that lets one thread at a time execute Python bytecode. It makes reference-count updates and interpreter internals thread-safe cheaply and keeps C extensions simple. The cost: threads cannot run Python code on several cores in parallel.
+
+   </details>
+
 4. For what types of work does the GIL get released?
+   <details><summary>Answer</summary>
+
+   Blocking I/O (sockets, files, `time.sleep`) and C code that explicitly releases it, such as NumPy operations, hashlib on large inputs, and compression. Separately, the interpreter asks the running thread to drop the GIL every switch interval (5 ms by default, `sys.getswitchinterval()`) so threads take turns.
+
+   </details>
+
 5. What does `dis.dis(func)` show you?
+   <details><summary>Answer</summary>
+
+   The bytecode of the compiled code object: opcode names, arguments, and source line numbers. Use it to compare two implementations, e.g. to see local vs global name lookups. Opcode names change between Python versions.
+
+   </details>
+
 6. What is a descriptor? Name three built-in descriptors.
+   <details><summary>Answer</summary>
+
+   An object whose class defines `__get__` (optionally `__set__`/`__delete__`), stored as a class attribute so it controls attribute access on instances. Built-in examples: `property`, plain functions (which is how methods bind `self`), `classmethod`, `staticmethod`.
+
+   </details>
+
 7. When would you use `__slots__`?
+   <details><summary>Answer</summary>
+
+   When you create very many instances of a small class with a fixed set of attributes (millions of ticks or points). It saves the per-instance dict and speeds attribute access. Trade-offs: no new attributes, add `__weakref__` to the slots if you need weak references, and multiple inheritance needs care.
+
+   </details>
+
 8. What does a metaclass control?
+   <details><summary>Answer</summary>
+
+   How the class object itself is created and behaves: the class namespace (`__prepare__`), construction (`__new__`/`__init__`), and class-level operations such as `__call__` (what happens on `MyClass()`). Used by ABCs (`ABCMeta`), `Enum`, and ORMs.
+
+   </details>
+
 9. What is the order Python follows when resolving an `import`?
+   <details><summary>Answer</summary>
+
+   First the `sys.modules` cache. On a miss, each finder on `sys.meta_path` is asked in turn: built-in modules, frozen modules, then the path-based finder, which walks `sys.path` (script directory, `PYTHONPATH`, standard library, site-packages). The module is executed once and stored in `sys.modules`.
+
+   </details>
+
 10. Why should `__repr__` return a string that could recreate the object?
+   <details><summary>Answer</summary>
+
+   `__repr__` is for debugging, so it should be unambiguous. A constructor-like form (`Point(x=1, y=2)`) shows type and state exactly. This is a convention, not a rule: for objects like connections use `<Connection host=db1 open>`.
+
+   </details>
 
 ---
 

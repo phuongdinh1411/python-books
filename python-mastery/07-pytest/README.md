@@ -2,6 +2,28 @@
 
 > **Duration:** 1 week | **Priority:** 🟡 Medium-High
 
+## In 60 seconds
+
+- Tests are plain functions using `assert`; pytest rewrites asserts to show the values on failure.
+- **Fixtures** are dependency injection for tests: setup before `yield`, teardown after it, reuse controlled by scope.
+- **`parametrize`** for tables of cases; **`hypothesis`** for properties checked over generated inputs.
+- **Mock only at boundaries** (HTTP, clock, third-party services), and patch the name *where it is looked up*. Integration tests use a real database with a rolled-back transaction per test.
+- **Coverage** tells you which lines never ran, not whether the behavior is correct.
+
+**Do not confuse**
+
+| Pair | Difference |
+|---|---|
+| Patch target | Patch `myapp.service.requests` (where it is used), not `requests` (where it is defined). |
+| `MagicMock` vs `AsyncMock` | Calling returns a value vs returns an awaitable. |
+| `mocker.patch` vs `mocker.spy` | Replaces the function vs wraps it (real code still runs). |
+| `skip` vs `xfail` | Not run vs run and expected to fail (reported as XPASS if it passes). |
+| `function` vs `session` scope | Fresh for each test (isolation) vs created once per run (speed). |
+
+**Priority:** Must — Sections 1, 2, 3, 4, 7 · Should — 5, 6, 8 · Later — 9, 10
+
+> **Say this in the interview:** "Unit tests mock only the boundaries. Integration tests hit a real Postgres inside a transaction that is rolled back after each test, and FastAPI dependencies are swapped with `dependency_overrides`."
+
 ---
 
 ## 🎯 Learning Objectives
@@ -716,18 +738,79 @@ Write tests for the capstone Task API covering:
 
 ---
 
-## ✅ Self-Check Questions
+## ✅ Interview Q&A
+
+Answer aloud first, then open the answer.
 
 1. What is a fixture and what problem does it solve?
+   <details><summary>Answer</summary>
+
+   A function decorated with `@pytest.fixture` that provides a resource (DB session, HTTP client, test data) to any test naming it as a parameter. It removes duplicated setup/teardown and makes dependencies explicit and composable.
+
+   </details>
+
 2. What are the 4 fixture scopes and when would you use each?
+   <details><summary>Answer</summary>
+
+   pytest has five scopes. `function` (default): fresh per test, best isolation. `class`: shared by tests in one class. `module`: once per file, e.g. expensive read-only data. `package`: once per package. `session`: once per run, e.g. a DB engine or Docker container.
+
+   </details>
+
 3. What does `yield` in a fixture do?
+   <details><summary>Answer</summary>
+
+   Code before `yield` is setup; the yielded value goes to the test; code after `yield` is teardown and runs even when the test fails.
+
+   </details>
+
 4. What is `conftest.py` and what goes in it?
+   <details><summary>Answer</summary>
+
+   A file pytest discovers automatically. Fixtures and hooks defined in it are available, without imports, to every test in that directory and below. Put shared fixtures (db, client, factories) and hook/marker configuration there.
+
+   </details>
+
 5. How does `@pytest.mark.parametrize` reduce code duplication?
+   <details><summary>Answer</summary>
+
+   One test function runs once per parameter set, and each case is reported separately with its own id. Adding a case means adding one tuple, not a new function.
+
+   </details>
+
 6. What is the difference between `MagicMock` and `AsyncMock`?
+   <details><summary>Answer</summary>
+
+   Calling a `MagicMock` returns another value immediately. Calling an `AsyncMock` returns a coroutine, so it can be awaited, and it adds assertions such as `assert_awaited_once_with`. `patch` picks `AsyncMock` automatically for `async def` targets (3.8+).
+
+   </details>
+
 7. What does `mocker.spy` do differently from `mocker.patch`?
+   <details><summary>Answer</summary>
+
+   `spy` wraps the real function: the real code still runs and you can assert how it was called. `patch` replaces the function entirely with a mock.
+
+   </details>
+
 8. What does `--cov-report=term-missing` show?
+   <details><summary>Answer</summary>
+
+   Coverage percentage per file plus the line numbers that no test executed.
+
+   </details>
+
 9. How do you run only tests marked as `integration`?
+   <details><summary>Answer</summary>
+
+   `pytest -m integration`, or `-m "not integration"` to exclude them. Register the marker in `pyproject.toml` so typos are caught (`--strict-markers`).
+
+   </details>
+
 10. What is `dependency_overrides` in FastAPI testing?
+   <details><summary>Answer</summary>
+
+   A dict on the FastAPI app mapping a dependency function to a replacement. While set, endpoints receive the replacement (a test DB session, a fixed user). Clear it after each test.
+
+   </details>
 
 ---
 
