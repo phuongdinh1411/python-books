@@ -2,6 +2,27 @@
 
 > **Duration:** 1 week | **Priority:** 🔴 Critical
 
+## In 60 seconds
+
+- **Workflow:** find the expensive query (`pg_stat_statements` by total time) → `EXPLAIN (ANALYZE, BUFFERS)` → fix the node with the most actual time or the worst estimate → re-measure.
+- **An index helps** when the predicate is selective and *sargable*: no function on the indexed column, no leading wildcard, matching types.
+- **Composite index order:** equality columns first, then the range or sort column; `INCLUDE` extra columns to allow index-only scans.
+- **Bad estimates cause bad plans:** run `ANALYZE`, raise the statistics target, add `CREATE STATISTICS` for correlated columns.
+- **Every index slows writes and takes space;** drop the ones with `idx_scan = 0`.
+
+**Do not confuse**
+
+| Pair | Difference |
+|---|---|
+| Nested loop / hash / merge join | Small outer + indexed inner / large equality joins via an in-memory hash / both inputs already sorted. |
+| Index scan vs index-only scan | Index then table (heap) for each row vs the index alone (needs all columns in it and an up-to-date visibility map). |
+| Seq scan = bad? | No: for a large fraction of a table it is the fastest plan. |
+| Dead tuples vs index bloat | Unreclaimed row versions vs half-empty index pages that persist after vacuum (fix with `REINDEX CONCURRENTLY`). |
+
+**Priority:** Must — Sections 1–5 · Should — 6, 7 · Later — 8, 9
+
+> **Say this in the interview:** "I start from `pg_stat_statements`, read EXPLAIN ANALYZE for the node with the largest actual time or worst estimate, and design the index with equality columns first, then the range or sort column."
+
 ---
 
 ## 🎯 Learning Objectives
@@ -457,18 +478,79 @@ Rewrite these queries to be optimizer-friendly:
 
 ---
 
-## ✅ Self-Check Questions
+## ✅ Interview Q&A
+
+Answer aloud first, then open the answer.
 
 1. What does `Seq Scan` in an EXPLAIN plan mean?
+   <details><summary>Answer</summary>
+
+   PostgreSQL reads the whole table page by page. That is optimal when a large share of rows is needed or the table is small; on a large table with a selective filter it signals a missing or unusable index.
+
+   </details>
+
 2. What is an Index Only Scan and when does it happen?
+   <details><summary>Answer</summary>
+
+   The query is answered from the index alone, without visiting the table. It needs every referenced column in the index (as key or `INCLUDE`) and pages marked all-visible in the visibility map (recently vacuumed). `Heap Fetches` in EXPLAIN shows how often it still had to check the table.
+
+   </details>
+
 3. What is the difference between Hash Join, Merge Join, and Nested Loop?
+   <details><summary>Answer</summary>
+
+   Nested loop: for each outer row, probe the inner side; good when the outer side is small and the inner side is indexed. Hash join: build a hash table on the smaller input and probe it with the other; equality only, needs `work_mem`. Merge join: walk two inputs sorted on the join key; good for large inputs that are already sorted.
+
+   </details>
+
 4. Why can wrapping a column in a function defeat an index?
+   <details><summary>Answer</summary>
+
+   The index stores raw column values. `WHERE lower(email) = …` or `WHERE date(created_at) = …` asks for a computed value that is not in the index, so it cannot seek. Fix it with an expression index on the same expression, or rewrite it as a range on the raw column (`created_at >= d AND created_at < d + 1`).
+
+   </details>
+
 5. What does `pg_stat_statements` measure?
+   <details><summary>Answer</summary>
+
+   For each normalized query: calls, total/mean/max execution time, rows, shared-buffer hits and reads, and temp I/O since the last reset. Sort by `total_exec_time` to find what costs the most overall.
+
+   </details>
+
 6. What is the Three-Star system for index design?
+   <details><summary>Answer</summary>
+
+   Lahdenmäki's index rating. Star 1: matching rows are adjacent in the index (equality columns first). Star 2: rows come out in ORDER BY order, so no sort is needed. Star 3: the index contains every column the query needs (index-only scan).
+
+   </details>
+
 7. What is the INCLUDE clause on an index?
+   <details><summary>Answer</summary>
+
+   `CREATE INDEX … (customer_id) INCLUDE (total)` stores extra non-key columns in the leaf pages. They cannot be searched, but they enable index-only scans without widening the key (PostgreSQL 11+).
+
+   </details>
+
 8. How do you find queries with stale statistics?
+   <details><summary>Answer</summary>
+
+   Compare estimated vs actual rows in `EXPLAIN ANALYZE` (large mismatch), and check `last_analyze`, `last_autoanalyze`, and `n_mod_since_analyze` in `pg_stat_user_tables`.
+
+   </details>
+
 9. What is `pg_trgm` used for?
+   <details><summary>Answer</summary>
+
+   Trigram index operator classes (GIN or GiST) that support `LIKE '%term%'`, `ILIKE`, and similarity search, which a B-tree cannot do with a leading wildcard.
+
+   </details>
+
 10. Why should you increase `statistics_target` on some columns?
+   <details><summary>Answer</summary>
+
+   The default sample (100) keeps a limited list of most common values and histogram buckets, so skewed or high-cardinality columns get poor estimates. Raising it per column (`ALTER TABLE … ALTER COLUMN … SET STATISTICS 1000`) improves estimates at the cost of slower ANALYZE and planning.
+
+   </details>
 
 ---
 

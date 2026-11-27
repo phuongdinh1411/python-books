@@ -2,6 +2,28 @@
 
 > **Duration:** 1 week | **Priority:** 🟡 Medium-High
 
+## In 60 seconds
+
+- **Medallion layers:** Bronze = raw, append-only, replayable; Silver = cleaned and deduplicated, one row per entity; Gold = business aggregates.
+- **Delta Lake = Parquet files + a transaction log** (`_delta_log`): atomic commits, MERGE, time travel, and schema enforcement, with optimistic concurrency between writers.
+- **CDC (Debezium)** reads the database's WAL and emits insert/update/delete events with before/after images. Apply the latest event per key (ordered by LSN) in one guarded MERGE.
+- **Small files hurt reads:** compact with OPTIMIZE; delete unreferenced files with VACUUM after a retention period.
+- **Quality gates between layers:** quarantine bad rows instead of silently dropping them.
+
+**Do not confuse**
+
+| Pair | Difference |
+|---|---|
+| `VACUUM` vs `OPTIMIZE` (Delta) | Deletes files no longer referenced and older than retention vs compacts small files into larger ones. |
+| Time travel vs backup | Only as far back as VACUUM retention allows vs an independent copy. |
+| CDC vs `updated_at` batch extraction | Log-based, sees every change including deletes vs a periodic query that misses hard deletes and intermediate states. |
+| `mergeSchema` vs `overwriteSchema` | Add new columns on write vs replace the table schema. |
+| Hash vs range partitioning | Even spread, point lookups vs contiguous ranges, range scans and retention. |
+
+**Priority:** Must — Sections 1, 2, 3 · Should — 4, 6 · Later — 5, 7
+
+> **Say this in the interview:** "I apply CDC as the latest event per key by LSN in one MERGE, guarded so replays are no-ops. That makes Silver idempotent and delete-aware."
+
 ---
 
 ## 🎯 Learning Objectives
@@ -563,18 +585,79 @@ Write checks for: not_null, unique, range, referential integrity.
 
 ---
 
-## ✅ Self-Check Questions
+## ✅ Interview Q&A
+
+Answer aloud first, then open the answer.
 
 1. What are the Bronze/Silver/Gold layers of a data lake?
+   <details><summary>Answer</summary>
+
+   Bronze holds data exactly as received, append-only, so it can be replayed. Silver holds cleaned, typed, deduplicated data: one row per entity. Gold holds business-level aggregates and marts. Each layer can be rebuilt from the one below.
+
+   </details>
+
 2. What is Delta Lake and what ACID guarantees does it provide?
+   <details><summary>Answer</summary>
+
+   An open table format: Parquet data files plus a JSON transaction log with periodic Parquet checkpoints. Each commit is one atomic log entry, so readers always see a complete snapshot (atomicity, snapshot isolation). Concurrent writers use optimistic concurrency with conflict detection; schema enforcement keeps data consistent; committed files are durable in object storage.
+
+   </details>
+
 3. What is a MERGE operation in Delta Lake?
+   <details><summary>Answer</summary>
+
+   An atomic upsert/delete from a source into a target by a match condition, with `whenMatched` update/delete clauses and `whenNotMatched` insert clauses, in one commit. The source must have at most one row per target row, so deduplicate it first.
+
+   </details>
+
 4. What is CDC and what does Debezium capture?
+   <details><summary>Answer</summary>
+
+   Change Data Capture: streaming row-level changes out of a database. Debezium reads the transaction log (PostgreSQL WAL through logical decoding, MySQL binlog) and emits one event per insert, update, or delete with before/after images, the operation, and source metadata (LSN, transaction id, timestamp). It can start with an initial snapshot.
+
+   </details>
+
 5. What is WAL (Write-Ahead Log)?
+   <details><summary>Answer</summary>
+
+   The log where the database records every change before applying it to data files. It is used for crash recovery (replay), replication, and point-in-time recovery; logical decoding of the WAL powers CDC.
+
+   </details>
+
 6. How does time travel work in Delta Lake?
+   <details><summary>Answer</summary>
+
+   Every commit creates a new table version in the log. `versionAsOf` or `timestampAsOf` rebuilds the file list for that version. It works only while those old files exist: VACUUM deletes them after the retention period (7 days by default).
+
+   </details>
+
 7. What is partition pruning in a data lake?
+   <details><summary>Answer</summary>
+
+   Skipping directories or files based on partition values in the filter: `WHERE date = '2024-01-15'` reads only that date's folder. Delta and Parquet add data skipping inside partitions using min/max statistics.
+
+   </details>
+
 8. What is schema evolution and why is it tricky?
+   <details><summary>Answer</summary>
+
+   Changing a table's schema over time (add, rename, or drop columns, widen types) while existing data stays readable. It is tricky because old files lack new columns, renames break name-based assumptions, some type changes require rewrites, and downstream consumers break. Use compatibility rules (e.g. only add nullable columns) and versioned contracts.
+
+   </details>
+
 9. What is a data quality checkpoint?
+   <details><summary>Answer</summary>
+
+   A validation step between pipeline stages (row counts, null and uniqueness checks, value ranges, freshness) that stops the pipeline or quarantines bad rows before they spread downstream.
+
+   </details>
+
 10. When would you use hash partitioning vs range partitioning?
+   <details><summary>Answer</summary>
+
+   Hash partitioning spreads keys evenly: good for point lookups and avoiding hot spots (e.g. `user_id`), bad for range scans. Range partitioning keeps contiguous key ranges together: good for range queries and time-based retention (e.g. `date`), but all new writes can hit the latest range.
+
+   </details>
 
 ---
 

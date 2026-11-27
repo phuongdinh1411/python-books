@@ -2,6 +2,28 @@
 
 > **Duration:** 2 weeks | **Priority:** 🔴 Critical — foundation for everything
 
+## In 60 seconds
+
+- **Logical order:** FROM/JOIN → WHERE → GROUP BY → HAVING → SELECT (window functions run here) → DISTINCT → ORDER BY → LIMIT. That is why you cannot filter a window function in WHERE: compute it in a CTE, filter outside.
+- **NULL means unknown:** `= NULL` is never true, `COUNT(col)` skips NULLs, and `NOT IN (subquery)` returns nothing if the subquery yields a NULL.
+- **Window functions** add a per-row value computed over a partition without collapsing rows: ranking, running totals, `LAG`/`LEAD`.
+- **Patterns to know cold:** top-N per group, latest row per key, running totals, period-over-period with `LAG`, gaps-and-islands (date − `ROW_NUMBER()`), funnels and retention.
+- A `LEFT JOIN` with a WHERE filter on the right table silently becomes an inner join; put that condition in `ON`.
+
+**Do not confuse**
+
+| Pair | Difference |
+|---|---|
+| `WHERE` vs `HAVING` | Filters rows before grouping vs filters groups after aggregation. |
+| `ROW_NUMBER` / `RANK` / `DENSE_RANK` | With ties: 1,2,3,4 / 1,1,3,4 / 1,1,2,3. |
+| `UNION` vs `UNION ALL` | Removes duplicates (sort or hash) vs just appends. |
+| `ROWS` vs `RANGE` frame | Physical rows vs peer values; the default frame with `ORDER BY` is `RANGE … CURRENT ROW`, which includes ties. |
+| `NOT IN` vs `NOT EXISTS` | Breaks when the subquery returns a NULL vs NULL-safe. |
+
+**Priority:** Must — Sections 1–6 · Should — 7, 9, 10, 11 · Later — 8
+
+> **Say this in the interview:** "I write it as CTEs: filter, rank with `ROW_NUMBER()` over the partition, then keep `rn = 1` — and I check how NULLs and ties behave."
+
 ---
 
 ## 🎯 Learning Objectives
@@ -752,18 +774,79 @@ between consecutive orders.
 
 ---
 
-## ✅ Self-Check Questions
+## ✅ Interview Q&A
+
+Answer aloud first, then open the answer.
 
 1. What is the difference between WHERE and HAVING?
+   <details><summary>Answer</summary>
+
+   WHERE filters individual rows before grouping and cannot use aggregates. HAVING filters groups after aggregation and can (`HAVING COUNT(*) > 5`).
+
+   </details>
+
 2. When should you use EXISTS instead of IN?
+   <details><summary>Answer</summary>
+
+   The important difference is NULL handling: use `NOT EXISTS` instead of `NOT IN` when the subquery can return NULL, because `NOT IN` then returns no rows. For performance, modern planners usually turn both `IN` and `EXISTS` into semi-joins, so they are often identical; `EXISTS` can stop at the first match in a correlated check.
+
+   </details>
+
 3. What is the difference between RANK, DENSE_RANK, and ROW_NUMBER?
+   <details><summary>Answer</summary>
+
+   They differ only on ties. `ROW_NUMBER` gives unique numbers 1,2,3,4 (ties broken arbitrarily unless the ORDER BY is unique). `RANK` gives 1,1,3,4 with gaps. `DENSE_RANK` gives 1,1,2,3 without gaps.
+
+   </details>
+
 4. What does PARTITION BY do in a window function?
+   <details><summary>Answer</summary>
+
+   It splits rows into groups, and the window function restarts for each group. Like GROUP BY, but every row is kept.
+
+   </details>
+
 5. Why is `COUNT(col)` different from `COUNT(*)`?
+   <details><summary>Answer</summary>
+
+   `COUNT(*)` counts rows. `COUNT(col)` counts rows where `col` is not NULL.
+
+   </details>
+
 6. What does a recursive CTE need to work correctly?
+   <details><summary>Answer</summary>
+
+   An anchor (non-recursive) query, `UNION ALL`, and a recursive query that references the CTE and eventually returns no rows (a termination condition). For graphs, also prevent cycles: track the path, cap the depth, or use PostgreSQL 14's `CYCLE` clause.
+
+   </details>
+
 7. When would you use UNION ALL instead of UNION?
+   <details><summary>Answer</summary>
+
+   When duplicates are impossible or wanted. `UNION ALL` just appends; `UNION` must deduplicate the whole result with a sort or hash.
+
+   </details>
+
 8. What is the ROWS BETWEEN clause in a window function?
+   <details><summary>Answer</summary>
+
+   It defines the window frame in physical rows around the current row, e.g. `ROWS BETWEEN 6 PRECEDING AND CURRENT ROW` for a 7-row moving average. Without it, an ordered window uses `RANGE UNBOUNDED PRECEDING … CURRENT ROW`, which also includes every row tied with the current one.
+
+   </details>
+
 9. What is a correlated subquery and when is it slow?
+   <details><summary>Answer</summary>
+
+   A subquery that references the outer query's columns, so logically it runs once per outer row. It is slow when the planner cannot turn it into a join and the inner lookup is not indexed: cost ≈ outer rows × inner cost. Rewrite it as a JOIN, `LATERAL`, or a window function.
+
+   </details>
+
 10. What does COALESCE do?
+   <details><summary>Answer</summary>
+
+   Returns its first non-NULL argument, e.g. `COALESCE(discount, 0)` for a default.
+
+   </details>
 
 ---
 

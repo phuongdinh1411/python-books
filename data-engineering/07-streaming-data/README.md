@@ -2,6 +2,28 @@
 
 > **Duration:** 2 weeks | **Priority:** 🔴 Critical
 
+## In 60 seconds
+
+- **A Kafka topic is a partitioned, replicated, append-only log.** Order is guaranteed only within a partition, and the message key picks the partition.
+- **Consumer group:** each partition is read by exactly one consumer in the group, so parallelism ≤ partition count. Offsets are tracked per group.
+- **Default guarantee is at-least-once:** process, then commit, and make the write idempotent. Exactly-once exists only for Kafka→Kafka with transactions; external sinks need idempotent writes or offsets stored with the results.
+- **Lag** is how far a group is behind. Alert on it; scale consumers up to the partition count.
+- **Spark Structured Streaming** runs micro-batches. The checkpoint stores offsets and state; a watermark bounds state for late events.
+
+**Do not confuse**
+
+| Pair | Difference |
+|---|---|
+| Partition vs replica | Unit of parallelism and ordering vs copy for durability. |
+| Idempotent producer vs exactly-once | No duplicates from *producer retries* vs transactional read-process-write. |
+| Tumbling vs sliding vs session window | Fixed, non-overlapping vs fixed and overlapping vs closes after a gap of inactivity. |
+| Event time vs processing time | When it happened vs when the system saw it. |
+| Consumer commit vs producer `acks=all` | Records consumer progress vs waits for in-sync replicas before confirming a write. |
+
+**Priority:** Must — Sections 1, 2, 3 · Should — 4, 5, 7 · Later — 6
+
+> **Say this in the interview:** "Kafka gives at-least-once by default, so I commit offsets only after the write succeeds and make the write idempotent on a business key. Exactly-once is real only inside Kafka with transactions."
+
 ---
 
 ## 🎯 Learning Objectives
@@ -657,18 +679,79 @@ if any partition's lag exceeds 10,000 messages.
 
 ---
 
-## ✅ Self-Check Questions
+## ✅ Interview Q&A
+
+Answer aloud first, then open the answer.
 
 1. What is a Kafka partition and what determines max parallelism?
+   <details><summary>Answer</summary>
+
+   An ordered, append-only log that is one shard of a topic, stored on a leader broker and replicated to followers. Messages with the same key go to the same partition, which preserves per-key order. Maximum parallelism inside one consumer group equals the partition count; extra consumers sit idle.
+
+   </details>
+
 2. What is a consumer group?
+   <details><summary>Answer</summary>
+
+   Consumers sharing a `group.id` divide a topic's partitions among themselves: each partition goes to exactly one member, and offsets are stored per group. Different groups read the same topic independently.
+
+   </details>
+
 3. What is the difference between at-least-once and exactly-once delivery?
+   <details><summary>Answer</summary>
+
+   At-least-once: every message is processed, possibly more than once (e.g. a crash after processing but before the commit). Exactly-once: each message's *effect* appears once. Kafka provides that only for read-process-write inside Kafka (idempotent producer + transactions + `read_committed` consumers). For databases and APIs you need idempotent writes or offsets committed atomically with the results.
+
+   </details>
+
 4. What is consumer lag and why does it matter?
+   <details><summary>Answer</summary>
+
+   The gap between a partition's latest offset and the group's committed offset: messages not processed yet. Growing lag means consumers cannot keep up, so data gets stale, and if lag exceeds retention, unread messages are deleted.
+
+   </details>
+
 5. What is a watermark in Spark Structured Streaming?
+   <details><summary>Answer</summary>
+
+   A moving threshold on event time: the maximum event time seen minus an allowed delay. Windows older than the watermark can be finalized and their state dropped, and data older than it may be ignored. It bounds state and decides when append-mode results are emitted.
+
+   </details>
+
 6. What is the difference between a tumbling and sliding window?
+   <details><summary>Answer</summary>
+
+   Tumbling windows have a fixed size and do not overlap, so each event is in exactly one window (1-minute bars). Sliding windows have a slide smaller than their size, so they overlap and an event belongs to several (a 5-minute window every minute).
+
+   </details>
+
 7. Why should you set `enable.auto.commit = false`?
+   <details><summary>Answer</summary>
+
+   Auto-commit commits offsets in the background on a timer, whether or not processing finished. A crash can then lose messages (committed but never processed) or reprocess them. Committing manually after a successful write gives at-least-once with a known boundary.
+
+   </details>
+
 8. What is a checkpoint in Spark Streaming?
+   <details><summary>Answer</summary>
+
+   A directory on reliable storage where the query keeps source offsets, a write-ahead log of planned batches, and operator state. On restart the query resumes from it. It belongs to one query; changing the query's shape can make it incompatible.
+
+   </details>
+
 9. What does `outputMode("update")` vs `"append"` vs `"complete"` mean?
+   <details><summary>Answer</summary>
+
+   `append`: emit only rows that are final (for aggregations this requires a watermark). `update`: emit rows that changed since the last trigger. `complete`: emit the whole result table every trigger (aggregations only; state keeps growing).
+
+   </details>
+
 10. What is a rebalance and what triggers it?
+   <details><summary>Answer</summary>
+
+   Reassigning partitions among group members. Triggers: a consumer joins, leaves, or crashes; it misses heartbeats (`session.timeout.ms`); processing between polls exceeds `max.poll.interval.ms`; or the partition count changes. Eager rebalancing pauses the whole group; the cooperative-sticky assignor moves only the partitions that must move.
+
+   </details>
 
 ---
 

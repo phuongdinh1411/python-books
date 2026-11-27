@@ -2,6 +2,28 @@
 
 > **Duration:** 2 weeks | **Priority:** 🔴 Critical
 
+## In 60 seconds
+
+- **MVCC:** an UPDATE writes a new row version; readers use a snapshot and never block writers. Old versions (dead tuples) are reclaimed by VACUUM, so autovacuum health is part of performance (and prevents transaction-ID wraparound).
+- **Index choice:** B-tree by default (equality, range, sort); GIN for "contains" (jsonb, arrays, full-text, trigram); BRIN for huge tables ordered by insertion time; partial and expression indexes for specific predicates.
+- **`EXPLAIN (ANALYZE, BUFFERS)`:** compare estimated vs actual rows (a large gap means bad statistics); buffers show cache hits vs disk reads.
+- **Each connection is a process:** use a pooler (PgBouncer in transaction mode) instead of raising `max_connections`.
+- **Locks:** find blockers with `pg_stat_activity` + `pg_blocking_pids()`; keep transactions short; set `lock_timeout` for DDL.
+
+**Do not confuse**
+
+| Pair | Difference |
+|---|---|
+| `VACUUM` vs `VACUUM FULL` | Marks dead space reusable, runs alongside traffic vs rewrites the table under an exclusive lock. |
+| `->` vs `->>` | Returns `jsonb` vs returns `text`. |
+| `EXPLAIN` vs `EXPLAIN ANALYZE` | Estimates only vs actually runs the query (wrap writes in a transaction and roll back). |
+| Streaming vs logical replication | Physical WAL copy of the whole cluster, read-only replicas vs per-table row changes, cross-version, the basis of CDC. |
+| `json` vs `jsonb` | Text kept as written vs parsed binary, indexable, duplicate keys removed. |
+
+**Priority:** Must — Sections 1, 2, 3, 7 · Should — 4, 5, 8 · Later — 6 (see [MySQL vs PostgreSQL](../mysql-vs-postgresql/README.md))
+
+> **Say this in the interview:** "Postgres uses MVCC, so readers don't block writers, but every update leaves a dead tuple that autovacuum must clean. I read `EXPLAIN (ANALYZE, BUFFERS)` by comparing estimated and actual rows."
+
 ---
 
 ## 🎯 Learning Objectives
@@ -663,18 +685,79 @@ run VACUUM, and verify cleanup in `pg_stat_user_tables`.
 
 ---
 
-## ✅ Self-Check Questions
+## ✅ Interview Q&A
+
+Answer aloud first, then open the answer.
 
 1. What is MVCC and what problem does it solve?
+   <details><summary>Answer</summary>
+
+   Multi-Version Concurrency Control. Each write creates a new row version tagged with transaction IDs, and each transaction reads from a snapshot of committed versions. Readers and writers do not block each other, and every query sees a consistent snapshot.
+
+   </details>
+
 2. What is a dead tuple and how is it reclaimed?
+   <details><summary>Answer</summary>
+
+   A row version that no transaction can see any more (replaced or deleted by a committed transaction, with no older snapshot still open). VACUUM, usually autovacuum, marks its space reusable. The space returns to the OS only with `VACUUM FULL` or `pg_repack` (or when empty pages at the end of the table are truncated).
+
+   </details>
+
 3. When should you use GIN vs B-tree indexes?
+   <details><summary>Answer</summary>
+
+   B-tree for equality, ranges, ORDER BY, and uniqueness on scalar columns. GIN for values containing many keys: jsonb containment (`@>`), arrays, full-text `tsvector`, trigram similarity. GIN indexes are larger and slower to update.
+
+   </details>
+
 4. What is a partial index and when would you use one?
+   <details><summary>Answer</summary>
+
+   An index with a WHERE clause, covering only some rows, e.g. `CREATE INDEX ON jobs (run_at) WHERE status = 'pending'`. Use it when queries target a small, well-defined subset: the index is smaller and faster. The predicate must be immutable, so no `NOW()`.
+
+   </details>
+
 5. What does `EXPLAIN (ANALYZE, BUFFERS)` tell you that `EXPLAIN` alone doesn't?
+   <details><summary>Answer</summary>
+
+   Actual time and row counts per plan node next to the estimates, loop counts, and with BUFFERS the shared-buffer hits vs reads (cache vs disk) and temp-file usage. Plain EXPLAIN shows only the plan and its estimates.
+
+   </details>
+
 6. What is partition pruning and what enables it?
+   <details><summary>Answer</summary>
+
+   The planner skips partitions whose bounds cannot match the query. It needs a filter on the partition key with constants or parameters (pruned at plan or execution time). Wrapping the key column in a function prevents it.
+
+   </details>
+
 7. What is TOAST and when does PostgreSQL use it?
+   <details><summary>Answer</summary>
+
+   The Oversized-Attribute Storage Technique: values above about 2 KB are compressed and/or moved to a side table so the main row stays small. Selecting large columns you do not need costs extra fetches.
+
+   </details>
+
 8. What does `pg_stat_user_tables` track?
+   <details><summary>Answer</summary>
+
+   Per-table counters: sequential vs index scans, rows inserted/updated/deleted, live and dead tuples, and last (auto)vacuum and (auto)analyze times. Use it to spot missing indexes (many sequential scans on a big table) and vacuum lag (many dead tuples).
+
+   </details>
+
 9. What is the difference between `->>` and `->` in JSONB queries?
+   <details><summary>Answer</summary>
+
+   `->` returns `jsonb`, so you can keep navigating; `->>` returns `text`, for comparisons and output. Example: `data->'user'->>'email'`.
+
+   </details>
+
 10. Why use PgBouncer instead of increasing `max_connections`?
+   <details><summary>Answer</summary>
+
+   Every connection is an OS process with its own memory, so thousands of mostly idle connections waste memory and add contention. PgBouncer multiplexes many client connections onto a few server connections. Caveat in transaction mode: session state (`SET`, session advisory locks, `LISTEN`) does not carry over between transactions.
+
+   </details>
 
 ---
 

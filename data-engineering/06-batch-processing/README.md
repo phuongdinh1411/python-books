@@ -2,6 +2,28 @@
 
 > **Duration:** 2 weeks | **Priority:** 🔴 Critical
 
+## In 60 seconds
+
+- **Spark:** the driver plans; executors run one task per partition. Transformations are lazy; an action triggers a job, split into stages at shuffle boundaries.
+- **Shuffles are the main cost** (serialization, disk, network): filter and select early, broadcast small tables, avoid unnecessary `repartition`.
+- **Skew:** one key holds most rows, so one task runs far longer. Spot it in the Spark UI (max vs median task time); fix with AQE skew-join handling, salting, or treating hot keys separately.
+- **Prefer built-in functions.** Python UDFs ship every row to a Python worker; Pandas UDFs batch rows through Arrow.
+- **Polars** for single-machine data: no cluster overhead.
+
+**Do not confuse**
+
+| Pair | Difference |
+|---|---|
+| Transformation vs action | Builds the plan (`filter`, `join`) vs runs it (`count`, `write`). |
+| Narrow vs wide transformation | No data movement vs requires a shuffle. |
+| `repartition` vs `coalesce` | Full shuffle to n even partitions vs merge partitions without a shuffle (decrease only). |
+| `cache` vs `checkpoint` | Keeps data and lineage vs writes data out and truncates lineage. |
+| Python UDF vs Pandas UDF | Row at a time through pickling vs Arrow batches into pandas. |
+
+**Priority:** Must — Sections 1, 2, 3 · Should — 4, 5 · Later — 6
+
+> **Say this in the interview:** "I look for shuffles and skew first: filter and project early, broadcast the small side, and check the Spark UI for one task much slower than the median."
+
 ---
 
 ## 🎯 Learning Objectives
@@ -537,18 +559,79 @@ Benchmark and compare memory usage and execution time.
 
 ---
 
-## ✅ Self-Check Questions
+## ✅ Interview Q&A
+
+Answer aloud first, then open the answer.
 
 1. What is lazy evaluation in Spark?
+   <details><summary>Answer</summary>
+
+   Transformations (`select`, `filter`, `join`) only build a logical plan; nothing runs until an action (`count`, `collect`, `write`). That lets the Catalyst optimizer rewrite the whole plan: push filters down, prune columns, pick join strategies.
+
+   </details>
+
 2. What is a shuffle and why is it expensive?
+   <details><summary>Answer</summary>
+
+   Redistributing rows across executors by key so equal keys end up together, which `groupBy`, joins, `distinct`, and `repartition` need. Rows are serialized, written to local disk, sent over the network, and read back, and the shuffle is a stage boundary.
+
+   </details>
+
 3. When should you use a broadcast join?
+   <details><summary>Answer</summary>
+
+   When one side fits in each executor's memory. Spark does it automatically below `spark.sql.autoBroadcastJoinThreshold` (10 MB by default), and you can hint `broadcast(df)` for larger small tables. The small table is copied to every executor, so the large side is not shuffled.
+
+   </details>
+
 4. What is partition skew and how do you detect it?
+   <details><summary>Answer</summary>
+
+   A few keys or partitions hold far more data than the rest, so their tasks take much longer. Detect it in the Spark UI's stage task metrics (max vs median duration and shuffle read) or with `groupBy(key).count()`. Fix it with AQE skew-join handling, salting the hot keys, or broadcasting.
+
+   </details>
+
 5. Why are regular Python UDFs slow in Spark?
+   <details><summary>Answer</summary>
+
+   Each row is pickled from the JVM to a Python worker and back, one at a time, and the function is a black box to Catalyst, so no filter pushdown or code generation through it.
+
+   </details>
+
 6. What is the difference between `repartition` and `coalesce`?
+   <details><summary>Answer</summary>
+
+   `repartition(n)` performs a full shuffle into exactly n roughly equal partitions (up or down, optionally by column). `coalesce(n)` merges existing partitions without a shuffle (down only): cheap, but partitions can end up uneven.
+
+   </details>
+
 7. When would you use Polars instead of Spark?
+   <details><summary>Answer</summary>
+
+   When the data fits on one machine (roughly up to tens of GB, more with lazy streaming execution): faster startup, lower cost, simpler operations. Use Spark when data or compute needs a cluster, or the platform is already Spark.
+
+   </details>
+
 8. What does `explain(mode="formatted")` show?
+   <details><summary>Answer</summary>
+
+   The physical plan in readable sections: scans with pushed filters and pruned columns, exchanges (shuffles), join strategies (`BroadcastHashJoin` vs `SortMergeJoin`), and code-generated stages.
+
+   </details>
+
 9. What is a Pandas UDF?
+   <details><summary>Answer</summary>
+
+   A vectorized UDF. Spark sends batches through Apache Arrow and the function works on pandas Series or DataFrames, removing most per-row overhead. For per-group logic use `groupBy(...).applyInPandas(fn, schema)`.
+
+   </details>
+
 10. What is the Catalyst optimizer?
+   <details><summary>Answer</summary>
+
+   Spark SQL's optimizer. It analyzes the logical plan, applies rules (predicate pushdown, column pruning, constant folding) and cost-based choices (join reordering with statistics), then produces a physical plan that Tungsten compiles into generated code.
+
+   </details>
 
 ---
 

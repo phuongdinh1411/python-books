@@ -1321,18 +1321,79 @@ Insert 1 year of data. Then:
 
 ---
 
-## ✅ Self-Check Questions
+## ✅ Interview Q&A
+
+Answer aloud first, then open the answer.
 
 1. What is the fundamental metadata structure difference between Delta Lake and Iceberg?
+   <details><summary>Answer</summary>
+
+   Delta keeps a sequential transaction log (`_delta_log/` JSON commits plus Parquet checkpoints); the table state is a replay of the log. Iceberg keeps a metadata tree: the catalog points to the current `metadata.json` → a manifest list per snapshot → manifest files with per-file statistics → data files. An Iceberg commit is an atomic swap of the catalog's metadata pointer.
+
+   </details>
+
 2. What is hidden partitioning in Iceberg and why does it matter?
+   <details><summary>Answer</summary>
+
+   Partitions are defined as transforms of columns (`days(ts)`, `bucket(16, id)`), and Iceberg tracks the partition values itself. Queries filter on the raw column (`WHERE ts > …`) and still prune. Users never need to know about, or filter on, a derived partition column, which prevents accidental full scans.
+
+   </details>
+
 3. What is partition evolution and can Delta Lake do it?
+   <details><summary>Answer</summary>
+
+   Changing the partition spec (e.g. monthly → daily) without rewriting existing data: old files keep the old layout, new files use the new one, and query planning handles both. Delta cannot change partitioning in place; you rewrite the table (or use liquid clustering on Databricks instead of partitions).
+
+   </details>
+
 4. What does UniForm (Delta Lake 3.0) enable?
+   <details><summary>Answer</summary>
+
+   Delta writes Iceberg (and Hudi) metadata next to its own log for the same Parquet files, so Iceberg readers such as Snowflake, Trino, or Athena can read the Delta table without copying data. It is for reading; writes still go through Delta.
+
+   </details>
+
 5. Which format has better multi-engine concurrent write support, and why?
+   <details><summary>Answer</summary>
+
+   Usually Iceberg. Commits go through the catalog's atomic compare-and-swap on the metadata pointer, defined in an open spec that many engines implement (Spark, Flink, Trino), with optimistic retries. Multi-engine Delta writes depend on the storage layer's atomic put-if-absent, and fewer engines write Delta natively. The details depend on the catalog and versions you use.
+
+   </details>
+
 6. What is the difference between a Delta Lake checkpoint and an Iceberg manifest rewrite?
+   <details><summary>Answer</summary>
+
+   A Delta checkpoint (every 10 commits by default) consolidates log entries into a Parquet file so readers do not replay every commit. An Iceberg manifest rewrite merges and re-clusters manifest files to speed up query planning. Both maintain metadata only; data files are untouched.
+
+   </details>
+
 7. When would you choose Iceberg over Delta Lake on AWS?
+   <details><summary>Answer</summary>
+
+   When several engines must read and write the same tables (Athena, EMR Spark, Flink, Trino, Snowflake) using AWS Glue or S3 Tables' native Iceberg support, and you are not committed to Databricks.
+
+   </details>
+
 8. What is Project Nessie and what Git concept does it bring to data lakes?
+   <details><summary>Answer</summary>
+
+   A transactional catalog for Iceberg with Git-like branches, tags, and commits across many tables. Example: branch, run ETL on the branch, validate, then merge atomically — a multi-table transaction and an isolated sandbox.
+
+   </details>
+
 9. What is PyIceberg and when would you use it over PySpark?
+   <details><summary>Answer</summary>
+
+   A Python library that reads and writes Iceberg tables through the catalog without a JVM or Spark. Use it for small scans into Arrow, pandas, or DuckDB, metadata inspection, and light appends from services, notebooks, or small jobs.
+
+   </details>
+
 10. What are Iceberg's row-level delete files and why are they faster than Delta's approach?
+   <details><summary>Answer</summary>
+
+   In merge-on-read mode, a row-level delete or update writes small delete files (position deletes: file + row position; equality deletes: key values) instead of rewriting whole data files. Readers apply them at scan time until compaction merges them. Writes get faster, reads slower until compaction. Delta now has a similar mechanism (deletion vectors), so the advantage holds mainly against copy-on-write Delta tables.
+
+   </details>
 
 ---
 

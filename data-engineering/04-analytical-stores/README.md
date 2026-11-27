@@ -2,6 +2,27 @@
 
 > **Duration:** 1 week | **Priority:** 🟡 Medium-High
 
+## In 60 seconds
+
+- **Columnar storage** reads only the columns a query needs and compresses well, so scans and aggregations are fast; single-row updates are slow.
+- **Parquet** stores each column in row groups with min/max statistics and dictionary/RLE encoding, so readers skip columns (projection pushdown) and row groups (predicate pushdown).
+- **DuckDB** is an in-process columnar engine ("SQLite for analytics") that queries Parquet, CSV, and DataFrames in place.
+- **Dimensional modeling:** facts hold measures at a declared grain; dimensions describe them; SCD Type 2 keeps history with `valid_from`/`valid_to`.
+- **Cloud warehouses** separate storage from compute (Snowflake virtual warehouses, BigQuery slots).
+
+**Do not confuse**
+
+| Pair | Difference |
+|---|---|
+| OLTP vs OLAP | Many small reads/writes, normalized, row storage vs large scans and aggregations, denormalized, columnar. |
+| Star vs snowflake schema | Denormalized dimensions, one join each vs normalized sub-dimensions, more joins. |
+| SCD Type 1 vs Type 2 | Overwrite the attribute vs insert a new version row. |
+| Partition pruning vs row-group skipping | Skips whole partitions/directories vs skips chunks inside a file by min/max stats. |
+
+**Priority:** Must — Sections 1, 3, 4 · Should — 2, 7 · Later — 5, 6
+
+> **Say this in the interview:** "Columnar formats win on scans because they read only the needed columns and skip row groups by min/max statistics. I model with a fact table at an explicit grain and SCD2 dimensions where history matters."
+
 ---
 
 ## 🎯 Learning Objectives
@@ -579,18 +600,79 @@ Take the e-commerce schema from Pillar 1 and transform it into a star schema:
 
 ---
 
-## ✅ Self-Check Questions
+## ✅ Interview Q&A
+
+Answer aloud first, then open the answer.
 
 1. Why is columnar storage faster for `SELECT AVG(revenue) FROM orders`?
+   <details><summary>Answer</summary>
+
+   Only the `revenue` column is read, not whole rows. Values of one type sit together, compress well, and are processed in vectorized batches. A row store has to read every column of every row.
+
+   </details>
+
 2. What is dictionary encoding in Parquet?
+   <details><summary>Answer</summary>
+
+   Repeated values are replaced by small integer codes pointing into a per-column-chunk dictionary of distinct values. It works best for low-cardinality columns (country, status) and is combined with run-length/bit-packing. Writers fall back to plain encoding if the dictionary grows too large.
+
+   </details>
+
 3. What is a row group and why does its size matter?
+   <details><summary>Answer</summary>
+
+   A horizontal chunk of rows inside a Parquet file, with one column chunk per column and min/max statistics. Larger groups compress better and mean fewer seeks; smaller groups allow finer skipping and parallelism and need less memory per reader. Very small groups add metadata overhead.
+
+   </details>
+
 4. What is partition pruning?
+   <details><summary>Answer</summary>
+
+   Skipping whole partitions (table partitions or directories like `date=2024-01-15/`) whose partition values cannot match the filter, so they are never read.
+
+   </details>
+
 5. What is the difference between a star schema and a snowflake schema?
+   <details><summary>Answer</summary>
+
+   Star: the fact table joins directly to denormalized dimension tables, one join per dimension. Snowflake: dimensions are normalized into sub-dimensions (product → category), with less redundancy but more joins. Star is the usual choice for analytics.
+
+   </details>
+
 6. What is a Slowly Changing Dimension (SCD) Type 2?
+   <details><summary>Answer</summary>
+
+   A dimension that keeps full history. A change inserts a new row with a new surrogate key and `valid_from`/`valid_to` (or `is_current`) and closes the old row, so each fact points to the version that was valid at event time.
+
+   </details>
+
 7. What is a fact table and what does it contain?
+   <details><summary>Answer</summary>
+
+   Measurements of a business process at a declared grain (one row per order line, per trade), with foreign keys to dimensions and numeric measures such as quantity and amount. Common types: transaction, periodic snapshot, accumulating snapshot.
+
+   </details>
+
 8. What makes DuckDB special compared to PostgreSQL?
+   <details><summary>Answer</summary>
+
+   It runs inside your process (no server), uses a columnar, vectorized engine built for analytics, and reads Parquet/CSV/Arrow/pandas in place. PostgreSQL is a client/server row store built for concurrent transactional writes.
+
+   </details>
+
 9. What is Snowflake's Virtual Warehouse and why is it useful?
+   <details><summary>Answer</summary>
+
+   A named compute cluster that runs queries against shared storage. It can be resized, started, and suspended independently; separate warehouses isolate workloads (ETL vs BI), and you pay only while it runs.
+
+   </details>
+
 10. When would you choose columnar storage over row storage?
+   <details><summary>Answer</summary>
+
+   For read-heavy analytics: scans and aggregations over many rows but few columns, append-mostly data, and a need for compression. Use row storage for transactional workloads with point lookups and frequent updates.
+
+   </details>
 
 ---
 

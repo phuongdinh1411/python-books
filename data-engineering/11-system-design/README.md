@@ -5,6 +5,27 @@
 > fault-tolerant systems; event-driven architecture; ETL/ELT pipelines"*.
 > This pillar turns everything in Pillars 1–10 into interview-ready narratives.
 
+## In 60 seconds
+
+- **Framework:** requirements and numbers → API and data model → high-level flow → deep dives (failures, scale) → trade-offs.
+- **Default guarantee:** at-least-once delivery + idempotent writes. Exactly-once holds only inside Kafka with transactions.
+- **Point-in-time correctness:** bitemporal tables (valid time + system time) so a backtest only sees what was known at that moment.
+- **Ordering and duplicates:** partition by instrument for per-key order; deduplicate by `(source, seq_no)`.
+- **Late data:** watermark + correction path; publish provisional results fast and final results when the window closes.
+
+**Do not confuse**
+
+| Pair | Difference |
+|---|---|
+| Valid time vs system time | When a fact was true in the world vs when we recorded it. |
+| Backpressure vs load shedding | Slow the producer or buffer vs deliberately drop work. |
+| Exactly-once delivery vs exactly-once effects | A message is delivered once (rarely achievable end to end) vs duplicates are harmless because writes are idempotent. |
+| Kafka partition vs PostgreSQL partition | Unit of parallelism and ordering vs storage unit for pruning and retention. |
+
+**Priority:** Must — Sections 1, 2, 3, 5, 7 · Should — 4, 6 · Later — extra practice problems
+
+> **Say this in the interview:** "I start with numbers — events per second, payload size, retention. Then: at-least-once with idempotent writes, partition by instrument for ordering, and a bitemporal store so backtests see only what was known at the time."
+
 ---
 
 ## 🎯 Learning Objectives
@@ -912,20 +933,93 @@ Spark vs single-machine, storage tier optimization
 
 ---
 
-## ✅ Self-Check Questions
+## ✅ Interview Q&A
+
+Answer aloud first, then open the answer.
 
 1. What is the difference between ETL and ELT? When would you choose each?
+   <details><summary>Answer</summary>
+
+   ETL transforms in a separate engine before loading; ELT loads raw data and transforms inside the warehouse. Choose ELT for warehouse-centric analytics with SQL transforms and raw-data retention. Choose ETL when data must be masked or filtered before it lands, when transforms do not fit SQL, or when the target cannot do heavy compute.
+
+   </details>
+
 2. What does idempotency mean for a data pipeline? How do you implement it?
+   <details><summary>Answer</summary>
+
+   Re-running produces the same final state. Implement it with deterministic input windows, upserts on a natural key or partition overwrites, deduplication by event id, idempotency keys for external side effects, and processed offsets/batches recorded in the same transaction as the results.
+
+   </details>
+
 3. What is backpressure? How does Kafka handle it naturally?
+   <details><summary>Answer</summary>
+
+   Backpressure is what happens when downstream is slower than upstream: without control, buffers and memory blow up. Kafka consumers pull at their own pace, so unconsumed data simply waits on disk (lag) up to the retention limit, and producers are not slowed by slow consumers. You monitor lag and scale consumers.
+
+   </details>
+
 4. What is look-ahead bias and how does bi-temporal modeling prevent it?
+   <details><summary>Answer</summary>
+
+   Using information in a backtest that was not available at the simulated time (later revisions, restatements, survivorship). Bitemporal modeling stores valid time and system time; querying "as known at T" (`system_start <= T AND system_end > T`) returns only what had been recorded by T.
+
+   </details>
+
 5. What is the Bronze/Silver/Gold (Medallion) architecture?
+   <details><summary>Answer</summary>
+
+   Bronze: raw, append-only, replayable. Silver: cleaned, typed, deduplicated, one row per entity. Gold: business aggregates for consumers. Each layer can be rebuilt from the one below.
+
+   </details>
+
 6. How does `SELECT FOR UPDATE SKIP LOCKED` enable safe distributed dequeue?
+   <details><summary>Answer</summary>
+
+   Each worker runs `SELECT … FOR UPDATE SKIP LOCKED LIMIT n` on pending rows. Rows locked by other workers are skipped instead of waited on, so workers claim disjoint jobs without blocking each other, and the claim (status, lease) is written in the same transaction. Add a lease token so a stale worker cannot overwrite a reclaimed job.
+
+   </details>
+
 7. What is the difference between at-least-once and exactly-once delivery?
+   <details><summary>Answer</summary>
+
+   At-least-once: nothing is lost, duplicates are possible. Exactly-once: each message's effect appears once, which Kafka guarantees only for Kafka→Kafka with transactions. Across system boundaries, use at-least-once with idempotent writes.
+
+   </details>
+
 8. What is partition pruning and what enables it in both Kafka and PostgreSQL?
+   <details><summary>Answer</summary>
+
+   In PostgreSQL the planner skips partitions whose bounds cannot match a filter on the partition key (with constants or parameters). Kafka has no query-time pruning: the closest idea is the message key, which decides the partition, so each consumer reads only the partitions it owns and per-key order is preserved. It cannot skip data by filter.
+
+   </details>
+
 9. How do you design a pipeline to handle schema changes from upstream sources?
+   <details><summary>Answer</summary>
+
+   Schema contracts and compatibility rules: a schema registry enforcing backward-compatible changes (add optional fields). Bronze stores raw data (schema-on-read); Silver enforces the schema and quarantines rows that do not conform. Alert on drift. Additive changes merge automatically; breaking changes get a new versioned topic or table and a coordinated migration.
+
+   </details>
+
 10. A pipeline job fails halfway through a 10M-row load. How do you recover?
+   <details><summary>Answer</summary>
+
+   Make the load restartable and idempotent. Load in chunks over a deterministic range (id or time) and record finished chunks in a checkpoint table, or write to a staging table/partition and swap it in atomically. On restart, skip finished chunks and redo the failed one with upserts: no duplicates, no manual cleanup.
+
+   </details>
+
 11. What is the CAP theorem? Where does Kafka sit?
+   <details><summary>Answer</summary>
+
+   During a network partition a system must choose consistency (reads see the latest write, or get an error) or availability (every request gets a non-error answer). Kafka's position depends on configuration: with `acks=all`, `min.insync.replicas=2`, and unclean leader election off, it chooses consistency, rejecting writes when too few replicas are in sync. With `acks=1` or unclean election on, it chooses availability and can lose acknowledged messages. PACELC adds the normal-case trade-off: latency vs consistency.
+
+   </details>
+
 12. How do you fan-out computed results to 50 downstream consumers efficiently?
+   <details><summary>Answer</summary>
+
+   Publish results once to a Kafka output topic; each downstream service reads it with its own consumer group and offsets, so adding a consumer affects neither producers nor other consumers. For request/response access, serve the latest values from a cache (e.g. Redis) or push them through a WebSocket gateway instead of 50 services polling the source.
+
+   </details>
 
 ---
 

@@ -2,6 +2,27 @@
 
 > **Duration:** 2 weeks | **Priority:** 🔴 Critical
 
+## In 60 seconds
+
+- **ELT** loads raw data into the warehouse and transforms it there with SQL (dbt). **ETL** transforms first, which is needed when data must be masked or cleaned before it lands.
+- **Idempotent tasks:** re-running a task for the same interval gives the same result. Write with partition overwrite or an upsert on the natural key, never a blind append.
+- **Airflow schedules data intervals.** The run for `[start, end)` executes after `end`; tasks read `data_interval_start/end`, never `now()`.
+- **dbt:** models are SELECTs, `ref()` builds the DAG, tests guard keys and values, incremental models merge on `unique_key`, snapshots implement SCD2.
+- **Backfills** reuse the same idempotent tasks; limit `max_active_runs` to protect the source.
+
+**Do not confuse**
+
+| Pair | Difference |
+|---|---|
+| Logical date vs run time | The interval the run is *about* vs when it actually executes. |
+| XCom vs data passing | Small metadata (paths, counts) vs datasets, which belong in storage. |
+| Full refresh vs incremental | Rebuild everything vs merge only changed rows. |
+| `catchup` vs backfill | Scheduler automatically creates missed intervals vs you run a range explicitly. |
+
+**Priority:** Must — Sections 1, 2, 3 · Should — 4, 5, 6 · Later — 7
+
+> **Say this in the interview:** "Every task is idempotent for its data interval — partition overwrite or upsert on a natural key — so retries and backfills are safe."
+
 ---
 
 ## 🎯 Learning Objectives
@@ -721,18 +742,79 @@ Verify the target table has the same number of rows (upsert, not append).
 
 ---
 
-## ✅ Self-Check Questions
+## ✅ Interview Q&A
+
+Answer aloud first, then open the answer.
 
 1. What is the difference between ETL and ELT?
+   <details><summary>Answer</summary>
+
+   ETL transforms data in a separate engine before loading it into the target. ELT loads raw data first and transforms it inside the warehouse with SQL. ELT keeps the raw data for reprocessing and uses warehouse compute; ETL is used when data must be cleaned or masked before it lands.
+
+   </details>
+
 2. What does idempotency mean for a pipeline?
+   <details><summary>Answer</summary>
+
+   Running the same task for the same input or interval any number of times leaves the target exactly as one run would: no duplicates, no double counting. You get it from deterministic inputs (interval bounds, not `now()`) and overwrite-partition or upsert writes.
+
+   </details>
+
 3. What is Airflow's `data_interval_start`?
+   <details><summary>Answer</summary>
+
+   The inclusive start of the data interval a run covers. For a daily DAG, the run for 2024-01-15 has start 2024-01-15T00:00 and end 2024-01-16T00:00, and it executes after the end.
+
+   </details>
+
 4. What does `catchup=False` do?
+   <details><summary>Answer</summary>
+
+   The scheduler does not create runs for past intervals between `start_date` (or the last run) and now; only the most recent interval is scheduled. You can still backfill explicitly.
+
+   </details>
+
 5. What is an incremental dbt model?
+   <details><summary>Answer</summary>
+
+   A model that, after its first build, processes only new or changed rows (filtered inside `is_incremental()`, e.g. `updated_at >= max(updated_at)` in the target) and merges them into the existing table. A `unique_key` makes reruns upserts instead of duplicates.
+
+   </details>
+
 6. What is `{{ ref() }}` in dbt?
+   <details><summary>Answer</summary>
+
+   A reference to another model. dbt resolves it to the right schema and table for the target environment and uses it to build the dependency graph (run order and lineage).
+
+   </details>
+
 7. What is a dbt source test?
+   <details><summary>Answer</summary>
+
+   Tests declared in YAML on a `source`, i.e. a raw table loaded outside dbt: `not_null`, `unique`, and freshness (`loaded_at_field` with warn/error thresholds). They catch upstream problems before any model is built.
+
+   </details>
+
 8. How does `ON CONFLICT DO UPDATE` enable idempotent loads?
+   <details><summary>Answer</summary>
+
+   If the key already exists, the row is updated instead of failing or duplicating, so loading the same batch twice leaves the same table. It needs a unique constraint on the natural key. Add `WHERE target.updated_at < EXCLUDED.updated_at` so older data never overwrites newer data.
+
+   </details>
+
 9. What is XCom in Airflow?
+   <details><summary>Answer</summary>
+
+   Airflow's way to pass small values between tasks through its metadata database (TaskFlow return values use it). Use it for metadata such as paths and counts, not datasets.
+
+   </details>
+
 10. When would you use a full refresh vs incremental load?
+   <details><summary>Answer</summary>
+
+   Full refresh when the table is small, the logic changed (history must be recomputed), or the source cannot identify changes (hard deletes, no reliable `updated_at`). Incremental when the table is large and the source exposes reliable change markers; schedule an occasional full refresh to correct drift.
+
+   </details>
 
 ---
 
