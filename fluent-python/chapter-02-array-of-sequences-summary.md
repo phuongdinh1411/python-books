@@ -7,7 +7,7 @@ Python's sequence types share a rich common interface. Choosing the right sequen
 
 | Category | Types | Key property |
 |---|---|---|
-| **Container** | `list`, `tuple`, `deque`, `collections.deque` | Hold references to objects of any type |
+| **Container** | `list`, `tuple`, `collections.deque` | Hold references to objects of any type |
 | **Flat** | `str`, `bytes`, `bytearray`, `array.array`, `memoryview` | Store values contiguously in memory (more compact) |
 | **Mutable** | `list`, `bytearray`, `array.array`, `deque` | Can be changed in place |
 | **Immutable** | `tuple`, `str`, `bytes` | Cannot be changed after creation |
@@ -70,7 +70,7 @@ board = [['_'] * 3 for _ in range(3)]
 t = (1, 2, [30, 40])
 t[2] += [50, 60]  # raises TypeError — but also modifies t[2] in-place!
 ```
-The in-place `+=` on the list succeeds, but assigning back to the tuple position fails. Avoid mutable items inside tuples.
+The in-place `+=` on the list succeeds, but assigning back to the tuple position fails. A failed compound operation can leave state changed. Mutable items inside tuples are legal; use them only when that sharing is intentional.
 
 ## `list.sort` vs `sorted`
 - `list.sort()` sorts **in place**, returns `None`
@@ -84,6 +84,99 @@ The in-place `+=` on the list succeeds, but assigning back to the tuple position
 | `memoryview` | Need to inspect/edit bytes of another object without copying |
 | `numpy.ndarray` | Numerical computing, matrix operations |
 | `collections.deque` | Fast O(1) appends/pops from both ends |
+
+## Choosing by operations
+
+A list slice copies references, not the referenced objects. A `memoryview` slice shares the underlying buffer. This affects both mutation and lifetime: a tiny view can keep a large buffer alive.
+
+`deque` is useful for end operations, but middle indexing is O(n) and it does not support ordinary slicing. A bounded `deque(maxlen=n)` discards items from the opposite end when full, which suits rolling histories but may silently lose queued work.
+
+Both sorting APIs are stable: equal sort keys retain their input order. A `key` function is evaluated once per item for that sort. Use tuple keys for multi-field sorting instead of repeatedly recomputing comparisons.
+
+Sequence patterns do not match arbitrary iterators, nor `str`, `bytes`, or `bytearray`. Unpacking accepts iterables more broadly than sequence pattern matching does.
+
+## Unpacking, buffer views, and specialized sequence operations
+
+- A Cartesian-product comprehension such as `[(color, size) for color in colors for size in sizes]` follows the same nesting order as two `for` loops. Swapping the clauses changes output order. Comprehension loop variables do not leak into the enclosing scope; assignment expressions have different binding rules.
+- Unpacking also works in calls and literals: `f(*first, *second)` and `[*first, *second]`. Assignment targets allow one starred target at each nesting level; this is distinct from multiple starred expansions in calls.
+- `a[i, j]` passes a tuple of indexes to `__getitem__`; `a[m:n, ...]` passes a tuple containing a `slice` and `Ellipsis`. NumPy interprets these multidimensional selections; ordinary lists do not.
+- `array` supports packed binary I/O with `tofile`/`fromfile` and `tobytes`/`frombytes`. Its type code and native byte order matter for interchange. `memoryview.cast` reinterprets compatible contiguous buffers without converting or copying their values. NumPy adds shapes, reshaping, vectorized arithmetic, and memory-mapped arrays; it is more than a compact list.
+- `deque.rotate` moves items between ends; `extendleft` reverses the incoming order through successive left insertions. For blocking producer/consumer coordination, use `queue.Queue`, not a bounded deque that discards old items.
+
+### Focused example: a view shares storage rather than copying values
+
+A buffer view and a list slice have different ownership semantics. This example uses bytes so its results do not depend on native integer byte order.
+
+```python
+from collections import deque
+
+buffer = bytearray([10, 20, 30, 40])
+view = memoryview(buffer)
+window = view[1:3]
+window[0] = 99
+assert buffer == bytearray([10, 99, 30, 40])
+
+copy = list(buffer)[1:3]
+copy[0] = 0
+assert buffer[1] == 99
+window.release()
+view.release()
+
+recent = deque([1, 2, 3], maxlen=3)
+recent.append(4)
+assert list(recent) == [2, 3, 4]
+recent.rotate(1)
+assert list(recent) == [4, 2, 3]
+recent.extendleft([8, 9])
+assert list(recent) == [9, 8, 4]
+```
+
+Active exported views can prevent a `bytearray` from resizing; release them when their lifetime ends. A bounded deque is useful for rolling history, but its silent eviction is wrong for a queue that must deliver every job. NumPy extends buffer-backed computation with shape and dtype metadata; operations such as slicing and reshaping can also share storage, while advanced indexing may copy.
+
+The chapter's short interpreter example demonstrates sequence destructuring; Chapter 18 develops the parser, environments, and closures. Source: pp. 25–29, 35–46, 49–50, and 59–70.
+
+## Worked example (standalone)
+
+```python
+from array import array
+from collections import deque
+
+rows = [[0] for _ in range(3)]
+copy = rows[:]
+copy[0].append(1)
+assert rows[0] == [0, 1]       # inner list is shared
+assert copy is not rows       # outer lists differ
+
+buffer = array('B', [10, 20, 30])
+view = memoryview(buffer)[1:]
+view[0] = 99
+assert buffer.tolist() == [10, 99, 30]
+
+history = deque(maxlen=2)
+history.extend(['first', 'second', 'third'])
+assert list(history) == ['second', 'third']
+
+records = [('Ana', 2), ('Bo', 1), ('Cy', 2)]
+assert sorted(records, key=lambda row: row[1]) == [
+    ('Bo', 1), ('Ana', 2), ('Cy', 2)]
+```
+
+## Practice and self-check
+
+1. Predict: what does `a = [[]] * 2; a[0].append(7)` leave in `a`?
+2. Implement: keep the last five measurements with `deque`, then return a sorted snapshot without changing arrival order.
+3. Decide: list slice or `memoryview` for a binary packet parser that must modify the original buffer?
+
+<details>
+<summary>Answer cues</summary>
+
+1. `[[7], [7]]`; repetition repeats references.
+2. Use `deque(maxlen=5)` and `sorted(history)`; neither sorting nor snapshot creation reorders the deque.
+3. A writable view over a mutable buffer supports shared mutation. Use a copy when independent ownership matters.
+
+</details>
+
+Related: [aliasing and copying](chapter-06-object-references-mutability-summary.md). Reference: [sequence types](https://docs.python.org/3/library/stdtypes.html#sequence-types-list-tuple-range).
 
 ## Closing Thoughts
 Python's sequence types are not interchangeable. Choose `tuple` when you want an immutable record, `array.array` for packed numeric data, and `deque` for queues. The rich shared interface — slicing, unpacking, pattern matching — applies widely, but subtle behaviours (mutable defaults, augmented assignment on immutables) must be understood to avoid surprises.

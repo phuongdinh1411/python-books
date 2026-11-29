@@ -2,13 +2,37 @@
 
 [All books](../README.md)
 
+Study notes for Luciano Ramalho's *Fluent Python*, second edition (O'Reilly, 2022). All 24 summaries have been compared with the supplied second-edition PDF's section inventory and chapter summaries, with targeted checks of source passages and major examples. They remain chapter-oriented explanations and exercises, not a replacement for the book or a line-by-line audit.
+
+The expanded explanations, source-page references, and focused examples are included directly in each chapter summary. The optional [source coverage report](SOURCE_COVERAGE.md) records the comparison method and abbreviated material; it is not required to study the chapters. Official Python documentation links support further API reading.
+
+## How to use these summaries
+
+- Skim the core idea and topic sections to locate what you need.
+- Run the block under **Worked example (standalone)**. Each chapter has one self-contained standard-library example with assertions; Python 3.12+ is the validation baseline.
+- Answer the prediction and trade-off questions before opening the answer cues. Then implement the exercise and add failure-path assertions.
+- Work through the **Focused example** in each chapter for an additional self-contained adaptation of an important book mechanism. These include returning coroutines, lexical environments, process-worker queues, descriptors, and metaclasses.
+- Follow the related-chapter links when a concept depends on another protocol.
+
+Code blocks outside the designated **Worked example (standalone)** and **Focused example** sections are often fragments or application sketches, not complete scripts. Some need imports, surrounding classes, input data, or dependencies such as HTTPX, FastAPI, NumPy, aiofiles, or tqdm. The designated examples use only the standard library. The Chapter 19 focused example must run as a script for spawned workers; the Chapter 21 focused example binds an ephemeral loopback TCP port and needs no external service.
+
+Modern supplements are identified where introduced: `TaskGroup`, `asyncio.timeout`, and `NotRequired` (3.11+), optional free-threaded CPython and async iteration of `as_completed` (3.13+), executor `buffersize` plus changed annotation evaluation (3.14), and UTF-8-default guidance (3.15). Do not assume these were all covered in the 2022 book or are available on older interpreters.
+
+Run all 48 designated examples directly from the Markdown:
+
+```bash
+python3 -m unittest discover -s tests -p 'test_fluent_python_examples.py' -v
+```
+
+The test harness extracts both examples from each chapter so their executable versions cannot drift into separate copied scripts. It checks runtime assertions, including process-worker completion and loopback TCP cleanup, not static type correctness or third-party sketches.
+
 ## The Book in One Minute
 
 **Main question:** how do you write Python that uses the language fully, not just procedurally?
 
 **Answer:** learn the data model — special methods are the API that integrates your objects with every Python feature. Then master sequences, mappings, functions-as-objects, class protocols, concurrency, and metaprogramming.
 
-**Mental model:** every Python syntax feature (`for`, `with`, `+`, `[]`, `async for`) delegates to a special method. Implement the right methods and your objects become first-class citizens of the language.
+**Mental model:** many object-facing syntax features (`for`, `with`, `+`, `[]`, `async for`) use special-method protocols. Implement those contracts and your objects work with the corresponding language features. Not all syntax is overloadable, and protocol lookup often happens on the type rather than the instance.
 
 The central theme is **idiomatic Python**: writing code that feels like it belongs in the standard library — readable, composable, and leveraging built-in machinery rather than fighting it.
 
@@ -25,13 +49,25 @@ The central theme is **idiomatic Python**: writing code that feels like it belon
 
 Then choose a deep-dive track based on your needs — see the chapter map below.
 
+## Focused study tracks
+
+| Goal | Suggested sequence | Apply it by building |
+|---|---|---|
+| Understand containers and ownership | 1 → 2 → 3 → 4 → 6 → 12 | A sequence wrapper and normalized text index with explicit copying rules |
+| Write typed, composable APIs | 7 → 8 → 9 → 10 → 13 → 15 | Callable strategies, a small sink protocol, and a signature-preserving decorator |
+| Design value objects | 5 → 6 → 11 → 14 → 16 | Validated immutable readings with equality, hashing, and deliberate operator semantics |
+| Manage streaming and concurrent work | 17 → 18 → 19 → 20 → 21 | A bounded pipeline with cleanup, worker failures, and cancellation tests |
+| Understand framework machinery | 11 → 14 → 22 → 23 → 24 | A reusable validator and plugin registry with observable creation order |
+
+The quick route is for orientation. For retention, revisit each exercise after a day and again after a week, explaining the result without running it first.
+
 ## Chapter Map
 
 ### Part I — Data Structures
 
 | Chapter | What to retain |
 |---|---|
-| [1 — Python Data Model](chapter-01-python-data-model-summary.md) | Dunder methods are the API; every syntax feature delegates to them |
+| [1 — Python Data Model](chapter-01-python-data-model-summary.md) | Special-method protocols integrate objects with supported syntax and built-ins |
 | [2 — Sequences](chapter-02-array-of-sequences-summary.md) | List vs tuple vs array; slicing; unpacking; augmented assignment gotchas |
 | [3 — Dicts and Sets](chapter-03-dictionaries-and-sets-summary.md) | Hash tables; missing-key hooks; `defaultdict`; set operators on views |
 | [4 — Unicode and Bytes](chapter-04-unicode-text-versus-bytes-summary.md) | Encode/decode at boundaries; normalise before comparing; Unicode sandwich |
@@ -80,9 +116,9 @@ Then choose a deep-dive track based on your needs — see the chapter map below.
 
 - **`__str__` vs `__repr__`**: `__repr__` is for developers (unambiguous, ideally eval-able); `__str__` is for users. If only one is defined, `__repr__` is the fallback.
 - **`__getattr__` vs `__getattribute__`**: `__getattr__` fires only on misses; `__getattribute__` fires on every access — overriding it risks infinite recursion.
-- **Overriding vs non-overriding descriptor**: a data descriptor (`__get__` + `__set__`) takes precedence over instance `__dict__`; a non-overriding descriptor (`__get__` only) can be shadowed by an instance attribute.
-- **Iterator vs iterable**: an iterable produces an iterator via `__iter__`; an iterator has `__next__` and remembers its position. Never make them the same object.
-- **`is` vs `==`**: `is` checks identity (same object in memory); `==` checks value equality. Use `is` only for singletons (`None`, `True`, `False`).
+- **Overriding vs non-overriding descriptor**: a descriptor with `__set__` or `__delete__` is a data descriptor; if it also has `__get__`, it takes read precedence over instance `__dict__`. A non-data descriptor (`__get__` only) can be shadowed. A read-only property is still a data descriptor.
+- **Iterator vs iterable**: reusable collections return independent iterators. An iterator has `__next__`, remembers its position, and is itself iterable (`iter(it) is it`). Generators and files are legitimate one-shot iterators.
+- **`is` vs `==`**: `is` checks identity; `==` checks value equality. Use identity for `None`, sentinel objects, or intentional alias checks, not to compare numeric or string values.
 - **Thread vs process for CPU-bound work**: on the default (GIL) build, threads do NOT bypass the GIL; only `ProcessPoolExecutor` or C extensions that release the GIL give true CPU parallelism. Optional free-threaded builds (3.13+, PEP 703) are the exception.
 - **`await` ≠ parallel**: `await` yields control cooperatively; it is not multi-threaded. A blocking call inside an `async` function freezes the event loop.
 - **Covariant vs invariant collections**: `list[Dog]` is NOT a subtype of `list[Animal]`; `Sequence[Dog]` IS (read-only view, covariant).
@@ -123,7 +159,14 @@ print(Sensor(humidity=60.0))   # Sensor(temperature=20.0, humidity=60.0)
 # Sensor(temperature=200)      -> ValueError: temperature must be in [-40, 85]
 ```
 
-Extend to: make `Sensor` iterable (yields `(name, value)` pairs), hashable, and printable with `__repr__`. Add a generator that reads from a stream and yields `Sensor` objects.
+Extend it in stages:
+
+1. Make `Sensor` iterable, yielding `(name, value)` pairs. Keep the dataclass-generated `__repr__` unless a different representation is needed.
+2. Test valid initialization, invalid initialization, valid updates, and rejected updates that preserve the old value. Define a numeric validation policy, including booleans, NaN, and infinities.
+3. Keep the mutable `Sensor` unhashable. Create a separate frozen `Reading` snapshot with immutable fields when stable set elements or mapping keys are required. Do not add value-based hashing to a mutable sensor.
+4. Add a generator that parses a stream into readings. Define who owns and closes the stream, and test early termination plus malformed records.
+
+The descriptor defaults above are a supported runtime dataclass mechanism, but the field assignments may need special treatment by a static checker. Runtime validation and annotation compatibility are separate concerns.
 
 ## Self-Check
 
@@ -133,4 +176,21 @@ Extend to: make `Sensor` iterable (yields `(name, value)` pairs), hashable, and 
 4. A `TypeVar` is declared `covariant=True`. What does that mean for a `Container[T]`? Can you append to a `Container[int]` if it is typed as `Container[float]`?
 5. What is the MRO for `class D(B, C)` where both `B` and `C` inherit from `A`? In what order are methods resolved?
 
-**Answer cues:** `classmethod` for alternate construction requiring class reference; `__new__` for controlling the type of the returned object; subclass `UserDict` instead; all callers in the async chain must be `async def`; covariant means `Container[int] <: Container[float]`, so a `Container[int]` may be passed as a `Container[float]`; appending a float through that reference would corrupt it, which is why covariance is safe only for read-only containers and `list` is invariant; MRO is D→B→C→A→object.
+<details>
+<summary>Answer cues</summary>
+
+1. Use a classmethod for alternate parsing/construction and `__new__` when controlling allocation or the returned object's type, particularly for immutable subclasses.
+2. Some built-in methods bypass Python overrides. `UserDict` or a `MutableMapping` implementation can provide more predictable extension points.
+3. `await` is legal only in an async function, so direct awaiting callers become async. Synchronous helpers can still run normally; a synchronous top-level entry can bridge with `asyncio.run` when no loop is running in that thread.
+4. Covariance preserves the element subtype relationship for the generic interface. Appending through a covariant read-only contract is not allowed; it could put a float into an underlying integer-only container. `list` is invariant.
+5. D → B → C → A → object for this cooperative diamond.
+
+</details>
+
+## Further reading
+
+- [Official book site and second-edition examples](https://www.fluentpython.com/)
+- [Python data model](https://docs.python.org/3/reference/datamodel.html)
+- [Typing specification](https://typing.python.org/en/latest/spec/index.html)
+- [Descriptor HOWTO](https://docs.python.org/3/howto/descriptor.html)
+- [Asyncio tasks and cancellation](https://docs.python.org/3/library/asyncio-task.html)
