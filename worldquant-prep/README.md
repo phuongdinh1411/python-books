@@ -9,7 +9,7 @@ This standalone guide expands the supplied **WorldQuant Senior/Lead Software Eng
 - **Six-week platform sprint:** use the weekly chapters below if Python/backend/SQL fundamentals are already comfortable. Its [local checklist](interview-practice.md#six-week-platform-sprint) supplies matched coding and design practice.
 - **Eight-week foundation route:** follow the [root eight-week route](../README.md#eight-week-route) and [local foundation checklist](interview-practice.md#eight-week-foundation-route) if API, SQL, or operational basics need work. Use the platform chapters as depth checkpoints, not six additional weeks of mandatory work.
 
-Both routes use the same [coding exercise set](coding-exercises.md), [question bank/design prompts](interview-practice.md), and [progress tracker](interview-practice.md#progress-tracker). Choose one route and keep one mistake/evidence log.
+Both routes use the same [first-round coding track](first-round-coding.md), [deep coding exercises](coding-exercises.md), [question bank/design prompts](interview-practice.md), and [progress tracker](interview-practice.md#progress-tracker). Choose one route and keep one mistake/evidence log.
 
 ### Integrated foundation-route checkpoints
 
@@ -24,7 +24,7 @@ Both routes use the same [coding exercise set](coding-exercises.md), [question b
 | 7 | Network/security and module design | [Threat boundaries](backend-data-foundations.md#5-networksecurity-and-low-level-design); Week 5 limiter/cache | Permutation cycles; optional Fenwick follow-up |
 | 8 | Mocks and leadership | Week 6 narratives and final loop | Timed mixed sets and mistake review |
 
-The eight-week route gives foundations more space; it is not a promise to complete every advanced lab. Match emphasis to the current role: lakehouse/catalog depth matters more for platform work; API/SQL depth may matter more for backend work.
+The last column lists the deep exercises; timed pattern reps follow the [first-round eight-week order](first-round-coding.md#5-eight-week-order), which uses the same weeks. The eight-week route gives foundations more space; it is not a promise to complete every advanced lab. Match emphasis to the current role: lakehouse/catalog depth matters more for platform work; API/SQL depth may matter more for backend work.
 
 ## What to study: six-week platform sprint
 
@@ -34,7 +34,7 @@ The eight-week route gives foundations more space; it is not a promise to comple
 | 2 | [Python performance and memory](week-02-python-performance.md) | Where are the copies, allocations, and bottlenecks? | Bounded-memory pipeline and profiling report |
 | 3 | [Ingestion and point-in-time correctness](week-03-ingestion-correctness.md) | What could a researcher actually have known at this cutoff? | Bitemporal model, ingestion design, failure tests |
 | 4 | [Distributed compute and multi-region](week-04-distributed-global.md) | How do we preserve fairness, reproducibility, and safe failover? | Scheduler and replication design with recovery plan |
-| 5 | [Coding patterns and reference solutions](week-05-coding.md) | Can you implement an invariant and defend its complexity? | Timed solutions and edge-case tests |
+| 5 | [Coding patterns and reference solutions](week-05-coding.md) | Can you implement an invariant and defend its complexity? | Timed solutions, the order book, and edge-case tests |
 | 6 | [Technical leadership and interview loop](week-06-leadership.md) | Can you explain your decisions, impact, and lessons with evidence? | Two architecture narratives, five stories, final mock loop |
 
 ### Supporting knowledge and practice
@@ -43,6 +43,12 @@ The eight-week route gives foundations more space; it is not a promise to comple
 - [Algorithms and quant-research coding](quant-research-coding.md): rolling-window invariants, numerical stability, daily versus pooled IC, rank/EWMA contracts, and simplified portfolio optimization.
 - [Fourteen local coding exercises](coding-exercises.md): complete practice contracts, examples, solution reasoning, complexity, and proposed oracles; implementations are your exercises, not claimed tested code.
 - [Interview practice and tracking](interview-practice.md): recruiter questions, technical/SQL/design/leadership prompts, both route checklists, and one progress/mistake log.
+
+### First round and application
+
+- [First-round coding track](first-round-coding.md): reported assessment and live-coding formats, 75 core problems across 24 patterns with a stretch set, an eight-week order, a Python toolkit for timed rounds, and simulation protocols.
+- [Rapid-fire fundamentals](rapid-fire-fundamentals.md): hidden-answer drills on hashing, heaps, sorting, complexity, Python internals, and concurrency, plus the order for the deeper pillar question banks.
+- [Application kit](application-kit.md): role and timing, a defensible resume, recruiters and referrals, and a "why WorldQuant" answer built from public facts.
 
 [Sources and technical qualifications](SOURCES.md) map important claims to primary documentation and distinguish historical inputs from current evidence. Each weekly guide also cites its relevant sources next to the material.
 
@@ -74,21 +80,24 @@ A strong explanation joins these questions. Fast ingestion that leaks future cor
 
 ## Make the schedule realistic
 
-The source activity table totals **10 hours/week**, not 8. Its Week 5 suggestion of 2–3 full problems per day also exceeds the allocated 2.5 coding hours. Use the following as a sustainable baseline:
+The source roadmap's activity table totals 10 hours a week and leaves coding at 2.5 hours, too little for a reported first round of timed algorithm problems. This guide therefore plans **20 hours a week** for either route:
 
-| Activity | Total hours | Practice | Reading/review |
-|---|---:|---:|---:|
-| Storage/Python lab | 3.0 | 2.0 | 1.0 |
-| System design | 3.0 | 2.0 | 1.0 |
-| Coding | 2.5 | 2.0 | 0.5 |
-| Leadership | 1.5 | 1.0 | 0.5 |
-| **Total** | **10.0** | **7.0** | **3.0** |
+| Activity | Hours/week | What it covers |
+|---|---:|---|
+| Coding: timed pattern reps | 6.0 | About 10 problems from the [first-round track](first-round-coding.md) |
+| Coding: deep exercises | 2.0 | About 2 [local exercises](coding-exercises.md) with oracles, plus the Week 5 references |
+| Rapid-fire fundamentals | 1.5 | 10–15 minutes a day from the [fundamentals deck](rapid-fire-fundamentals.md) |
+| Platform or foundation lab | 4.0 | The week's chapter and its smallest falsifying lab |
+| System design | 3.5 | Prompts, capacity math, and failure walkthroughs |
+| Leadership and application | 2.0 | Stories, architecture sheets, and the [application kit](application-kit.md) |
+| Simulations and mistake review | 1.0 | Timed simulations and re-solves of logged failures |
+| **Total** | **20.0** | |
 
-Use the same **10-hour baseline for either route**: substitute the current week's foundation lab for storage/Python work when appropriate. For an 8-hour week, reduce lab scale and optional reading, not correctness tests. Aim for **2–3 full problems per week**, plus brief invariant-recall drills. Timed mixed sets count toward this total. Daily full-problem practice requires a higher time budget; it is not the default.
+On the foundation route, the platform/foundation lab hours follow that week's foundation topic. Simulations replace pattern reps in the weeks that schedule them; they do not add hours. If a week shrinks, cut lab scale and optional reading first, never the coding reps or correctness tests.
 
-Six weeks is a preparation sprint, not a promise of mastery. The chapters contain more material than can all be implemented in 60 hours. Prioritize:
+Even 120–160 hours (six or eight weeks) is a preparation plan, not a promise of an offer. The chapters contain more than anyone can implement in that time. Prioritize:
 
-- **Must:** point-in-time correctness, idempotency, bounded memory, SQL/layout reasoning, algorithm invariants, failure recovery, and honest architecture stories.
+- **Must:** first-round coding volume and timed practice, point-in-time correctness, idempotency, bounded memory, SQL/layout reasoning, algorithm invariants, failure recovery, and honest architecture stories.
 - **Should:** Iceberg/Delta mechanics, profiling, task orchestration, caching, fair-share scheduling, schema contracts, and publication gates.
 - **Later:** tuning several distributed frameworks, operating a real multi-region catalog, custom Flight services, and advanced free-threaded-extension work.
 
@@ -157,7 +166,7 @@ From the repository root:
 .venv/bin/python -m unittest discover -s tests -p 'test_worldquant_prep_examples.py' -v
 ```
 
-The harness executes the ten labeled Python examples directly from these guides and adds six extended algorithm checks, plus six structure/link/inventory/standalone checks. It uses only the standard library. The storage, 10 GB/2 GiB, and distributed deployment labs are separate, unexecuted exercises—not results established by this harness.
+The harness executes the eleven labeled Python examples directly from these guides and adds seven extended algorithm checks (including a randomized order-book oracle), plus six structure/link/inventory/standalone checks. It uses only the standard library. The storage, 10 GB/2 GiB, and distributed deployment labs are separate, unexecuted exercises—not results established by this harness.
 
 ## Existing deep-dive material in this repository
 

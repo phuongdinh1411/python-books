@@ -4,7 +4,7 @@
 
 This is the local practice hub for either route. Questions are generic Python/backend/data-platform practice, not known interview questions; confirm the current role, rounds, allowed language/tools, and duration with the recruiter using the questions below.
 
-Use one 10-hour weekly budget: 3 engineering lab/reading, 3 design/review, 2.5 coding/review, and 1.5 leadership/mock feedback. Mocks replace scheduled work; they do not add a second curriculum.
+Use one 20-hour weekly budget, as set out in the [guide index](README.md#make-the-schedule-realistic): 8 coding (6 timed pattern reps, 2 deep exercises), 1.5 rapid-fire fundamentals, 4 lab, 3.5 design, 2 leadership/application, and 1 simulations/mistake review. Mocks replace scheduled work; they do not add a second curriculum.
 
 ## Recruiter questions
 
@@ -82,7 +82,7 @@ Use [Week 6](week-06-leadership.md) for incident roles, mentoring, decision memo
 
 ## Route checklists
 
-Choose one route and one tracker. The exercise lists are menus; choose 2–3 coding exercises weekly, including mixed mocks.
+Choose one route and one tracker. The coding items below are the week's deep exercises (about two a week); timed pattern reps follow the [first-round eight-week order](first-round-coding.md#5-eight-week-order), and the [application kit](application-kit.md#1-choose-the-role-and-the-timing) says when to apply.
 
 ### Six-week platform sprint
 
@@ -108,9 +108,9 @@ Choose one route and one tracker. The exercise lists are menus; choose 2–3 cod
 
 Enter six or eight rows according to your chosen route. Keep the detailed failure evidence in one log, not multiple counters of the same work.
 
-| Route / week | Engineering evidence / tested contract | Coding exercises and oracle | Design decision / recovery test | Story / mock feedback | Next action |
-|---|---|---|---|---|---|
-| | | | | | |
+| Route / week | Engineering evidence / tested contract | Pattern reps (count, hards, re-solves) | Deep exercises and oracle | Design decision / recovery test | Story / mock feedback | Next action |
+|---|---|---|---|---|---|---|
+| | | | | | | |
 
 ### Mistake and evidence log
 

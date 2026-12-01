@@ -2,7 +2,7 @@
 
 [Guide index](README.md) · [Previous: distributed systems](week-04-distributed-global.md) · [Next: leadership](week-06-leadership.md)
 
-**Preparation checkpoint:** the local [algorithm/statistical guide](quant-research-coding.md) maps [fourteen self-contained exercises](coding-exercises.md) and adds rank, EWMA, correlation, and IC reasoning. Choose 2–3 full problems per week. The tests below certify their labeled reference examples, not implementations of the additional exercises.
+**Preparation checkpoint:** the local [algorithm/statistical guide](quant-research-coding.md) maps [fourteen self-contained exercises](coding-exercises.md) and adds rank, EWMA, correlation, and IC reasoning. Do about two deep exercises per week alongside the timed [first-round coding track](first-round-coding.md). The tests below certify their labeled reference examples, not implementations of the additional exercises.
 
 ## In 60 seconds
 
@@ -13,6 +13,7 @@
 - **Intervals:** use half-open `[start, end)`; sort, then merge when `start <= last_end`.
 - **Token bucket:** refill `min(C, tokens + elapsed × R)` using a monotonic clock. It permits bursts up to C, and independent per-worker buckets multiply the global rate.
 - **LRU + TTL:** recency decides eviction, age decides eligibility. Sweep expired entries before evicting a live LRU entry, and state the resulting `O(K)` write cost.
+- **Limit order book:** price-time priority (best price, then earliest order); trades execute at the resting order's price; a heap of price levels, a FIFO queue per level, and a dict for O(1) cancel.
 
 **Do not confuse**
 
@@ -23,8 +24,9 @@
 | Topological order vs schedule | Dependency-respecting sequence vs resource-constrained makespan |
 | Token bucket vs sliding-window limiter | Bursts up to capacity C vs at most K requests in any window |
 | `time.time()` vs `time.monotonic()` | Wall clock that can jump vs a clock that never goes backwards; use it for elapsed time |
+| Maker price vs taker limit | The resting order's price, at which the trade executes, vs the incoming order's worst acceptable price |
 
-**Priority:** Must — Sections 1, 2, 4, 6, 7 · Should — 3, 5, 8 · Later — the sliding median and distributed limiter follow-ups
+**Priority:** Must — Sections 1, 2, 4, 6, 7, 9 · Should — 3, 5, 8 · Later — the sliding median and distributed limiter follow-ups
 
 > **Say this in the interview:** "Before coding I state the contract and the invariant — two heaps whose sizes differ by at most one — and then I test every prefix against a sorted-list oracle."
 
@@ -40,7 +42,7 @@
 
 Do not begin with “I will use a heap” before clarifying append-only versus sliding-window, integer versus floating values, and whether late events require corrections.
 
-The reference solutions below are executable teaching implementations, not production services. Their inline assertions are smoke tests; the documentation harness adds randomized, edge-case, and concurrency checks for each one, and Section 9 lists the tests to write for your own versions.
+The reference solutions below are executable teaching implementations, not production services. Their inline assertions are smoke tests; the documentation harness adds randomized, edge-case, and concurrency checks for each one, and Section 10 lists the tests to write for your own versions.
 
 ## 2. Running median: two heaps
 
@@ -451,16 +453,163 @@ A graceful shutdown protocol must specify:
 
 Python 3.13 added queue shutdown APIs; check the exact `queue.Queue` versus `asyncio.Queue` contract and immediate-shutdown semantics before using them. On the 3.12 baseline, use explicit task/sentinel protocols. [Sources: thread queues](https://docs.python.org/3/library/queue.html), [async queues](https://docs.python.org/3/library/asyncio-queue.html).
 
-## 9. Practice plan and tests
+## 9. Limit order book: price-time priority
 
-Choose 2–3 full problems this week. Use brief daily drills for the remaining patterns.
+A limit order book holds resting buy orders (bids) and sell orders (asks). An incoming order that crosses the best opposite price trades immediately; whatever is left rests on the book. Candidates report this as a live-coding prompt, so practise it until the contract and code take under 35 minutes.
+
+### Contract
+
+- An order has an ID, a side (`"B"` or `"S"`), an integer price in ticks, and a positive integer quantity. Reject a duplicate *live* ID.
+- **Price-time priority:** the best price trades first (highest bid, lowest ask); within one price, the earliest resting order trades first.
+- **The trade price is the resting (maker) order's price,** not the incoming order's limit.
+- A partial fill reduces the resting quantity and keeps its queue position; a fully filled order leaves the book.
+- `cancel` removes a live order and reports whether it existed. A cancelled ID may be reused, but the new order joins the back of the queue.
+
+### Choosing the structures
+
+| Need | Structure | Cost |
+|---|---|---|
+| Best price per side | Heap of prices, discarding empty levels lazily | O(log L) to add a new level; amortized O(1) best-price lookup |
+| First-in, first-out within a price | One `deque` per price level | O(1) append and front removal |
+| Cancel by ID | Dict from ID to resting state; stale queue entries skipped later | O(1) now, plus deferred cleanup |
+| Depth at a price | Running volume per level | O(1) |
+
+Each queue entry carries a sequence number, so a reused ID is never mistaken for the cancelled order that used it before.
+
+### Runnable reference solution
+
+```python
+# runnable
+import heapq
+from collections import deque
+from dataclasses import dataclass
+
+Fill = tuple[str, str, int, int]  # taker_id, maker_id, price, quantity
+
+
+@dataclass
+class Resting:
+    side: str
+    price: int
+    remaining: int
+    sequence: int
+
+
+class OrderBook:
+    def __init__(self) -> None:
+        self.orders: dict[str, Resting] = {}
+        self.queues: dict[str, dict[int, deque[tuple[int, str]]]] = {"B": {}, "S": {}}
+        self.volume: dict[str, dict[int, int]] = {"B": {}, "S": {}}
+        self.heaps: dict[str, list[int]] = {"B": [], "S": []}  # Bid prices are negated.
+        self.in_heap: dict[str, set[int]] = {"B": set(), "S": set()}
+        self.sequence = 0
+
+    def best(self, side: str) -> int | None:
+        heap = self.heaps[side]
+        while heap:
+            price = -heap[0] if side == "B" else heap[0]
+            if price in self.volume[side]:
+                return price
+            heapq.heappop(heap)  # Empty level: discard lazily.
+            self.in_heap[side].discard(price)
+        return None
+
+    def add(self, order_id: str, side: str, price: int, quantity: int) -> list[Fill]:
+        if side not in ("B", "S"):
+            raise ValueError("side must be 'B' or 'S'")
+        if type(price) is not int or type(quantity) is not int or quantity <= 0:
+            raise ValueError("price must be an int and quantity a positive int")
+        if order_id in self.orders:
+            raise ValueError("duplicate live order id")
+        other = "S" if side == "B" else "B"
+        fills: list[Fill] = []
+        while quantity:
+            best = self.best(other)
+            if best is None or (best > price if side == "B" else best < price):
+                break
+            queue = self.queues[other][best]
+            sequence, maker_id = queue[0]
+            maker = self.orders.get(maker_id)
+            if maker is None or maker.sequence != sequence:
+                queue.popleft()  # Cancelled earlier; skipped when it reaches the front.
+                continue
+            traded = min(quantity, maker.remaining)
+            fills.append((order_id, maker_id, best, traded))
+            quantity -= traded
+            maker.remaining -= traded
+            if maker.remaining == 0:
+                queue.popleft()
+                del self.orders[maker_id]
+            self._reduce(other, best, traded)
+        if quantity:
+            self._rest(order_id, side, price, quantity)
+        return fills
+
+    def cancel(self, order_id: str) -> bool:
+        order = self.orders.pop(order_id, None)
+        if order is None:
+            return False
+        self._reduce(order.side, order.price, order.remaining)
+        return True
+
+    def _rest(self, order_id: str, side: str, price: int, quantity: int) -> None:
+        self.sequence += 1
+        self.orders[order_id] = Resting(side, price, quantity, self.sequence)
+        if price not in self.volume[side]:
+            self.queues[side][price] = deque()
+            self.volume[side][price] = 0
+            if price not in self.in_heap[side]:
+                heapq.heappush(self.heaps[side], -price if side == "B" else price)
+                self.in_heap[side].add(price)
+        self.queues[side][price].append((self.sequence, order_id))
+        self.volume[side][price] += quantity
+
+    def _reduce(self, side: str, price: int, quantity: int) -> None:
+        self.volume[side][price] -= quantity
+        if self.volume[side][price] == 0:
+            del self.volume[side][price]
+            del self.queues[side][price]
+
+
+book = OrderBook()
+assert book.add("s1", "S", 101, 5) == []
+assert book.add("s2", "S", 101, 3) == []
+assert book.add("s3", "S", 102, 4) == []
+assert book.add("b1", "B", 100, 2) == []
+assert (book.best("B"), book.best("S")) == (100, 101)
+# A crossing buy fills at resting prices: best price first, then time priority.
+assert book.add("b2", "B", 102, 10) == [
+    ("b2", "s1", 101, 5), ("b2", "s2", 101, 3), ("b2", "s3", 102, 2)
+]
+assert book.volume["S"] == {102: 2}
+assert book.cancel("s3") and not book.cancel("s3")
+assert book.best("S") is None and book.best("B") == 100
+# A cancelled-then-reused id must not inherit its old queue position.
+book.add("y", "S", 105, 1)
+book.add("x", "S", 105, 1)
+book.cancel("x")
+book.add("x", "S", 105, 1)
+assert book.add("t", "B", 105, 3) == [("t", "y", 105, 1), ("t", "x", 105, 1)]
+assert book.best("B") == 105 and book.volume["B"][105] == 1
+```
+
+**Complexity:** an add costs O(log L) when it creates one of L price levels, plus O(F + S) for F fills and S stale cancelled entries skipped; each stale entry is skipped only once. A cancel is O(1) plus that deferred cleanup. Stale entries stay in a level's queue until they reach the front or the level empties, so heavy cancel churn at a busy price retains memory. Production books typically use an intrusive doubly linked list per level for O(1) removal.
+
+**Follow-ups:** market and immediate-or-cancel orders; amends (reducing quantity usually keeps priority, while a price change or quantity increase usually loses it, so state your rule); self-trade prevention; top-N depth snapshots; a trade/event stream for downstream consumers; and deterministic replay from an event log.
+
+**Tests:** compare every add and cancel with a brute-force book that scans all resting orders; the documentation harness does this over random sequences. Include crossing at an equal price, sweeping several levels, partial fills, cancelling filled or unknown IDs, and ID reuse.
+
+## 10. Practice plan and tests
+
+Do about two deep exercises this week alongside the [first-round pattern reps](first-round-coding.md); the mocks below replace reps rather than adding to them.
 
 | Mock | Prompt | Main invariant |
 |---|---|---|
 | A | Running median, then fixed-window follow-up | Heap ordering and logical sizes |
 | B | DAG order plus duration lower bound | Only zero-indegree nodes are ready |
 | C | Token bucket or TTL/LRU | Atomic state transition and monotonic time |
-| D, optional | Event-time VWAP | Reorder before deque eviction; explicit late policy |
+| D | Limit order book with cancel | Price-time priority; trades at the resting price |
+| E, optional | Event-time VWAP | Reorder before deque eviction; explicit late policy |
 
 Test beyond the examples:
 
@@ -474,7 +623,7 @@ Test beyond the examples:
 
 Static annotations are not runtime input validation. Decide what the API rejects, what the caller guarantees, and how errors are represented. A full typed interface should also be checked with a selected static checker; executing assertions alone does not establish checker acceptance.
 
-## 10. Interview questions and answer cues
+## 11. Interview questions and answer cues
 
 Answer aloud first, then open the cue.
 
@@ -520,10 +669,18 @@ Answer aloud first, then open the cue.
 
    </details>
 
-## 11. Exit checklist
+7. **An incoming buy at 102 meets asks at 101 and 102. At what prices does it trade, and in what order?**
+   <details><summary>Answer cue</summary>
+
+   It fills the 101 level first, oldest order first, then the 102 level; each fill executes at the resting order's price, so the buyer gets 101 where available. Any unfilled remainder rests as a bid at 102.
+
+   </details>
+
+## 12. Exit checklist
 
 - [ ] State the contract and invariant before implementing.
 - [ ] Give complexity for the code actually written, including expiry/deletion policies.
 - [ ] Test duplicates, boundaries, empty input, and invalid input.
 - [ ] Distinguish finite oracles from bounded live-stream implementations.
 - [ ] Finish timed problems while explaining trade-offs aloud.
+- [ ] Build the order book from a blank editor in under 35 minutes, including cancel and a reused-ID test.

@@ -8,7 +8,7 @@ This chapter connects fourteen local coding exercises to the engineering roadmap
 
 ## In 60 seconds
 
-- **Practice by invariant:** 2–3 full problems per week; write a brute-force oracle before optimizing.
+- **Practice by invariant:** about two deep exercises a week alongside the timed first-round reps; write a brute-force oracle before optimizing.
 - **Monotonic deque:** keep only indices that can still become the minimum and expire them by index. Each index enters and leaves once, so maintenance is amortized `O(1)`.
 - **Rolling rank:** `bisect_left` finds the position in `O(log k)`, but Python list insertion still costs `O(k)`; a Fenwick tree over compressed values gives `O(log U)`.
 - **Rolling correlation:** every accumulator uses the same paired validity mask. Fewer than two pairs or zero variance is *undefined*, never zero; raw-sum formulas cancel catastrophically at large offsets.
@@ -32,7 +32,7 @@ This chapter connects fourteen local coding exercises to the engineering roadmap
 
 ## 1. Choose practice by invariant, not by company tag
 
-At a 10-hour weekly budget, choose 2–3 full problems per week, including any timed mixed set. Spend the remaining coding time on counterexamples, complexity, and spaced recall. A two-problem set is two of those problems, not an extra session added on top.
+The 20-hour weekly plan splits coding into two jobs. About ten timed pattern reps a week from the [first-round track](first-round-coding.md) build breadth and speed; about two of the deep exercises below build contracts, oracles, and numerical reasoning. Spend leftover deep-exercise time on counterexamples, complexity, and spaced recall rather than extra problems.
 
 For a new pattern, first solve untimed and build a brute-force oracle. For a known pattern, spend about 5 minutes clarifying contracts/invariants, 20–25 implementing, and the remainder testing/explaining. A 45-minute two-medium mock is optional speed practice after correctness is reliable; “solve any medium in 20 minutes” is not a realistic universal readiness criterion.
 

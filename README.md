@@ -20,7 +20,7 @@ Two things live here: **interview-prep courses** (Python, data engineering, netw
 
 The full courses add up to ~33 weeks. This route picks what matters for the interview. Adjust it to your interview date and confirmed format.
 
-This is the foundation route in the [standalone preparation guide](worldquant-prep/README.md#one-curriculum-two-routes). Its [local coding exercises](worldquant-prep/coding-exercises.md) and [practice/checklist/tracker hub](worldquant-prep/interview-practice.md) supply matched coding, design, and leadership work; the guide maps each week to deeper platform knowledge. If your foundations are already strong, choose the six-week platform sprint instead. Everything needed is in python-books. Do not stack both schedules or add daily problems on top of the 10-hour/week budget.
+This is the foundation route in the [standalone preparation guide](worldquant-prep/README.md#one-curriculum-two-routes). Its [local coding exercises](worldquant-prep/coding-exercises.md) and [practice/checklist/tracker hub](worldquant-prep/interview-practice.md) supply matched coding, design, and leadership work; the guide maps each week to deeper platform knowledge. If your foundations are already strong, choose the six-week platform sprint instead. Everything needed is in python-books, including the [first-round coding track](worldquant-prep/first-round-coding.md) and [application kit](worldquant-prep/application-kit.md). Do not stack both schedules; the guide's 20-hour/week plan already includes timed coding reps.
 
 | Week | Focus | Read | You are ready when you can… |
 |---|---|---|---|

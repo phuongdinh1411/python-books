@@ -22,6 +22,21 @@ Useful concepts were adapted into the local [backend chapter](backend-data-found
 
 **Evidence boundary:** old job-listing quotations, compensation notes, and candidate reports were not re-fetched or authenticated. They are not independently verified current facts. The local question bank is generic practice material, not a guaranteed interview script. Additional primary links in the foundation chapter are reading recommendations; do not count them among the retrieved sources below.
 
+## Hiring-process sources for the first-round track and application kit
+
+Retrieved in December 2026 to prioritize preparation, not to define a rubric. Only the first row is company-published; the rest are self-reported, small-sample, and vary by office, team, and cycle.
+
+| Source | Kind | Used for |
+|---|---|---|
+| [WorldQuant careers](https://www.worldquant.com/careers/) | Official | Apply → role-dependent assessment → meet the team; current role locations |
+| [Glassdoor software-engineer interviews](https://www.glassdoor.com/Interview/WorldQuant-Software-Engineer-Interview-Questions-EI_IE309841.0,10_KO11,28.htm) | Candidate reports | 45-minute first technical round, CoderPad, roughly two-to-four-week processes, recruiter as the most common route in |
+| [Taro candidate report](https://www.jointaro.com/interviews/companies/worldquant/experiences/ai-software-developer-budapest-hungary-september-15-2026-no-offer-positive-00233d89/) | Single candidate report | A 45-minute first round that asked for a limit order book in Python |
+| [QuantVault interview guide](https://quantvault.org/worldquant-interview-guide.html) | Third-party aggregation | Online test with hard algorithm problems and CS-concept multiple-choice questions |
+| [WorldQuant BRAIN consultant page](https://worldquantbrain.com/consultant) | Official | Definition of alphas; BRAIN as a simulation platform for building them |
+| [Quantt BRAIN review](https://www.quantt.co.uk/resources/worldquant-brain) | Third-party review | Fast Expression, simulated statistics (Sharpe, turnover, fitness) |
+
+The 75 core problems are a breadth plan derived from these reported formats and common interview patterns, not a list of known WorldQuant questions.
+
 ## Primary sources inspected
 
 | Source | Findings used | Where applied |
@@ -78,7 +93,7 @@ The DuckDB `stable` URL redirected to a versioned documentation page during retr
 
 ## Important qualifications in the expanded roadmap
 
-1. **Six weeks is preparation, not guaranteed mastery.** The supplied schedule has 10 hours of listed activities; daily full coding problems need extra time.
+1. **Six or eight weeks is preparation, not a guaranteed offer.** The supplied roadmap lists 10 hours of weekly activities with 2.5 coding hours; this guide plans 20 hours a week so that timed first-round coding practice fits.
 2. **Parquet, table formats, catalogs, and engines are different layers.** Their guarantees should not be combined into one generic “lakehouse” claim.
 3. **Iceberg and Delta internals differ.** Hidden transforms and branch WAP syntax must not be assumed identical across formats/distributions.
 4. **Pruning requires metadata I/O and supported statistics.** A query result's byte size is not scanned bytes.
@@ -93,13 +108,13 @@ The DuckDB `stable` URL redirected to a versioned documentation page during retr
 
 ## Validation boundaries
 
-The documentation harness executes the ten blocks labeled `# runnable` in isolated Python subprocesses and adds randomized/edge/concurrency checks for the six Week 5 reference solutions. It does not execute third-party SQL, Kubernetes fragments, Iceberg maintenance procedures, or the proposed large-scale labs.
+The documentation harness executes the eleven blocks labeled `# runnable` in isolated Python subprocesses and adds randomized/edge/concurrency checks for the seven Week 5 reference solutions, including a brute-force oracle comparison for the order book. It does not execute third-party SQL, Kubernetes fragments, Iceberg maintenance procedures, or the proposed large-scale labs.
 
 Passing these tests establishes behavior on the tested inputs, not full static-type-checker acceptance, production throughput, distributed correctness, or successful operation under a 2 GiB memory limit. Large-scale lab results must be collected separately with pinned versions and actual workload evidence.
 
 ### Standalone validation
 
-The combined documentation suite contains **71 tests**: 49 Fluent Python checks and 22 preparation checks (ten runnable examples, six extended algorithm checks, and six structure/link/inventory/standalone checks). Preparation checks validate local file targets and heading anchors, ensure fourteen complete exercise specifications and mapped links, and reject CSES dependencies in active study material. Historical provenance is permitted only in this source document.
+The combined documentation suite contains **73 tests**: 49 Fluent Python checks and 24 preparation checks (eleven runnable examples, seven extended algorithm checks, and six structure/link/inventory/standalone checks). Preparation checks validate local file targets and heading anchors, ensure fourteen complete exercise specifications and mapped links, and reject CSES dependencies in active study material. Historical provenance is permitted only in this source document.
 
 Recheck entirely within `python-books`:
 

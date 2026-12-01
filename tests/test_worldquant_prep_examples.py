@@ -183,6 +183,70 @@ with ThreadPoolExecutor(max_workers=8) as pool:
 assert len(concurrent.rows) == 10
 assert all(key == value for key, (value, _) in concurrent.rows.items())
 ''',
+    "class OrderBook": '''
+import random
+
+def oracle_add(resting, sequence, order_id, side, price, quantity):
+    fills = []
+    while quantity:
+        crossing = [r for r in resting if r[1] != side and
+                    (r[2] <= price if side == "B" else r[2] >= price)]
+        if not crossing:
+            break
+        maker = min(crossing, key=lambda r: (r[2] if side == "B" else -r[2], r[3]))
+        traded = min(quantity, maker[4])
+        fills.append((order_id, maker[0], maker[2], traded))
+        quantity -= traded
+        maker[4] -= traded
+        if maker[4] == 0:
+            resting.remove(maker)
+    if quantity:
+        resting.append([order_id, side, price, sequence, quantity])
+    return fills
+
+rng = random.Random(42)
+for _ in range(200):
+    book, resting = OrderBook(), []
+    pool = [f"o{i}" for i in range(12)]
+    for step in range(60):
+        live = {r[0] for r in resting}
+        assert set(book.orders) == live
+        idle = [i for i in pool if i not in live]
+        if rng.random() < 0.3 or not idle:
+            order_id = rng.choice(pool)
+            hits = [r for r in resting if r[0] == order_id]
+            for r in hits:
+                resting.remove(r)
+            assert book.cancel(order_id) == bool(hits)
+        else:
+            args = (rng.choice(idle), rng.choice("BS"), rng.randint(95, 105), rng.randint(1, 6))
+            assert book.add(*args) == oracle_add(resting, step, *args)
+        for side in "BS":
+            prices = [r[2] for r in resting if r[1] == side]
+            expected_best = (max if side == "B" else min)(prices) if prices else None
+            assert book.best(side) == expected_best
+            depth = {}
+            for r in resting:
+                if r[1] == side:
+                    depth[r[2]] = depth.get(r[2], 0) + r[4]
+            assert book.volume[side] == depth
+            assert len(book.heaps[side]) <= 11
+for invalid in (("z", "X", 100, 1), ("z", "B", 100, 0), ("z", "B", 100.5, 1), ("z", "B", 100, True)):
+    try:
+        OrderBook().add(*invalid)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError(f"invalid order accepted: {invalid}")
+duplicate = OrderBook()
+duplicate.add("a", "B", 100, 1)
+try:
+    duplicate.add("a", "S", 120, 1)
+except ValueError:
+    pass
+else:
+    raise AssertionError("duplicate live id accepted")
+''',
 }
 
 
@@ -207,7 +271,7 @@ class WorldQuantPrepExamples(unittest.TestCase):
         self.assertEqual(len(GUIDES), 6)
 
     def test_labeled_example_count(self):
-        self.assertEqual(len(EXAMPLES), 10)
+        self.assertEqual(len(EXAMPLES), 11)
 
     def test_local_markdown_links(self):
         # Ignore code so expressions such as [x](y) are not treated as links.

@@ -2,7 +2,7 @@
 
 [Guide index](README.md) · [Previous: coding](week-05-coding.md)
 
-**Preparation checkpoint:** use the local [question bank and tracker](interview-practice.md) as practice prompts, not verified interview rounds. Keep one [mistake/evidence log](interview-practice.md#mistake-and-evidence-log) in python-books. Role-dependent AI and finance awareness live in the [foundation chapter](backend-data-foundations.md#7-role-dependent-ai-tooling-and-finance-awareness). This chapter closes either route.
+**Preparation checkpoint:** use the local [question bank and tracker](interview-practice.md) as practice prompts, not verified interview rounds. Keep one [mistake/evidence log](interview-practice.md#mistake-and-evidence-log) in python-books. Role-dependent AI and finance awareness live in the [foundation chapter](backend-data-foundations.md#7-role-dependent-ai-tooling-and-finance-awareness). This chapter closes either route. Turn the evidence sheets into resume bullets and a "why WorldQuant" answer with the [application kit](application-kit.md).
 
 ## In 60 seconds
 
@@ -332,6 +332,7 @@ Ask these as open questions. Do not imply the company uses Iceberg, Ray, active-
 - [ ] One incident timeline and systemic prevention review.
 - [ ] Three completed mocks with concrete follow-up work.
 - [ ] Three or four role-relevant questions for interviewers.
+- [ ] A resume whose every bullet maps to an evidence sheet or story, and a rehearsed "why WorldQuant" answer.
 - [ ] A list of topics you know deeply, know conceptually, and have not operated.
 
 Being explicit about the last category improves credibility. A proposal, a local lab, and an operated production platform are different kinds of evidence.
