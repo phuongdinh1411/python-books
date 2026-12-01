@@ -12,18 +12,15 @@ Source extracts are temporary local research artifacts under `/tmp/worldquant-pr
 
 The guide does not establish WorldQuant's technology stack, actual data scale, interview rounds, or hiring requirements. Confirm those from the role description and recruiter. No proprietary architecture or licensed market data is included.
 
-## Cross-repository merge
+## Historical preparation inputs and single-repository ownership
 
-The integrated curriculum also draws on these existing preparation materials in `cses_analyses`:
+Earlier work drew on the [CSES WorldQuant preparation directory at revision fcb8da5](https://github.com/phuongdinh1411/cses-analyses/tree/fcb8da5/worldquant), including its foundation schedule, checklists, fourteen problem contracts, and historical research/question-bank notes. That link records provenance only; it is not a required study step or a companion schedule.
 
-- [`worldquant_study_plan.md`](https://github.com/phuongdinh1411/cses-analyses/blob/main/worldquant/worldquant_study_plan.md): eight-week foundation schedule, backend/SQL/orchestration notes, DSA and design resource map.
-- [`worldquant_senior_swe_prep.md`](https://github.com/phuongdinh1411/cses-analyses/blob/main/worldquant/worldquant_senior_swe_prep.md): checklists, historical November 2025 job-listing notes, archived candidate reports, question bank, and progress tracker.
-- [Fourteen problem analyses](https://github.com/phuongdinh1411/cses-analyses/tree/main/worldquant): inspected for contracts, invariants, filenames, and permalinks; linked rather than copied.
-- [`hedge_fund_swe_interviews.md`](https://github.com/phuongdinh1411/cses-analyses/blob/main/quick_reference/hedge_fund_swe_interviews.md) and [`study_guide.md`](https://github.com/phuongdinh1411/cses-analyses/blob/main/quick_reference/study_guide.md): optional interview context and long-term DSA reference.
+The user selected **python-books as the sole preparation home**. The attempted CSES integration commit was reverted without rewriting history or deleting pre-existing analyses. All active schedules, engineering explanations, fourteen exercise specifications/solution guides, interview prompts, and progress tracking now live here. The downloaded source roadmap remains unchanged.
 
-The merge reconciles six- and eight-week routes and workload budgets, preserves the CSES research/question bank and problem implementations, adds backend and numerical-contract explanations here, and updates the companion schedule/checklists. The downloaded source roadmap remains unchanged.
+Useful concepts were adapted into the local [backend chapter](backend-data-foundations.md), [coding/statistical guide](quant-research-coding.md), [coding exercises](coding-exercises.md), and [practice/tracker hub](interview-practice.md). The fourteen exercises contain local statements, acceptance examples, invariants, complexity, and oracle plans; they do not claim to be fourteen tested implementations. Existing CSES analyses and historical records were not moved or deleted in this correction.
 
-**Evidence boundary:** the old job-listing quotations, compensation notes, and candidate reports were not re-fetched or authenticated during this merge. They remain historical notes, not independently verified current facts. The question bank is practice material, not a guaranteed interview script. Additional primary links in the foundation chapter are reading recommendations; do not count them among the retrieved sources below. CSES implementations are outside this repository's executable-example harness.
+**Evidence boundary:** old job-listing quotations, compensation notes, and candidate reports were not re-fetched or authenticated. They are not independently verified current facts. The local question bank is generic practice material, not a guaranteed interview script. Additional primary links in the foundation chapter are reading recommendations; do not count them among the retrieved sources below.
 
 ## Primary sources inspected
 
@@ -97,12 +94,15 @@ The documentation harness executes the ten blocks labeled `# runnable` in isolat
 
 Passing these tests establishes behavior on the tested inputs, not full static-type-checker acceptance, production throughput, distributed correctness, or successful operation under a 2 GiB memory limit. Large-scale lab results must be collected separately with pinned versions and actual workload evidence.
 
-### Merge validation
+### Standalone validation
 
-- The combined Python documentation suite passes **69 tests**: 49 Fluent Python checks and 20 preparation example/algorithm/structure/link/inventory checks.
-- Local inspection validates 285 file/permalink/heading references across 15 touched Markdown documents, maps all fourteen CSES analyses, and checks both CSES sidebar labels. Cross-repository GitHub links are checked against local files, not verified as already published remote content.
-- The CSES Jekyll build passes using the already installed Ruby 3.4.5/Bundler environment. The system Ruby 2.6 invocation initially failed because it lacked locked Bundler 2.7.1; no dependency files were changed to work around it.
-- The CSES React production build passes (`npm run build`). It reports bundle-size/plugin-timing warnings; no bundle optimization or browser-level UI test is claimed.
-- Companion-plan/checklist links use relative site routes so they retain the GitHub Pages base path and also resolve in the React frontend. An additional generated-HTML check resolves all 61 internal links in those two pages to built files/anchors while preserving `/cses-analyses/`. Existing problem implementations and unrelated pages are unchanged.
+The combined documentation suite contains **71 tests**: 49 Fluent Python checks and 22 preparation checks (ten runnable examples, six extended algorithm checks, and six structure/link/inventory/standalone checks). Preparation checks validate local file targets and heading anchors, ensure fourteen complete exercise specifications and mapped links, and reject CSES dependencies in active study material. Historical provenance is permitted only in this source document.
 
-Recheck from `python-books` with `.venv/bin/python -m unittest discover -s tests -v` and `git diff --check`. In `cses_analyses`, run `bundle exec jekyll build` under its compatible Ruby environment, then `cd react-app && npm run build`, and check its diff as well. These are documentation/build checks, not execution of the proposed SQL, backend, statistical, or distributed labs.
+Recheck entirely within `python-books`:
+
+```bash
+.venv/bin/python -m unittest discover -s tests -v
+git diff --check
+```
+
+No CSES checkout, Jekyll build, or React build is needed to study or test this guide. The additional exercise examples and oracle plans are specifications, not an executed statistical test suite. These checks do not run the proposed SQL, backend, large-scale, or distributed labs.

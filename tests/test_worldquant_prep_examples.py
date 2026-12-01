@@ -186,6 +186,22 @@ assert all(key == value for key, (value, _) in concurrent.rows.items())
 }
 
 
+def prose(text):
+    return re.sub(r"^```[^\n]*\n.*?^```", "", text, flags=re.MULTILINE | re.DOTALL)
+
+
+def heading_ids(text):
+    ids = set()
+    counts = {}
+    for heading in re.findall(r"^#{1,6} (.+)$", prose(text), re.MULTILINE):
+        heading = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", heading).lower()
+        slug = re.sub(r"[^\w -]", "", heading).replace(" ", "-")
+        count = counts.get(slug, 0)
+        counts[slug] = count + 1
+        ids.add(slug if count == 0 else f"{slug}-{count}")
+    return ids
+
+
 class WorldQuantPrepExamples(unittest.TestCase):
     def test_week_count(self):
         self.assertEqual(len(GUIDES), 6)
@@ -195,27 +211,50 @@ class WorldQuantPrepExamples(unittest.TestCase):
 
     def test_local_markdown_links(self):
         # Ignore code so expressions such as [x](y) are not treated as links.
-        for path in (ROOT / "worldquant-prep").glob("*.md"):
-            text = re.sub(r"^```[^\n]*\n.*?^```", "", path.read_text(encoding="utf-8"),
-                          flags=re.MULTILINE | re.DOTALL)
+        paths = [ROOT / "README.md", *(ROOT / "worldquant-prep").glob("*.md")]
+        for path in paths:
+            text = prose(path.read_text(encoding="utf-8"))
             for link in re.findall(r"\[[^\]\n]+\]\(([^)\s]+)\)", text):
                 parsed = urlsplit(link)
-                if parsed.scheme or parsed.netloc or not parsed.path:
+                if parsed.scheme or parsed.netloc:
                     continue
-                target = (path.parent / unquote(parsed.path)).resolve()
+                target = (path.parent / unquote(parsed.path)).resolve() if parsed.path else path
                 with self.subTest(path=path.name, link=link):
+                    self.assertTrue(target.is_relative_to(ROOT), f"Outside repository: {target}")
                     self.assertTrue(target.is_file(), f"Missing link target: {target}")
+                    if parsed.fragment and target.is_file():
+                        self.assertIn(
+                            unquote(parsed.fragment),
+                            heading_ids(target.read_text(encoding="utf-8")),
+                            f"Missing heading in {target}",
+                        )
 
-    def test_companion_problem_inventory(self):
+    def test_local_problem_inventory(self):
         text = (ROOT / "worldquant-prep" / "quant-research-coding.md").read_text(
             encoding="utf-8"
         )
-        problems = set(re.findall(
-            r"https://github\.com/phuongdinh1411/cses-analyses/blob/main/"
-            r"worldquant/([a-z_]+\.md)", text
-        ))
-        problems.discard("worldquant_study_plan.md")
+        problems = set(re.findall(r"coding-exercises\.md#([^)\s]+)", text))
         self.assertEqual(len(problems), 14)
+
+    def test_exercise_specifications(self):
+        text = (ROOT / "worldquant-prep" / "coding-exercises.md").read_text(encoding="utf-8")
+        sections = re.split(r"^## \d+\. ", text, flags=re.MULTILINE)[1:]
+        self.assertEqual(len(sections), 14)
+        for section in sections:
+            with self.subTest(exercise=section.splitlines()[0]):
+                for marker in ("**Contract:", "**Example:", "**Solution:",
+                               "**Oracle/tests:", "**Complexity:"):
+                    self.assertIn(marker, section)
+
+    def test_standalone_study_material(self):
+        paths = [ROOT / "README.md", *(ROOT / "worldquant-prep").glob("*.md")]
+        for path in paths:
+            if path.name == "SOURCES.md":  # Historical provenance is not a study dependency.
+                continue
+            with self.subTest(path=path.name):
+                text = path.read_text(encoding="utf-8")
+                self.assertNotIn("cses-analyses", text)
+                self.assertNotIn("CSES", text)
 
 
 def example_test(path, code, extension=""):

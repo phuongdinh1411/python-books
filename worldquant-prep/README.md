@@ -1,6 +1,6 @@
 # Senior/Lead Python & Data Platform — Detailed Preparation Guide
 
-This guide merges the supplied **WorldQuant Senior/Lead Software Engineer (Python & Data Platform) — 6-Week Mastery Roadmap** with the existing preparation in [`cses_analyses/worldquant`](https://github.com/phuongdinh1411/cses-analyses/tree/main/worldquant). It combines detailed engineering knowledge, backend foundations, algorithm practice, and leadership preparation across two repositories.
+This standalone guide expands the supplied **WorldQuant Senior/Lead Software Engineer (Python & Data Platform) — 6-Week Mastery Roadmap** and integrates useful earlier preparation. Engineering knowledge, backend foundations, coding exercises, design prompts, leadership practice, and progress tracking all live in **python-books**. No second repository or companion schedule is required.
 
 **Scope:** preparation for a Python/data-platform role in quantitative research. The source roadmap is a planning input, **not evidence of WorldQuant's internal architecture, scale, interview questions, or hiring criteria**. Confirm the actual job description and interview format with the recruiter. The workloads, SLAs, and budgets below are explicit practice assumptions, not company facts.
 
@@ -8,14 +8,14 @@ The original file at `/Users/I757614/Downloads/worldquant_senior_lead_swe_roadma
 
 ## One curriculum, two routes
 
-- **Six-week platform sprint:** use the weekly chapters below if Python/backend/SQL fundamentals are already comfortable. Follow the matching [CSES companion schedule](https://github.com/phuongdinh1411/cses-analyses/blob/main/worldquant/worldquant_study_plan.md#six-week-platform-sprint) for algorithms and design prompts.
-- **Eight-week foundation route:** follow the [root eight-week route](../README.md#eight-week-route) and the [matching CSES schedule](https://github.com/phuongdinh1411/cses-analyses/blob/main/worldquant/worldquant_study_plan.md#unified-8-week-schedule) if API, SQL, or operational basics need work. Use the platform chapters as depth checkpoints, not six additional weeks of mandatory work.
+- **Six-week platform sprint:** use the weekly chapters below if Python/backend/SQL fundamentals are already comfortable. Its [local checklist](interview-practice.md#six-week-platform-sprint) supplies matched coding and design practice.
+- **Eight-week foundation route:** follow the [root eight-week route](../README.md#eight-week-route) and [local foundation checklist](interview-practice.md#eight-week-foundation-route) if API, SQL, or operational basics need work. Use the platform chapters as depth checkpoints, not six additional weeks of mandatory work.
 
-This repository owns the engineering explanations and runnable reference examples. CSES owns its fourteen problem analyses, pattern guides, design exercises, historical job research, and question bank. Keep one mistake/evidence log; do not maintain two competing daily schedules.
+Both routes use the same [coding exercise set](coding-exercises.md), [question bank/design prompts](interview-practice.md), and [progress tracker](interview-practice.md#progress-tracker). Choose one route and keep one mistake/evidence log.
 
 ### Integrated foundation-route checkpoints
 
-| Foundation week | Main work | Platform depth checkpoint | CSES practice focus |
+| Foundation week | Main work | Platform depth checkpoint | Local coding practice focus |
 |---|---|---|---|
 | 1 | Python internals/concurrency | Week 2 bounded queues, memory, typing | Arrays, hashing, pair counting |
 | 2 | FastAPI/SQLAlchemy/pytest | [Backend ownership and tests](backend-data-foundations.md#2-fastapi-and-async-sqlalchemy-define-ownership) | Monotonic deque and rolling rank |
@@ -39,13 +39,14 @@ The eight-week route gives foundations more space; it is not a promise to comple
 | 5 | [Coding patterns and reference solutions](week-05-coding.md) | Can you implement an invariant and defend its complexity? | Timed solutions and edge-case tests |
 | 6 | [Technical leadership and interview loop](week-06-leadership.md) | Can you explain your decisions, impact, and lessons with evidence? | Two architecture narratives, five stories, final mock loop |
 
-### Knowledge merged from the companion preparation
+### Supporting knowledge and practice
 
 - [Backend, SQL, orchestration, and operational foundations](backend-data-foundations.md): request/session ownership, integration tests, availability-aware SQL, indexes/MVCC, outbox, Airflow intervals, API threats, Linux/observability, and conditional AI preparation.
-- [CSES algorithms and quant-research coding](quant-research-coding.md): all fourteen problem links, rolling-window invariants, numerical stability, daily versus pooled IC, rank/EWMA contracts, and simplified portfolio optimization.
-- [CSES research, question bank, and tracker](https://github.com/phuongdinh1411/cses-analyses/blob/main/worldquant/worldquant_senior_swe_prep.md): preserved historical material; verify current requirements separately.
+- [Algorithms and quant-research coding](quant-research-coding.md): rolling-window invariants, numerical stability, daily versus pooled IC, rank/EWMA contracts, and simplified portfolio optimization.
+- [Fourteen local coding exercises](coding-exercises.md): complete practice contracts, examples, solution reasoning, complexity, and proposed oracles; implementations are your exercises, not claimed tested code.
+- [Interview practice and tracking](interview-practice.md): recruiter questions, technical/SQL/design/leadership prompts, both route checklists, and one progress/mistake log.
 
-[Sources and technical qualifications](SOURCES.md) map important platform claims to primary documentation and record the merge boundaries. Each weekly guide also cites its relevant sources next to the material.
+[Sources and technical qualifications](SOURCES.md) map important claims to primary documentation and distinguish historical inputs from current evidence. Each weekly guide also cites its relevant sources next to the material.
 
 ## The central mental model
 
@@ -85,7 +86,7 @@ The source activity table totals **10 hours/week**, not 8. Its Week 5 suggestion
 | Leadership | 1.5 | 1.0 | 0.5 |
 | **Total** | **10.0** | **7.0** | **3.0** |
 
-Use the same **10-hour baseline for either route**: substitute the current week's foundation lab for storage/Python work when appropriate. For an 8-hour week, reduce lab scale and optional reading, not correctness tests. Aim for **2–3 full problems per week across both repositories**, plus brief invariant-recall drills. Timed mixed sets count toward this total. The older CSES 1–2-problems-daily rhythm is an optional higher-time-budget plan, not the default.
+Use the same **10-hour baseline for either route**: substitute the current week's foundation lab for storage/Python work when appropriate. For an 8-hour week, reduce lab scale and optional reading, not correctness tests. Aim for **2–3 full problems per week**, plus brief invariant-recall drills. Timed mixed sets count toward this total. Daily full-problem practice requires a higher time budget; it is not the default.
 
 Six weeks is a preparation sprint, not a promise of mastery. The chapters contain more material than can all be implemented in 60 hours. Prioritize:
 
@@ -151,7 +152,7 @@ From the repository root:
 .venv/bin/python -m unittest discover -s tests -p 'test_worldquant_prep_examples.py' -v
 ```
 
-The harness executes the ten labeled Python examples directly from these guides and adds six extended algorithm checks, plus four structure/link/inventory checks. It uses only the standard library. The storage, 10 GB/2 GiB, and distributed deployment labs are separate, unexecuted exercises—not results established by this harness.
+The harness executes the ten labeled Python examples directly from these guides and adds six extended algorithm checks, plus six structure/link/inventory/standalone checks. It uses only the standard library. The storage, 10 GB/2 GiB, and distributed deployment labs are separate, unexecuted exercises—not results established by this harness.
 
 ## Existing deep-dive material in this repository
 
@@ -162,7 +163,7 @@ The harness executes the ten labeled Python examples directly from these guides 
 - [Queues](../queues/README.md): delivery guarantees, acknowledgement, retries, and idempotency.
 - [Network & Security](../network-security/README.md): transport, authentication, and threat boundaries.
 
-The broader eight-week route and this six-week sprint are now coordinated alternatives within the same curriculum. The CSES [long-term study guide](https://github.com/phuongdinh1411/cses-analyses/blob/main/quick_reference/study_guide.md) remains a reference for deeper DSA study, not an additional sprint requirement.
+The broader eight-week route and this six-week sprint are alternatives within this repository. Use the [local exercise solution guides](coding-exercises.md) for algorithm depth and the [practice hub](interview-practice.md) for review; do not add another mandatory curriculum.
 
 ## Readiness scorecard
 

@@ -2,7 +2,7 @@
 
 [Guide index](README.md) · [Previous: Python](week-02-python-performance.md) · [Next: distributed systems](week-04-distributed-global.md)
 
-**Merged preparation checkpoint:** the [backend foundation chapter](backend-data-foundations.md) adds availability-aware PostgreSQL, request idempotency, outbox crash windows, and Airflow interval/backfill contracts. Use those with this chapter in foundation Weeks 4–5. CSES DAG and constraint-sweep exercises are linked in the [coding companion](quant-research-coding.md#2-all-fourteen-companion-analyses).
+**Preparation checkpoint:** the [backend foundation chapter](backend-data-foundations.md) adds availability-aware PostgreSQL, request idempotency, outbox crash windows, and Airflow interval/backfill contracts. Use those with this chapter in foundation Weeks 4–5. Local DAG and constraint-sweep exercises are linked in the [coding guide](quant-research-coding.md#2-fourteen-local-exercises).
 
 ## 1. Correctness starts with the question
 

@@ -2,7 +2,7 @@
 
 [Guide index](README.md) · [Previous: storage](week-01-storage-lakehouse.md) · [Next: ingestion](week-03-ingestion-correctness.md)
 
-**Merged preparation checkpoint:** combine this cost model with [request/session ownership and integration tests](backend-data-foundations.md#2-fastapi-and-async-sqlalchemy-define-ownership). CSES monotonic-deque and rolling-rank exercises expose the same ordering/state-size assumptions; see the [coding companion](quant-research-coding.md#3-rolling-windows-ordering-and-state-size). In the eight-week route, split these checkpoints across foundation Weeks 1–2.
+**Preparation checkpoint:** combine this cost model with [request/session ownership and integration tests](backend-data-foundations.md#2-fastapi-and-async-sqlalchemy-define-ownership). Local monotonic-deque and rolling-rank exercises expose the same ordering/state-size assumptions; see the [coding guide](quant-research-coding.md#3-rolling-windows-ordering-and-state-size). In the eight-week route, split these checkpoints across foundation Weeks 1–2.
 
 ## 1. Begin with the cost model
 

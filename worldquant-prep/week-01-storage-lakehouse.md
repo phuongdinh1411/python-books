@@ -2,7 +2,7 @@
 
 [Guide index](README.md) · [Next: Python performance](week-02-python-performance.md)
 
-**Merged preparation checkpoint:** pair this chapter with [PostgreSQL/SQL foundations](backend-data-foundations.md#3-postgresql-correctness-before-index-slogans). For the eight-week route, use it in foundation Week 3. The [CSES practice map](quant-research-coding.md#2-all-fourteen-companion-analyses) starts with pair counting and keyed summaries; keep storage benchmarks and coding evidence separate.
+**Preparation checkpoint:** pair this chapter with [PostgreSQL/SQL foundations](backend-data-foundations.md#3-postgresql-correctness-before-index-slogans). For the eight-week route, use it in foundation Week 3. The [local coding map](quant-research-coding.md#2-fourteen-local-exercises) starts with pair counting and keyed summaries; keep storage benchmarks and coding evidence separate.
 
 ## 1. Mental model: three independent layers
 

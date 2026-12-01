@@ -10,7 +10,7 @@ Two things live here: **interview-prep courses** (Python, data engineering, netw
 | [Data Engineering](data-engineering/README.md) | SQL, PostgreSQL, ETL/Airflow, Spark, Kafka, Delta, data system design | SQL rounds, pipeline design, financial data design |
 | [Network & Security](network-security/README.md) | TCP/HTTP/TLS, API design, auth (JWT/OAuth/mTLS), SSRF, webhooks | "How does it work underneath?" and security follow-ups |
 | [Queues](queues/README.md) | asyncio.Queue, Redis reliable queue, PostgreSQL `SKIP LOCKED` queue | Delivery guarantees, crash windows, idempotency |
-| [Senior/Lead Preparation — Integrated Guide](worldquant-prep/README.md) | Lakehouse, bounded-memory Python, point-in-time data, backend/SQL, distributed compute, quant coding, leadership | Six-week platform sprint or eight-week foundation route, coordinated with CSES; not an employer interview rubric |
+| [Senior/Lead Preparation — Integrated Guide](worldquant-prep/README.md) | Lakehouse, bounded-memory Python, point-in-time data, backend/SQL, distributed compute, quant coding, leadership | Standalone six-week platform sprint or eight-week foundation route, with local coding practice and tracking; not an employer interview rubric |
 
 **How to read the code.** Blocks starting with `# sketch` illustrate an idea and are not runnable alone. The queue guides and both capstones start with a **Status** note saying what was actually executed (e.g. against PostgreSQL 16, fakeredis, or PySpark + Delta) and what was not. Do not quote a guarantee from a sketch in an interview unless you can defend it.
 
@@ -20,7 +20,7 @@ Two things live here: **interview-prep courses** (Python, data engineering, netw
 
 The full courses add up to ~33 weeks. This route picks what matters for the interview. Adjust it to your interview date and confirmed format.
 
-This is the foundation route in the [integrated preparation guide](worldquant-prep/README.md#one-curriculum-two-routes). The [CSES companion schedule](https://github.com/phuongdinh1411/cses-analyses/blob/main/worldquant/worldquant_study_plan.md#unified-8-week-schedule) supplies matched algorithms and design prompts; the guide maps each week to deeper platform knowledge. If your foundations are already strong, choose the six-week platform sprint instead. Do not stack both schedules or add daily problems on top of the shared 10-hour/week budget.
+This is the foundation route in the [standalone preparation guide](worldquant-prep/README.md#one-curriculum-two-routes). Its [local coding exercises](worldquant-prep/coding-exercises.md) and [practice/checklist/tracker hub](worldquant-prep/interview-practice.md) supply matched coding, design, and leadership work; the guide maps each week to deeper platform knowledge. If your foundations are already strong, choose the six-week platform sprint instead. Everything needed is in python-books. Do not stack both schedules or add daily problems on top of the 10-hour/week budget.
 
 | Week | Focus | Read | You are ready when you can… |
 |---|---|---|---|

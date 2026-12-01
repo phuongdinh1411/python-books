@@ -2,7 +2,7 @@
 
 [Guide index](README.md) · [Previous: distributed systems](week-04-distributed-global.md) · [Next: leadership](week-06-leadership.md)
 
-**Merged preparation checkpoint:** [CSES algorithms and quant-research coding](quant-research-coding.md) maps all fourteen companion analyses and adds rank, EWMA, correlation, and IC reasoning. Use their existing statements instead of copying another implementation here. Choose 2–3 total full problems per week across both repositories; the local tests below do not certify linked CSES code.
+**Preparation checkpoint:** the local [algorithm/statistical guide](quant-research-coding.md) maps [fourteen self-contained exercises](coding-exercises.md) and adds rank, EWMA, correlation, and IC reasoning. Choose 2–3 full problems per week. The tests below certify their labeled reference examples, not implementations of the additional exercises.
 
 ## 1. The 35-minute coding routine
 

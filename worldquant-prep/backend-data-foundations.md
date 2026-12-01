@@ -1,10 +1,10 @@
 # Backend, SQL, Orchestration, and Operational Foundations
 
-[Guide index](README.md) · [CSES companion plan](https://github.com/phuongdinh1411/cses-analyses/blob/main/worldquant/worldquant_study_plan.md)
+[Guide index](README.md) · [Local practice hub](interview-practice.md)
 
-The CSES preparation material adds backend/API delivery, PostgreSQL, Airflow, network/security, Linux, and role-dependent AI tooling to the six-week platform sprint. This chapter integrates those foundations without duplicating the existing courses. Choose the sections that close your gaps; they replace other work within your weekly budget, not silently add hours.
+Backend/API delivery, PostgreSQL, Airflow, network/security, Linux, and role-dependent AI tooling complement the six-week platform sprint. This chapter integrates those foundations using this repository's existing courses. Choose the sections that close your gaps; they replace other work within your weekly budget, not silently add hours.
 
-**Status:** explanations and proposed labs. The SQL below is a PostgreSQL sketch, not a tested database deployment. Framework configuration is version-dependent. Linked primary documentation is recommended reading, not a claim of newly completed source verification. Historical job descriptions in the companion repository are not a current hiring rubric.
+**Status:** explanations and proposed labs. The SQL below is a PostgreSQL sketch, not a tested database deployment. Framework configuration is version-dependent. Linked primary documentation is recommended reading, not a claim of newly completed source verification. Historical job descriptions are not a current hiring rubric.
 
 ## 1. One practice service, not six disconnected demos
 
@@ -140,7 +140,7 @@ Trace DNS → connection establishment → TLS certificate verification → requ
 
 A circuit breaker needs an explicit concurrency contract: one or a bounded number of half-open probes, classified failures, and protection against an older successful request closing a newly opened breaker. A three-state sketch without synchronization is not production-ready.
 
-For low-level design, separate policy (authorization, retry, quality gates) from mechanisms (HTTP client, database repository, clock, queue). Keep invariant-owning state behind a small interface. Practice the CSES [wallet](https://github.com/phuongdinh1411/cses-analyses/blob/main/low_level_design/digital-wallet-service.md), [logging framework](https://github.com/phuongdinh1411/cses-analyses/blob/main/low_level_design/logging-framework.md), and [LRU cache](https://github.com/phuongdinh1411/cses-analyses/blob/main/low_level_design/lru-cache.md) prompts. For tested local token-bucket/TTL contracts, use [Week 5](week-05-coding.md).
+For low-level design, separate policy (authorization, retry, quality gates) from mechanisms (HTTP client, database repository, clock, queue). Keep invariant-owning state behind a small interface. Practice the local [wallet, logging, and cache design drills](interview-practice.md#low-level-design-drills). For tested local token-bucket/TTL contracts, use [Week 5](week-05-coding.md).
 
 ## 6. Linux, observability, and delivery
 

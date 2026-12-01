@@ -1,10 +1,10 @@
-# CSES Algorithms and Quant-Research Coding Companion
+# Algorithms and Quant-Research Coding
 
-[Guide index](README.md) · [Local reference solutions](week-05-coding.md) · [CSES study plan](https://github.com/phuongdinh1411/cses-analyses/blob/main/worldquant/worldquant_study_plan.md)
+[Guide index](README.md) · [Local reference solutions](week-05-coding.md) · [Exercise specifications](coding-exercises.md) · [Practice and tracker](interview-practice.md)
 
-The companion repository has fourteen WorldQuant-labeled problem analyses, algorithm-pattern guides, and system-design exercises. Keep their full statements and implementations there; use this chapter to connect them to the engineering roadmap. A directory label or historical candidate report does not establish that a problem will appear in your interview.
+This chapter connects fourteen local coding exercises to the engineering roadmap. Their statements, solution reasoning, oracle plans, and acceptance examples live in this repository. A historical company label does not establish that an exercise will appear in your interview.
 
-**Status:** curated practice map and additional reasoning. The local documentation harness tests the examples in the six weekly guides; it does **not** execute or certify the linked CSES implementations. The analyses were inspected to match problem contracts and routes, not exhaustively audited.
+**Status:** practice map and numerical reasoning. The documentation harness tests the labeled examples in the six weekly guides; the fourteen additional exercises are implementation tasks, not certified implementations. No second repository is required.
 
 ## 1. Choose practice by invariant, not by company tag
 
@@ -12,28 +12,28 @@ At a 10-hour weekly budget, choose 2–3 full problems per week, including any t
 
 For a new pattern, first solve untimed and build a brute-force oracle. For a known pattern, spend about 5 minutes clarifying contracts/invariants, 20–25 implementing, and the remainder testing/explaining. A 45-minute two-medium mock is optional speed practice after correctness is reliable; “solve any medium in 20 minutes” is not a realistic universal readiness criterion.
 
-## 2. All fourteen companion analyses
+## 2. Fourteen local exercises
 
-Links use the repository's actual file names, which sometimes differ from site permalinks.
+Each link opens a self-contained contract, worked acceptance example, solution guide, and proposed oracle in this repository.
 
 | Analysis | Invariant/technique | Contract or counterexample to explain | Platform connection |
 |---|---|---|---|
-| [Counting pairs](https://github.com/phuongdinh1411/cses-analyses/blob/main/worldquant/counting_pairs.md) | Sort + two pointers for absolute difference ≤ k | Count index pairs, including duplicates; exact difference is a different problem | Threshold comparisons and batch oracles |
-| [Degree of an array](https://github.com/phuongdinh1411/cses-analyses/blob/main/worldquant/degree_of_an_array.md) | Frequency plus first/last positions | Among maximum-frequency values, minimize covering span | Compact keyed summaries |
-| [Sliding-window minimum](https://github.com/phuongdinh1411/cses-analyses/blob/main/worldquant/sliding_window_minimum.md) | Monotonic deque of candidate indices | Expire by index, not value; repeated minima need a stated tie policy | Ordered-stream bounded state |
-| [Maximum of sliding-window minimums](https://github.com/phuongdinh1411/cses-analyses/blob/main/worldquant/maximum_of_sliding_window_minimums_analysis.md) | Same deque, running maximum over fixed-k results | This is for one given window size, not the harder all-window-sizes problem | Compose aggregates without retaining every result |
-| [Rolling rank](https://github.com/phuongdinh1411/cses-analyses/blob/main/worldquant/rolling_rank_in_a_sliding_window.md) | Ordered multiset / compressed Fenwick counts | Min rank = 1 + strictly smaller count; list insertion remains O(k) | Dynamic distribution summaries |
-| [Top-k portfolio with stability constraint](https://github.com/phuongdinh1411/cses-analyses/blob/main/worldquant/top_k_portfolio_selection_with_stability_constraint.md) | Exchange worst holdings for best outsiders | At most t replacements; make only positive-gain swaps under additive scores | Explain the optimization model's limits |
-| [Cross-sectional rank transform](https://github.com/phuongdinh1411/cses-analyses/blob/main/worldquant/cross_sectional_rank_transform.md) | Sort valid values and group equal values | Average/min/max/dense ranks differ; missing and singleton policies | Date-level factor transforms |
-| [Rolling information coefficient](https://github.com/phuongdinh1411/cses-analyses/blob/main/worldquant/rolling_information_coefficient_at_scale.md) | Per-date correlation then rolling aggregation | Pooled correlation and mean daily IC are not interchangeable | Research metric definition and leakage |
-| [Longest consecutive-increasing grid path](https://github.com/phuongdinh1411/cses-analyses/blob/main/worldquant/longest_consecutive_increasing_path_in_a_grid.md) | DAG dynamic programming | Adjacent value must be exactly +1, not merely greater; recursion depth | Dependencies and critical-path reasoning |
-| [Three-way equal-value binary partition](https://github.com/phuongdinh1411/cses-analyses/blob/main/worldquant/three_way_equal_value_partition.md) | Count ones, then match significant bit patterns | Equal one counts alone are insufficient; leading/trailing zeros differ | Representation-sensitive contracts |
-| [Online EWMA mean and variance](https://github.com/phuongdinh1411/cses-analyses/blob/main/worldquant/online_ewma_mean_and_variance.md) | Recursive weighted mean/central moment | Initialization, alpha, gaps, and bias correction affect equivalence | Online statistics with O(1) update state |
-| [Rolling correlation with missing values](https://github.com/phuongdinh1411/cses-analyses/blob/main/worldquant/rolling_correlation_with_missing_values.md) | Add/remove paired observations | Same validity mask for every accumulator; constant windows undefined | Stable rolling numerical computation |
-| [Minimum swaps to sort by popularity](https://github.com/phuongdinh1411/cses-analyses/blob/main/worldquant/minimum_swaps_to_sort_by_popularity.md) | Permutation cycle decomposition | L−1 swaps is exact for a fixed distinct-value target; duplicates change it | Identity versus equal-valued representations |
-| [Biological Hazards](https://github.com/phuongdinh1411/cses-analyses/blob/main/worldquant/biological_hazards.md) | Monotone left boundary; count valid intervals | At right endpoint r, starts must be after all active forbidden-pair lower bounds | Constraint sweep, **not** a knapsack/DP exercise |
+| [Counting pairs](coding-exercises.md#1-counting-pairs) | Sort + two pointers for absolute difference ≤ k | Count index pairs, including duplicates; exact difference is a different problem | Threshold comparisons and batch oracles |
+| [Degree of an array](coding-exercises.md#2-degree-of-an-array) | Frequency plus first/last positions | Among maximum-frequency values, minimize covering span | Compact keyed summaries |
+| [Sliding-window minimum](coding-exercises.md#3-sliding-window-minimum) | Monotonic deque of candidate indices | Expire by index, not value; repeated minima need a stated tie policy | Ordered-stream bounded state |
+| [Maximum of sliding-window minimums](coding-exercises.md#4-maximum-of-sliding-window-minimums) | Same deque, running maximum over fixed-k results | This is for one given window size, not the harder all-window-sizes problem | Compose aggregates without retaining every result |
+| [Rolling rank](coding-exercises.md#5-rolling-rank) | Ordered multiset / compressed Fenwick counts | Min rank = 1 + strictly smaller count; list insertion remains O(k) | Dynamic distribution summaries |
+| [Top-k portfolio with stability constraint](coding-exercises.md#6-top-k-portfolio-with-a-stability-constraint) | Exchange worst holdings for best outsiders | At most t replacements; make only positive-gain swaps under additive scores | Explain the optimization model's limits |
+| [Cross-sectional rank transform](coding-exercises.md#7-cross-sectional-rank-transform) | Sort valid values and group equal values | Average/min/max/dense ranks differ; missing and singleton policies | Date-level factor transforms |
+| [Rolling information coefficient](coding-exercises.md#8-rolling-information-coefficient) | Per-date correlation then rolling aggregation | Pooled correlation and mean daily IC are not interchangeable | Research metric definition and leakage |
+| [Longest consecutive-increasing grid path](coding-exercises.md#9-longest-consecutive-increasing-grid-path) | DAG dynamic programming | Adjacent value must be exactly +1, not merely greater; recursion depth | Dependencies and critical-path reasoning |
+| [Three-way equal-value binary partition](coding-exercises.md#10-three-way-equal-value-binary-partition) | Count ones, then match significant bit patterns | Equal one counts alone are insufficient; leading/trailing zeros differ | Representation-sensitive contracts |
+| [Online EWMA mean and variance](coding-exercises.md#11-online-ewma-mean-and-variance) | Recursive weighted mean/central moment | Initialization, alpha, gaps, and bias correction affect equivalence | Online statistics with O(1) update state |
+| [Rolling correlation with missing values](coding-exercises.md#12-rolling-correlation-with-missing-values) | Add/remove paired observations | Same validity mask for every accumulator; constant windows undefined | Stable rolling numerical computation |
+| [Minimum swaps to sort by popularity](coding-exercises.md#13-minimum-swaps-to-sort) | Permutation cycle decomposition | L−1 swaps is exact for a fixed distinct-value target; duplicates change it | Identity versus equal-valued representations |
+| [Biological Hazards](coding-exercises.md#14-forbidden-pair-interval-counting) | Monotone left boundary; count valid intervals | At right endpoint r, starts must be after all active forbidden-pair lower bounds | Constraint sweep, **not** a knapsack/DP exercise |
 
-Useful pattern references: [decision map](https://github.com/phuongdinh1411/cses-analyses/blob/main/pattern/DecisionMap.md), [sliding windows](https://github.com/phuongdinh1411/cses-analyses/blob/main/pattern/SlidingWindow.md), [heaps](https://github.com/phuongdinh1411/cses-analyses/blob/main/pattern/Heap.md), [graphs](https://github.com/phuongdinh1411/cses-analyses/blob/main/pattern/Graph.md), [DP](https://github.com/phuongdinh1411/cses-analyses/blob/main/pattern/DP.md), [Fenwick trees](https://github.com/phuongdinh1411/cses-analyses/blob/main/pattern/FenwickTree.md), and [segment trees](https://github.com/phuongdinh1411/cses-analyses/blob/main/pattern/SegmentTree.md).
+Pattern depth is local: [heaps/running median](week-05-coding.md#2-running-median-two-heaps), [DAGs/critical path](week-05-coding.md#4-dag-execution-topological-order-and-critical-path), [rolling-window state](#3-rolling-windows-ordering-and-state-size), and the solution guides above. Fenwick/segment-tree extensions are optional, not prerequisites for the core route.
 
 ## 3. Rolling windows: ordering and state size
 
@@ -80,7 +80,7 @@ mean_new = mean_old + alpha·delta
 variance_new = (1−alpha)·(variance_old + alpha·delta²)
 ```
 
-This maintains a recursively weighted central moment, not automatically an unbiased sample variance or every library's `ewm` result. `adjust`, bias correction, missing-value handling, and initialization matter. Finite 0 < alpha < 1 is the companion exercise's contract. A live tracker keeps O(1) state; an implementation that returns all means/variances uses O(n) output space.
+This maintains a recursively weighted central moment, not automatically an unbiased sample variance or every library's `ewm` result. `adjust`, bias correction, missing-value handling, and initialization matter. Finite 0 < alpha < 1 is the local EWMA exercise's contract. A live tracker keeps O(1) state; an implementation that returns all means/variances uses O(n) output space.
 
 Fixed alpha weights observations, not elapsed seconds. For irregular timestamps, a decay such as `alpha(dt) = 1 − exp(−dt/tau)` may fit a continuous-time model, but define what gaps and missing observations mean before selecting it. Check the recurrence against explicit weights on a tiny sequence, then test constants and abrupt jumps.
 
@@ -94,12 +94,8 @@ It is not a full portfolio optimizer. Correlated risk, weights, sector caps, liq
 
 ## 8. Connect coding to design and leadership
 
-Use the companion [data pipeline](https://github.com/phuongdinh1411/cses-analyses/blob/main/system_design/design-data-pipeline.md), [message queue](https://github.com/phuongdinh1411/cses-analyses/blob/main/system_design/design-message-queue.md), [object storage](https://github.com/phuongdinh1411/cses-analyses/blob/main/system_design/design-s3-object-storage.md), and [observability](https://github.com/phuongdinh1411/cses-analyses/blob/main/system_design/design-observability-platform.md) prompts as interview scaffolds. Add the deeper temporal, resource, and publication guarantees from Weeks 1–4 rather than assuming a generic diagram proves them.
+Use the local [system-design prompts](interview-practice.md#system-design-practice), [DE design course](../data-engineering/11-system-design/README.md), [queues](../queues/README.md), and [operational foundations](backend-data-foundations.md#6-linux-observability-and-delivery) as scaffolds. Add the deeper temporal, resource, and publication guarantees from Weeks 1–4 rather than assuming a generic diagram proves them.
 
-Keep a shared mistake/evidence log:
-
-| Date | Route/week | Exercise or design | Contract missed | Failing counterexample | Fix and retest | Measured evidence / next review |
-|---|---|---|---|---|---|---|
-| | | | | | | |
+Keep one [progress tracker and mistake/evidence log](interview-practice.md#progress-tracker) in this repository.
 
 A good review can explain the invariant without the code, demonstrate a counterexample, defend actual complexity including retained output/state, and connect one algorithm assumption to a production failure. Use [Week 6](week-06-leadership.md) to distinguish a completed local exercise from genuine production ownership.

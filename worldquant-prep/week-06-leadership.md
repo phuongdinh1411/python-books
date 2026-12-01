@@ -2,7 +2,7 @@
 
 [Guide index](README.md) · [Previous: coding](week-05-coding.md)
 
-**Merged preparation checkpoint:** keep the historical CSES [question bank and tracker](https://github.com/phuongdinh1411/cses-analyses/blob/main/worldquant/worldquant_senior_swe_prep.md) as optional prompts, not verified interview rounds. Use one [mistake/evidence log](quant-research-coding.md#8-connect-coding-to-design-and-leadership) for both repositories. Role-dependent AI and finance awareness live in the [foundation chapter](backend-data-foundations.md#7-role-dependent-ai-tooling-and-finance-awareness). This chapter closes either route.
+**Preparation checkpoint:** use the local [question bank and tracker](interview-practice.md) as practice prompts, not verified interview rounds. Keep one [mistake/evidence log](interview-practice.md#mistake-and-evidence-log) in python-books. Role-dependent AI and finance awareness live in the [foundation chapter](backend-data-foundations.md#7-role-dependent-ai-tooling-and-finance-awareness). This chapter closes either route.
 
 ## 1. What senior/lead evidence looks like
 

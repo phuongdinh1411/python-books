@@ -2,7 +2,7 @@
 
 [Guide index](README.md) · [Previous: correctness](week-03-ingestion-correctness.md) · [Next: coding](week-05-coding.md)
 
-**Merged preparation checkpoint:** use CSES's generic pipeline, queue, storage, and observability prompts as [design scaffolds](quant-research-coding.md#8-connect-coding-to-design-and-leadership), then add this chapter's version, entitlement, fairness, and failover contracts. The [operational foundation](backend-data-foundations.md#6-linux-observability-and-delivery) connects Linux/CI symptoms to the platform model. This is foundation Week 6 depth.
+**Preparation checkpoint:** use the local pipeline, queue, storage, and observability prompts as [design scaffolds](interview-practice.md#system-design-practice), then add this chapter's version, entitlement, fairness, and failover contracts. The [operational foundation](backend-data-foundations.md#6-linux-observability-and-delivery) connects Linux/CI symptoms to the platform model. This is foundation Week 6 depth.
 
 ## 1. Separate the control plane and data plane
 
