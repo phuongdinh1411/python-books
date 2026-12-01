@@ -4,6 +4,30 @@
 
 **Preparation checkpoint:** use the local pipeline, queue, storage, and observability prompts as [design scaffolds](interview-practice.md#system-design-practice), then add this chapter's version, entitlement, fairness, and failover contracts. The [operational foundation](backend-data-foundations.md#6-linux-observability-and-delivery) connects Linux/CI symptoms to the platform model. This is foundation Week 6 depth.
 
+## In 60 seconds
+
+- **Control plane versus data plane:** the control plane authenticates, resolves releases, applies quotas, schedules, and publishes; the data plane reads, computes, and checkpoints. Pass versioned references, never giant datasets, through the scheduler.
+- **A job is not an attempt:** attempts are at-least-once; a fenced, conditional commit lets only one attempt publish. Cancellation is a request, not proof that workers stopped.
+- **Scheduling is three decisions:** admission (may this tenant start more?), ordering (who goes next?), placement (where does it fit?). Dominant-resource fairness: 100 of 400 cores and 1,000 of 2,000 GiB is a 50% dominant share, not 25%.
+- **Requests place, limits enforce:** a Kubernetes CPU limit throttles and a memory limit OOM-kills. A Ray `memory=` request is admission accounting, not a cap; hard isolation needs per-job containers or pods.
+- **Cache keys carry version and entitlement:** immutable history is never invalidated in place; a correction gets a new key. Use single-flight for concurrent misses.
+- **Bandwidth math:** 200 jobs × 100 MB/s = 20 GB/s; an 80% byte hit rate still leaves 4 GB/s, and a synchronized cold start needs the full 20 GB/s.
+- **Multi-region order:** copy data → verify → publish the catalog reference. Keep one fenced write authority per dataset; define RPO/RTO and test failback.
+
+**Do not confuse**
+
+| Pair | Difference |
+|---|---|
+| Kubernetes request vs limit | Placement input vs enforced ceiling (CPU throttling, memory OOM kill) |
+| Ray `memory=` vs container memory limit | Logical admission accounting vs kernel-enforced cgroup limit |
+| Same seed vs deterministic output | Fixes random draws vs also requires reduction order, thread count, and library versions |
+| S3 strong consistency vs cross-region table consistency | Per-object operations in one service vs multi-object catalog publication across regions |
+| RPO vs RTO | How much committed data you may lose vs how long restoring service may take |
+
+**Priority:** Must — Sections 1, 2, 3, 4, 7 · Should — 5, 6, 8 · Later — operating a real multi-region catalog and spot-capacity economics
+
+> **Say this in the interview:** "I separate admission, ordering, placement, and enforcement. Duplicate attempts are allowed, but a fenced conditional commit means only one result is ever published."
+
 ## 1. Separate the control plane and data plane
 
 The **control plane** authenticates users, validates jobs, resolves dataset releases, applies quotas, schedules work, tracks attempts, and publishes results.
@@ -277,12 +301,49 @@ For each 45-minute design, reserve time for math, isolation, duplicate attempts,
 
 ## 11. Interview questions and answer cues
 
-1. **Why doesn't a Ray memory request isolate a rogue job?** It is logical admission accounting; use enforceable process/container/security boundaries.
-2. **How do you stop noisy neighbors beyond RAM?** CPU, queue, data bandwidth, I/O, request-rate, cache, and ephemeral-storage controls.
-3. **How do you invalidate immutable history?** New release/object keys; old pinned readers remain on old content. Eviction and entitlement revocation are separate.
-4. **How does a duplicate task avoid duplicate results?** Immutable attempt outputs and a conditional/fenced logical result commit.
-5. **What if data replicates but the catalog does not?** The region can serve its last verified release; reconcile readiness before publication.
-6. **What if two regions both think they are primary?** Write authority must be fenced by the commit mechanism; diagnose and reconcile before resuming overlapping writes.
+Answer aloud first, then open the cue.
+
+1. **Why doesn't a Ray memory request isolate a rogue job?**
+   <details><summary>Answer cue</summary>
+
+   It is logical admission accounting; use enforceable process/container/security boundaries.
+
+   </details>
+
+2. **How do you stop noisy neighbors beyond RAM?**
+   <details><summary>Answer cue</summary>
+
+   CPU, queue, data bandwidth, I/O, request-rate, cache, and ephemeral-storage controls.
+
+   </details>
+
+3. **How do you invalidate immutable history?**
+   <details><summary>Answer cue</summary>
+
+   New release/object keys; old pinned readers remain on old content. Eviction and entitlement revocation are separate.
+
+   </details>
+
+4. **How does a duplicate task avoid duplicate results?**
+   <details><summary>Answer cue</summary>
+
+   Immutable attempt outputs and a conditional/fenced logical result commit.
+
+   </details>
+
+5. **What if data replicates but the catalog does not?**
+   <details><summary>Answer cue</summary>
+
+   The region can serve its last verified release; reconcile readiness before publication.
+
+   </details>
+
+6. **What if two regions both think they are primary?**
+   <details><summary>Answer cue</summary>
+
+   Write authority must be fenced by the commit mechanism; diagnose and reconcile before resuming overlapping writes.
+
+   </details>
 
 ## 12. Exit checklist
 

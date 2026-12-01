@@ -4,7 +4,31 @@
 
 This chapter connects fourteen local coding exercises to the engineering roadmap. Their statements, solution reasoning, oracle plans, and acceptance examples live in this repository. A historical company label does not establish that an exercise will appear in your interview.
 
-**Status:** practice map and numerical reasoning. The documentation harness tests the labeled examples in the six weekly guides; the fourteen additional exercises are implementation tasks, not certified implementations. No second repository is required.
+**Status:** practice map and numerical reasoning. The documentation harness tests the labeled examples in the six weekly guides; the fourteen additional exercises are implementation tasks, not certified implementations. Scope/provenance notes are centralized in the [guide index](README.md) and [sources](SOURCES.md).
+
+## In 60 seconds
+
+- **Practice by invariant:** 2–3 full problems per week; write a brute-force oracle before optimizing.
+- **Monotonic deque:** keep only indices that can still become the minimum and expire them by index. Each index enters and leaves once, so maintenance is amortized `O(1)`.
+- **Rolling rank:** `bisect_left` finds the position in `O(log k)`, but Python list insertion still costs `O(k)`; a Fenwick tree over compressed values gives `O(log U)`.
+- **Rolling correlation:** every accumulator uses the same paired validity mask. Fewer than two pairs or zero variance is *undefined*, never zero; raw-sum formulas cancel catastrophically at large offsets.
+- **IC is per date, then averaged:** with signals `[1, 2]` on two dates against returns `[1, 2]` and then `[2, 1]`, the mean daily IC is 0, but shifting the second date by +100 pushes the pooled correlation near +1.
+- **EWMA:** compute `delta` from the old mean, then `variance = (1−alpha)·(variance + alpha·delta²)`. This is a recursive weighted moment, not an unbiased sample variance.
+- **Tie conventions differ:** `[10, 10, 30]` gives min ranks `[1, 1, 3]`, max `[2, 2, 3]`, average `[1.5, 1.5, 3]`, and dense `[1, 1, 2]`.
+
+**Do not confuse**
+
+| Pair | Difference |
+|---|---|
+| Mean daily IC vs pooled correlation | Equal-weighted per-date cross-sectional correlations vs one statistic mixing within- and between-date effects |
+| Pearson vs Spearman IC | Linear correlation of values vs correlation of within-date ranks |
+| Non-NaN vs finite | Infinity passes a NaN check; decide whether to reject it |
+| Undefined vs zero correlation | Not enough pairs or no variance vs a measured absence of linear relationship |
+| Future returns as labels vs as inputs | Expected for evaluation vs look-ahead leakage in signal construction |
+
+**Priority:** Must — Sections 2, 3, 4, 5 · Should — 6, 8 · Later — 7 and the Fenwick/segment-tree extensions
+
+> **Say this in the interview:** "IC is a cross-sectional correlation computed per date and then averaged; pooling every instrument-date pair measures something else, and I can show a two-date counterexample."
 
 ## 1. Choose practice by invariant, not by company tag
 
@@ -31,7 +55,7 @@ Each link opens a self-contained contract, worked acceptance example, solution g
 | [Online EWMA mean and variance](coding-exercises.md#11-online-ewma-mean-and-variance) | Recursive weighted mean/central moment | Initialization, alpha, gaps, and bias correction affect equivalence | Online statistics with O(1) update state |
 | [Rolling correlation with missing values](coding-exercises.md#12-rolling-correlation-with-missing-values) | Add/remove paired observations | Same validity mask for every accumulator; constant windows undefined | Stable rolling numerical computation |
 | [Minimum swaps to sort by popularity](coding-exercises.md#13-minimum-swaps-to-sort) | Permutation cycle decomposition | L−1 swaps is exact for a fixed distinct-value target; duplicates change it | Identity versus equal-valued representations |
-| [Biological Hazards](coding-exercises.md#14-forbidden-pair-interval-counting) | Monotone left boundary; count valid intervals | At right endpoint r, starts must be after all active forbidden-pair lower bounds | Constraint sweep, **not** a knapsack/DP exercise |
+| [Forbidden-pair interval counting](coding-exercises.md#14-forbidden-pair-interval-counting) | Monotone left boundary; count valid intervals | At right endpoint r, starts must be after all active forbidden-pair lower bounds | Constraint sweep, **not** a knapsack/DP exercise |
 
 Pattern depth is local: [heaps/running median](week-05-coding.md#2-running-median-two-heaps), [DAGs/critical path](week-05-coding.md#4-dag-execution-topological-order-and-critical-path), [rolling-window state](#3-rolling-windows-ordering-and-state-size), and the solution guides above. Fenwick/segment-tree extensions are optional, not prerequisites for the core route.
 

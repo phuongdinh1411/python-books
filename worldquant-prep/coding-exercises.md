@@ -2,9 +2,11 @@
 
 [Guide index](README.md) · [Statistical reasoning](quant-research-coding.md) · [Tested reference implementations](week-05-coding.md) · [Practice log](interview-practice.md#progress-tracker)
 
-These fourteen exercises are self-contained practice specifications, adapted from the earlier preparation inventory. They are not a verified employer question list. No other repository is required. Each solution guide gives an invariant, complexity, and an independent oracle to implement before optimizing.
+These fourteen exercises are self-contained practice specifications; no other repository is required. Each solution guide gives an invariant, complexity, and an independent oracle to implement before optimizing.
 
-**Status:** exercise specifications and solution reasoning, not fourteen executed implementations. The documentation harness executes the ten labeled examples in the weekly chapters; implementing and testing these exercises is your coding work. Choose 2–3 per week, not every listed exercise in one session. Examples below are illustrative acceptance cases, not a completed automated test suite.
+**Status:** specifications and solution reasoning. Implementing and testing them is your coding work; the documentation harness executes only the weekly chapters' labeled examples. Choose 2–3 per week, not every exercise in one session. Scope/provenance notes are centralized in the [guide index](README.md) and [sources](SOURCES.md).
+
+**How to work each exercise:** restate the contract and work the example by hand, write the oracle, implement the solution, then compare the two on random small inputs before claiming the complexity.
 
 ## 1. Counting pairs
 

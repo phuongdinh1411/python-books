@@ -2,7 +2,7 @@
 
 [Guide index](README.md) · [Coding exercises](coding-exercises.md) · [Backend foundations](backend-data-foundations.md) · [Leadership guide](week-06-leadership.md)
 
-This is the local practice hub for either route. Questions are generic Python/backend/data-platform exercises, not verified current WorldQuant interview questions. Historical job listings and candidate reports are research leads, not a hiring rubric. Confirm the current role, rounds, allowed language/tools, and duration with the recruiter.
+This is the local practice hub for either route. Questions are generic Python/backend/data-platform practice, not known interview questions; confirm the current role, rounds, allowed language/tools, and duration with the recruiter using the questions below.
 
 Use one 10-hour weekly budget: 3 engineering lab/reading, 3 design/review, 2.5 coding/review, and 1.5 leadership/mock feedback. Mocks replace scheduled work; they do not add a second curriculum.
 
@@ -98,7 +98,7 @@ Choose one route and one tracker. The exercise lists are menus; choose 2–3 cod
 - [ ] Week 1: Python internals/concurrency; bounded tasks/cleanup; pair counting or frequency summaries.
 - [ ] Week 2: API/session ownership and database integration tests; windows or rolling rank.
 - [ ] Week 3: SQL/MVCC/measured plans plus storage depth; heaps/constrained top-k.
-- [ ] Week 4: Kafka, idempotency, outbox crash windows; DAG dependencies/path.
+- [ ] Week 4: Kafka, idempotency, outbox crash windows; DAG dependencies or grid-path DP.
 - [ ] Week 5: Airflow intervals, quality/publication gates, backfills; binary partition or constraint sweep.
 - [ ] Week 6: point-in-time/platform design and numerical contracts; rank/EWMA/correlation/IC.
 - [ ] Week 7: network/security, low-level ownership, limiter/cache; permutation cycles or optional Fenwick follow-up.

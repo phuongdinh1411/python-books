@@ -8,7 +8,7 @@ The starting outline was the user's local `worldquant_senior_lead_swe_roadmap.md
 
 Selected official documentation was retrieved and inspected for the consequential platform claims listed below. This is **targeted source checking**, not exhaustive verification of every sentence, API/version combination, interview expectation, or deployment configuration. Additional links in the chapters are recommended primary references; not every linked document was retrieved in this pass.
 
-Source extracts are temporary local research artifacts under `/tmp/worldquant-prep-sources/`, not committed vendor/book material. An agent-delegation capability was not available; the source checks were performed directly rather than by a background research agent.
+Source extracts are temporary local research artifacts under `/tmp/worldquant-prep-sources/`, not committed vendor/book material.
 
 The guide does not establish WorldQuant's technology stack, actual data scale, interview rounds, or hiring requirements. Confirm those from the role description and recruiter. No proprietary architecture or licensed market data is included.
 
@@ -34,6 +34,9 @@ Useful concepts were adapted into the local [backend chapter](backend-data-found
 | [DuckDB workload tuning](https://duckdb.org/docs/stable/guides/performance/how_to_tune_workloads.html) | Spill-to-disk support, blocking operators, limitations of complex aggregate states and combined operators | Weeks 1 and 2 out-of-core claims |
 | [Arrow columnar format](https://arrow.apache.org/docs/format/Columnar.html) | Typed buffer layouts, locality, relocatable shared-memory representation, separation from mutation coordination | Week 2 zero-copy and ownership |
 | [Python free-threading guide](https://docs.python.org/3/howto/free-threading-python.html) | Optional builds from 3.13, build/runtime distinction, unsupported extensions can re-enable GIL, explicit synchronization advice | Week 2 concurrency/version notes |
+| [PEP 779](https://peps.python.org/pep-0779/) | Free-threaded build experimental in 3.13 (phase I); officially supported but still optional in 3.14 (phase II); default build unchanged | Week 2 and environment matrix |
+| [Iceberg configuration](https://iceberg.apache.org/docs/latest/configuration/#write-properties) | `write.delete.mode`, `write.update.mode`, `write.merge.mode` default to copy-on-write; merge-on-read requires format v2+ | Week 1 row-level corrections |
+| [Delta deletion vectors](https://docs.delta.io/latest/delta-deletion-vectors.html) | Soft deletes without rewriting Parquet files from Delta 2.3; operation support varies by version; `REORG ... APPLY (PURGE)` and `VACUUM` needed for physical removal | Week 1 row-level corrections |
 | [Flink event time](https://nightlies.apache.org/flink/flink-docs-stable/docs/concepts/time/) | Event versus processing time; watermarks signal progress; late events can still occur; multi-input watermark coordination | Weeks 3 and 5 stream correctness |
 | [Kubernetes container resources](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/) | Requests influence placement, CPU limits throttle, memory enforcement can cause reactive OOM kills | Week 4 isolation |
 | [Ray memory management](https://docs.ray.io/en/latest/ray-core/scheduling/memory-management.html) | Worker heap versus object-store memory; shared object references; logical memory requests are not hard limits | Week 4 scheduling versus enforcement |

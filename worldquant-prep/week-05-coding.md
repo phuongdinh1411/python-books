@@ -4,6 +4,30 @@
 
 **Preparation checkpoint:** the local [algorithm/statistical guide](quant-research-coding.md) maps [fourteen self-contained exercises](coding-exercises.md) and adds rank, EWMA, correlation, and IC reasoning. Choose 2–3 full problems per week. The tests below certify their labeled reference examples, not implementations of the additional exercises.
 
+## In 60 seconds
+
+- **Routine:** clarify (4 min) → invariant and example (4) → implement (15) → test (7) → explain complexity and extensions (5).
+- **Running median:** `lower` max-heap and `upper` min-heap; every lower ≤ every upper; `len(lower)` is equal to `len(upper)` or one more. Add `O(log N)`, median `O(1)`.
+- **Out-of-order events:** reorder with a min-heap, advance `watermark = max_seen - allowed_disorder`, and only then evict from a deque. A watermark is a heuristic; the late-event policy must be explicit.
+- **Kahn's algorithm:** a node is ready at indegree 0; emitting fewer nodes than exist means a cycle. The critical path is a lower bound on makespan, not a schedule.
+- **Intervals:** use half-open `[start, end)`; sort, then merge when `start <= last_end`.
+- **Token bucket:** refill `min(C, tokens + elapsed × R)` using a monotonic clock. It permits bursts up to C, and independent per-worker buckets multiply the global rate.
+- **LRU + TTL:** recency decides eviction, age decides eligibility. Sweep expired entries before evicting a live LRU entry, and state the resulting `O(K)` write cost.
+
+**Do not confuse**
+
+| Pair | Difference |
+|---|---|
+| Append-only median vs sliding-window median | Insert-only heaps vs deletion via lazy-deletion maps with logical sizes, or an ordered multiset |
+| Watermark vs completeness guarantee | Declared event-time progress vs proof that no earlier event can arrive (it is not) |
+| Topological order vs schedule | Dependency-respecting sequence vs resource-constrained makespan |
+| Token bucket vs sliding-window limiter | Bursts up to capacity C vs at most K requests in any window |
+| `time.time()` vs `time.monotonic()` | Wall clock that can jump vs a clock that never goes backwards; use it for elapsed time |
+
+**Priority:** Must — Sections 1, 2, 4, 6, 7 · Should — 3, 5, 8 · Later — the sliding median and distributed limiter follow-ups
+
+> **Say this in the interview:** "Before coding I state the contract and the invariant — two heaps whose sizes differ by at most one — and then I test every prefix against a sorted-list oracle."
+
 ## 1. The 35-minute coding routine
 
 | Minutes | Action |
@@ -16,7 +40,7 @@
 
 Do not begin with “I will use a heap” before clarifying append-only versus sliding-window, integer versus floating values, and whether late events require corrections.
 
-The reference solutions below are executable teaching implementations. They do not claim distributed durability, strict scheduler fairness, or production security. The assertions are smoke tests; the lab section asks for more thorough randomized/concurrency tests.
+The reference solutions below are executable teaching implementations, not production services. Their inline assertions are smoke tests; the documentation harness adds randomized, edge-case, and concurrency checks for each one, and Section 9 lists the tests to write for your own versions.
 
 ## 2. Running median: two heaps
 
@@ -452,12 +476,49 @@ Static annotations are not runtime input validation. Decide what the API rejects
 
 ## 10. Interview questions and answer cues
 
-1. **Why two heaps rather than sorting every time?** Maintain order boundaries with logarithmic updates, while sorted-prefix recomputation is more expensive.
-2. **Can a deque process out-of-order ticks directly?** Not if eviction assumes sorted timestamps; add reordering or a different state structure.
-3. **Does topological sort minimize completion time?** No; it gives dependency order, while resource-constrained scheduling is a separate problem.
-4. **Can TTL/LRU have constant-time writes?** Not with the full expiry sweep shown; explain a heap/timing-wheel alternative and stale-entry bounds.
-5. **Why not use `time.time()` in the limiter?** Relative refill should not depend on wall-clock adjustments.
-6. **Is a thread lock safe inside an async program?** Only very short non-awaiting critical sections avoid substantial event-loop blocking; never hold it across an await or blocking I/O.
+Answer aloud first, then open the cue.
+
+1. **Why two heaps rather than sorting every time?**
+   <details><summary>Answer cue</summary>
+
+   Maintain order boundaries with logarithmic updates, while sorted-prefix recomputation is more expensive.
+
+   </details>
+
+2. **Can a deque process out-of-order ticks directly?**
+   <details><summary>Answer cue</summary>
+
+   Not if eviction assumes sorted timestamps; add reordering or a different state structure.
+
+   </details>
+
+3. **Does topological sort minimize completion time?**
+   <details><summary>Answer cue</summary>
+
+   No; it gives dependency order, while resource-constrained scheduling is a separate problem.
+
+   </details>
+
+4. **Can TTL/LRU have constant-time writes?**
+   <details><summary>Answer cue</summary>
+
+   Not with the full expiry sweep shown; explain a heap/timing-wheel alternative and stale-entry bounds.
+
+   </details>
+
+5. **Why not use `time.time()` in the limiter?**
+   <details><summary>Answer cue</summary>
+
+   Relative refill should not depend on wall-clock adjustments.
+
+   </details>
+
+6. **Is a thread lock safe inside an async program?**
+   <details><summary>Answer cue</summary>
+
+   Only very short non-awaiting critical sections avoid substantial event-loop blocking; never hold it across an await or blocking I/O.
+
+   </details>
 
 ## 11. Exit checklist
 

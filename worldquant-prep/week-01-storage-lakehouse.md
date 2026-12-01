@@ -4,6 +4,30 @@
 
 **Preparation checkpoint:** pair this chapter with [PostgreSQL/SQL foundations](backend-data-foundations.md#3-postgresql-correctness-before-index-slogans). For the eight-week route, use it in foundation Week 3. The [local coding map](quant-research-coding.md#2-fourteen-local-exercises) starts with pair counting and keyed summaries; keep storage benchmarks and coding evidence separate.
 
+## In 60 seconds
+
+- **Three layers, three jobs:** Parquet encodes bytes; Iceberg/Delta plus a catalog decide which files form a committed version; DuckDB/Spark/Trino/ClickHouse execute queries.
+- **Parquet read path:** fetch the footer, then use column-chunk locations and statistics to skip partitions, files, row groups, and pages. Statistics prove where rows *cannot* be, never where they are.
+- **Iceberg commit:** write immutable files, then atomically swap the catalog's table pointer (optimistic concurrency). On conflict, refresh and revalidate; a compaction whose inputs were rewritten must not blindly retry.
+- **Corrections cost something:** copy-on-write rewrites files on update; merge-on-read writes deletes that readers apply until compaction.
+- **Layout follows access patterns:** time series (one instrument, many years) and cross section (many instruments, one session) want different orderings. 8 GB/day across 32 buckets is only ~88 MB compressed per day per bucket, before streaming micro-batches split it into even smaller files.
+- **Maintenance is part of correctness:** snapshot expiration ends time travel; orphan cleanup must not delete in-flight writes.
+
+**Do not confuse**
+
+| Pair | Difference |
+|---|---|
+| Partition/row-group pruning vs projection pushdown | Skip data that cannot match the predicate vs read only the requested columns |
+| File size vs row-group size | Object/request count and planning cost vs pruning granularity and working memory |
+| Bin packing vs sorting/clustering | Fewer, larger files vs co-locating keys so selective queries can skip data |
+| Snapshot expiration vs orphan-file cleanup | Retire table versions (and their time travel) vs delete files no snapshot references |
+| Iceberg snapshot tree vs Delta transaction log | Metadata → manifest list → manifests vs ordered actions plus checkpoints |
+| ClickHouse `PRIMARY KEY` vs a unique key | Sparse index over granules vs an enforced constraint, which MergeTree does not provide |
+
+**Priority:** Must — Sections 1, 2, 3, 5 · Should — 4, 6, 7 · Later — the concurrent-writer failure extension
+
+> **Say this in the interview:** "I choose the physical layout from the access patterns, the table format from correctness and maintenance requirements, and the serving engine from latency and concurrency requirements."
+
 ## 1. Mental model: three independent layers
 
 Do not use “Parquet,” “Iceberg,” and “DuckDB” interchangeably.
@@ -15,8 +39,6 @@ Do not use “Parquet,” “Iceberg,” and “DuckDB” interchangeably.
 | Query engine | Plan scans, filter, join, aggregate, spill, and return results | DuckDB, Spark, Trino, ClickHouse |
 
 Object storage holds files; it does not by itself implement multi-file table transactions. A query engine can read standalone Parquet without a table format, but then someone must define publication, file discovery, concurrent writes, and deletion safety.
-
-**Interview sentence:** “I choose the physical layout from the access patterns, the table format from correctness and maintenance requirements, and the serving engine from latency and concurrency requirements.”
 
 ## 2. Parquet: what a reader actually does
 
@@ -157,6 +179,17 @@ Delta tracks table actions in its transaction log, with checkpoints to make reco
 
 Evaluate row-level changes, schema evolution, catalog compatibility, writer concurrency, and retention using the engines you will operate. “Both are ACID” is not a sufficient decision memo.
 
+### Row-level corrections: copy-on-write versus merge-on-read
+
+Vendor corrections and restatements make row-level changes routine, not exceptional.
+
+| Strategy | Write cost | Read cost | Where it appears |
+|---|---|---|---|
+| Copy-on-write | Rewrites every data file containing a changed row | Plain scans of current files | Iceberg default for `write.delete.mode`/`write.update.mode`/`write.merge.mode` |
+| Merge-on-read | Writes small delete files or deletion vectors | Readers apply deletes until compaction rewrites the data | Iceberg `merge-on-read` (format v2+); Delta deletion vectors (Delta 2.3+, operation support varies by version) |
+
+Frequent small corrections favour merge-on-read plus scheduled compaction; rare bulk rewrites favour copy-on-write. Either way, a logical delete is not physical erasure: old files stay reachable until snapshot expiration (Iceberg) or `VACUUM` (Delta) removes them, which matters for retention and deletion requests. See [Iceberg write properties](https://iceberg.apache.org/docs/latest/configuration/#write-properties) and [Delta deletion vectors](https://docs.delta.io/latest/delta-deletion-vectors.html).
+
 ## 5. Access patterns: time series versus cross section
 
 Assume two queries:
@@ -243,12 +276,56 @@ Run two writers and a compactor concurrently. Record which operations retry, whi
 
 ## 8. Interview questions and answer cues
 
-1. **Why can a date filter still scan lots of data?** Partition granularity, broad file statistics, unsupported predicate translation, and cross-section breadth can all matter.
-2. **Why might compaction make a selective query worse?** Larger groups/files can weaken pruning unless clustering is preserved or improved.
-3. **What happens after data files are written but before commit?** They are not part of the visible snapshot; retry/cleanup needs an explicit policy.
-4. **Why is time travel not sufficient for bitemporal correctness?** A table snapshot is a physical version; economic validity and consumer availability require a semantic model. See Week 3.
-5. **Why not simply put all historical data in ClickHouse?** Discuss latency/concurrency, retention cost, ecosystem interoperability, corrections, and maintenance; it may be appropriate, but must be justified.
-6. **What changes with 1,000 simultaneous readers?** Admission control, cache misses, network bandwidth, catalog pressure, query budgets, and serving-layer capacity.
+Answer aloud first, then open the cue.
+
+1. **Why can a date filter still scan lots of data?**
+   <details><summary>Answer cue</summary>
+
+   Partition granularity, broad file statistics, unsupported predicate translation, and cross-section breadth can all matter.
+
+   </details>
+
+2. **Why might compaction make a selective query worse?**
+   <details><summary>Answer cue</summary>
+
+   Larger groups/files can weaken pruning unless clustering is preserved or improved.
+
+   </details>
+
+3. **What happens after data files are written but before commit?**
+   <details><summary>Answer cue</summary>
+
+   They are not part of the visible snapshot; retry/cleanup needs an explicit policy.
+
+   </details>
+
+4. **Why is time travel not sufficient for bitemporal correctness?**
+   <details><summary>Answer cue</summary>
+
+   A table snapshot is a physical version; economic validity and consumer availability require a semantic model. See Week 3.
+
+   </details>
+
+5. **Why not simply put all historical data in ClickHouse?**
+   <details><summary>Answer cue</summary>
+
+   Discuss latency/concurrency, retention cost, ecosystem interoperability, corrections, and maintenance; it may be appropriate, but must be justified.
+
+   </details>
+
+6. **What changes with 1,000 simultaneous readers?**
+   <details><summary>Answer cue</summary>
+
+   Admission control, cache misses, network bandwidth, catalog pressure, query budgets, and serving-layer capacity.
+
+   </details>
+
+7. **A vendor sends thousands of small corrections a day. Copy-on-write or merge-on-read?**
+   <details><summary>Answer cue</summary>
+
+   Merge-on-read keeps writes cheap but makes readers apply deletes, so pair it with scheduled compaction and watch read latency. Copy-on-write rewrites whole files per correction batch. Measure both; remember that neither physically erases old rows until retention cleanup runs.
+
+   </details>
 
 ## 9. Exit checklist
 
@@ -256,5 +333,6 @@ Run two writers and a compactor concurrently. Record which operations retry, whi
 - [ ] Explain the metadata reads required for pruning.
 - [ ] Trace an append/compaction conflict and a safe retry.
 - [ ] Distinguish bin packing, sorting, manifest maintenance, and retention.
+- [ ] Choose copy-on-write or merge-on-read for a stated correction rate and defend the compaction plan.
 - [ ] Produce a result-equivalent layout benchmark, or explicitly report why it is unfinished.
 - [ ] Defend a serving-engine choice for stated latency and concurrency needs.

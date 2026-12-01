@@ -4,6 +4,29 @@
 
 **Preparation checkpoint:** use the local [question bank and tracker](interview-practice.md) as practice prompts, not verified interview rounds. Keep one [mistake/evidence log](interview-practice.md#mistake-and-evidence-log) in python-books. Role-dependent AI and finance awareness live in the [foundation chapter](backend-data-foundations.md#7-role-dependent-ai-tooling-and-finance-awareness). This chapter closes either route.
 
+## In 60 seconds
+
+- **Senior/lead evidence:** the right problem and success criteria, sound decisions under stated uncertainty, measurable reliability/cost improvements, cross-team ownership, and engineers who no longer depend on you.
+- **Two architecture sheets:** problem, constraints, baseline, architecture, your role, two rejected alternatives, correctness, reliability, measured result, and retrospective. Present them as an 8-minute overview, then invite a deep dive.
+- **Metrics survive scrutiny only with a baseline and timeframe.** If you did not measure it, say what you observed and what you would instrument now; never invent numbers.
+- **STAR+L:** prepare 90-second and 3–5-minute versions, spend most of the time on actions, and separate "I decided" from "we delivered."
+- **Incidents:** the commander coordinates while others debug. Bad-but-readable data can be worse than an outage: freeze publication, serve the last approved release, and end with a blameless review.
+- **Defending an RFC:** restate the objection → name the invariant it threatens → separate evidence from assumption → compare an alternative → offer a reversible experiment → record the decision.
+
+**Do not confuse**
+
+| Pair | Difference |
+|---|---|
+| "I" vs "we" | Decisions and work you personally owned vs what the team delivered |
+| Incident commander vs operations lead | Coordinates roles, priorities, and communication vs drives the technical mitigation |
+| Trigger vs causal mechanism | What started the incident vs why the controls allowed broad impact |
+| Blocking objection vs preference | Threatens correctness or an invariant vs a style or taste disagreement |
+| Local lab vs production ownership | A practiced design vs a system you operated; never present one as the other |
+
+**Priority:** Must — Sections 2, 3, 5, 9, 10 · Should — 4, 6, 7, 8, 11 · Final check — Section 12
+
+> **Say this in the interview:** "Here is the problem, the two options we rejected and why, what I personally owned, the measured result against the baseline, and what I would change today."
+
 ## 1. What senior/lead evidence looks like
 
 For this preparation track, practice showing that you can:
@@ -15,7 +38,7 @@ For this preparation track, practice showing that you can:
 - Develop engineers and reduce dependence on one expert.
 - Handle incidents and migrations with a clear recovery path.
 
-These are general senior/lead capabilities, not a verified WorldQuant interview rubric. Lead does not mean selecting more technologies or claiming you personally implemented everything.
+Lead does not mean selecting more technologies or claiming you personally implemented everything.
 
 ## 2. Two architecture deep-dives
 

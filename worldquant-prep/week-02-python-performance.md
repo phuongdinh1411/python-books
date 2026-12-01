@@ -3,6 +3,31 @@
 [Guide index](README.md) · [Previous: storage](week-01-storage-lakehouse.md) · [Next: ingestion](week-03-ingestion-correctness.md)
 
 **Preparation checkpoint:** combine this cost model with [request/session ownership and integration tests](backend-data-foundations.md#2-fastapi-and-async-sqlalchemy-define-ownership). Local monotonic-deque and rolling-rank exercises expose the same ordering/state-size assumptions; see the [coding guide](quant-research-coding.md#3-rolling-windows-ordering-and-state-size). In the eight-week route, split these checkpoints across foundation Weeks 1–2.
+For runtime/version assumptions, use the shared [environment and version matrix](README.md#environment-and-version-matrix).
+
+## In 60 seconds
+
+- **Measure before tuning:** find the expensive stage end to end. Amdahl: speeding 80% of the time up 4× gives only `1 / (0.2 + 0.8/4) = 2.5×` overall.
+- **Objects versus columns:** a list of dicts is pointers, headers, and hash lookups; typed columnar buffers let native loops run. Vectorizing can still allocate large temporaries.
+- **"Zero-copy" must name a boundary:** Arrow slices and memory-mapped IPC can share buffers; decoding Parquet, network transport (Flight), casts, and rechunking allocate. A tiny slice can keep a huge buffer alive.
+- **Match the primitive to the bottleneck:** `asyncio` for many I/O waits, threads for blocking SDKs and GIL-releasing native kernels, processes for pure-Python CPU work, shared memory for large read-only arrays.
+- **Bound each resource separately:** tasks, queue items, queue bytes, batch bytes, and state. A semaphore limits concurrent operations, not buffered payloads.
+- **Memory numbers measure different things:** `tracemalloc` sees Python allocations, RSS counts resident pages, PSS apportions shared pages, and the cgroup is what the container is charged. A rising RSS graph alone does not prove a leak.
+- **Streamable versus blocking:** filters, projections, and sums stream in bounded memory; global sorts, high-cardinality group-bys, and large hash joins need partitioning or spill.
+
+**Do not confuse**
+
+| Pair | Difference |
+|---|---|
+| Semaphore vs bounded queue | Caps operations in flight vs caps items waiting; neither caps bytes |
+| `asyncio.gather()` vs `TaskGroup` | First error propagates while sibling tasks keep running vs siblings are cancelled and errors arrive as an `ExceptionGroup` |
+| Arrow IPC vs Flight vs C Data Interface | Serialization format vs network transport service vs in-process pointer handoff |
+| RSS vs PSS vs cgroup memory | Resident pages, shared counted fully vs shared pages apportioned vs what the container limit enforces |
+| Free-threaded build vs newer CPython | A separate build (3.13+, officially supported from 3.14) vs the default build, which still has a GIL |
+
+**Priority:** Must — Sections 1, 4, 5, 6 · Should — 2, 3, 7 · Later — Flight services and free-threaded extension work
+
+> **Say this in the interview:** "I find the expensive stage by measuring, then bound tasks, queue bytes, and state separately. 'Zero-copy' only means something once I name the boundary and the buffer."
 
 ## 1. Begin with the cost model
 
@@ -67,7 +92,7 @@ These solve different problems. See [Arrow IPC](https://arrow.apache.org/docs/fo
 | Many HTTP requests with async clients | `asyncio` | Overlap waits; must bound concurrency and response buffers |
 | Blocking SDK calls | Small thread pool | Avoid blocking event loop; cancellation may not stop in-flight calls |
 | Pure-Python CPU transformations on ordinary CPython | Process pool | Parallel bytecode; serialization/startup cost |
-| Native numeric kernels releasing the GIL | Native threads or threads | Library thread pools can oversubscribe CPUs |
+| Native numeric kernels releasing the GIL | Thread pool, or the library's own threads | Library thread pools can oversubscribe CPUs |
 | Large local read-only arrays shared by workers | Shared memory / mmap | Ownership, cleanup, layout, and synchronization are explicit |
 | Multi-node task graph | Ray/Dask or other orchestrator | Data movement, retries, scheduler overhead, and resource admission |
 
@@ -75,7 +100,7 @@ These solve different problems. See [Arrow IPC](https://arrow.apache.org/docs/fo
 
 An event loop runs ready callbacks/tasks and waits for I/O readiness/timers. A coroutine only lets peers run when it suspends. `async def` does not make a blocking parser or ordinary HTTP client nonblocking.
 
-Use `TaskGroup` for related task lifetimes, timeouts around bounded operations, and `try/finally` for cleanup. Do not swallow cancellation as a normal retry. Use retry budgets and jitter so a vendor outage does not generate an unbounded retry storm.
+Use `TaskGroup` for related task lifetimes, timeouts around bounded operations, and `try/finally` for cleanup. The difference from `gather()` matters on failure: with default arguments, `gather()` propagates the first exception but leaves the other awaitables running, while a `TaskGroup` cancels the remaining tasks, waits for them, and raises an `ExceptionGroup` (handle it with `except*`). Do not swallow cancellation as a normal retry. Use retry budgets and jitter so a vendor outage does not generate an unbounded retry storm.
 
 **Bound the entire path:** a semaphore limits concurrent requests, not necessarily the number of already-created tasks, queued payloads, or accumulated results. A bounded queue and bounded producer/task creation are separate controls. See [asyncio queues](https://docs.python.org/3/library/asyncio-queue.html) and [TaskGroup](https://docs.python.org/3/library/asyncio-task.html#task-groups).
 
@@ -136,7 +161,7 @@ Use importable module-level workers and an `if __name__ == "__main__"` entry poi
 
 ### Free-threaded CPython
 
-Optional free-threaded builds exist from Python 3.13. Python 3.14 is not automatically “nogil” just because it is newer. Build support and runtime GIL state are different questions. Unsupported C extensions may re-enable the GIL. [Source: Python free-threading guide](https://docs.python.org/3/howto/free-threading-python.html).
+Optional free-threaded builds exist from Python 3.13, where they were experimental; [PEP 779](https://peps.python.org/pep-0779/) made them officially supported, but still optional, in 3.14. The default 3.14 build still has a GIL, so 3.14 is not automatically “nogil” just because it is newer. Build support and runtime GIL state are different questions. Unsupported C extensions may re-enable the GIL. [Source: Python free-threading guide](https://docs.python.org/3/howto/free-threading-python.html).
 
 Evaluate extension compatibility, lock contention, single-thread overhead, memory behavior, and actual multicore throughput. Compound business invariants still need locks/ownership even if built-in containers have internal synchronization. “The GIL protected my cache” was never a sufficient transaction protocol.
 
@@ -246,12 +271,56 @@ Avoid silently changing `latest` during a long run. Resolve a release/snapshot o
 
 ## 9. Interview questions and answer cues
 
-1. **Why can zero-copy increase memory retention?** A small view can keep the owner's entire backing buffer alive.
-2. **Why do 16 workers become slower than 4?** Serialization, memory bandwidth, disk/network contention, native thread oversubscription, or scheduler overhead.
-3. **Why can an async service block?** CPU work or blocking calls run on the event-loop thread; cooperative scheduling does not preempt them.
-4. **Why does `gc.collect()` not fix every RSS problem?** Native memory, allocator retention, caches, shared pages, and live references are different issues.
-5. **How do you survive worker OOM?** Detect failure, avoid acknowledging unfinished input, bound retry attempts, isolate the worker, and resume from a durable checkpoint. Never assume a killed process can flush its state.
-6. **How would you justify Arrow Flight?** With a concrete transport/interoperability need and measured throughput, ownership, security, and service complexity—not the phrase “zero-copy.”
+Answer aloud first, then open the cue.
+
+1. **Why can zero-copy increase memory retention?**
+   <details><summary>Answer cue</summary>
+
+   A small view can keep the owner's entire backing buffer alive.
+
+   </details>
+
+2. **Why do 16 workers become slower than 4?**
+   <details><summary>Answer cue</summary>
+
+   Serialization, memory bandwidth, disk/network contention, native thread oversubscription, or scheduler overhead.
+
+   </details>
+
+3. **Why can an async service block?**
+   <details><summary>Answer cue</summary>
+
+   CPU work or blocking calls run on the event-loop thread; cooperative scheduling does not preempt them.
+
+   </details>
+
+4. **Why does `gc.collect()` not fix every RSS problem?**
+   <details><summary>Answer cue</summary>
+
+   Native memory, allocator retention, caches, shared pages, and live references are different issues.
+
+   </details>
+
+5. **How do you survive worker OOM?**
+   <details><summary>Answer cue</summary>
+
+   Detect failure, avoid acknowledging unfinished input, bound retry attempts, isolate the worker, and resume from a durable checkpoint. Never assume a killed process can flush its state.
+
+   </details>
+
+6. **How would you justify Arrow Flight?**
+   <details><summary>Answer cue</summary>
+
+   With a concrete transport/interoperability need and measured throughput, ownership, security, and service complexity—not the phrase “zero-copy.”
+
+   </details>
+
+7. **One of ten fetch tasks fails. What happens to the other nine under `gather()` versus `TaskGroup`?**
+   <details><summary>Answer cue</summary>
+
+   With default `gather()`, the caller sees the first exception while the other nine keep running unobserved, holding connections and memory. A `TaskGroup` cancels them, waits for cleanup, then raises an `ExceptionGroup`. Choose based on whether partial results are useful, and still bound concurrency either way.
+
+   </details>
 
 ## 10. Exit checklist
 

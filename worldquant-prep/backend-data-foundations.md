@@ -4,7 +4,31 @@
 
 Backend/API delivery, PostgreSQL, Airflow, network/security, Linux, and role-dependent AI tooling complement the six-week platform sprint. This chapter integrates those foundations using this repository's existing courses. Choose the sections that close your gaps; they replace other work within your weekly budget, not silently add hours.
 
-**Status:** explanations and proposed labs. The SQL below is a PostgreSQL sketch, not a tested database deployment. Framework configuration is version-dependent. Linked primary documentation is recommended reading, not a claim of newly completed source verification. Historical job descriptions are not a current hiring rubric.
+**Status:** explanations and proposed labs; the SQL is an untested PostgreSQL sketch and framework configuration is version-dependent. Scope/provenance notes are centralized in the [guide index](README.md) and [sources](SOURCES.md).
+
+## In 60 seconds
+
+- **One practice service exercises everything:** an ingestion-run API, an entitled observations API, a validating worker, a rerun-safe orchestration job, and an audit trail.
+- **Each request owns its session and transaction.** Authorize against tenant, vendor, and the release being served; release database connections before long network calls or streaming.
+- **Idempotency lives in the database:** store `(tenant, key, request digest, result)` under a unique constraint, return the stored result on retry, and reject the same key with a different payload.
+- **PostgreSQL isolation:** Read Committed takes a snapshot per statement; Repeatable Read is snapshot isolation and still allows write skew; Serializable aborts anomalies with SQLSTATE `40001`, so the application retries the whole transaction.
+- **Outbox:** the business rows and the outbox row commit together; the relay can publish twice, so consumers deduplicate by event ID.
+- **Airflow schedules data intervals, not rows:** pass object references through XCom, pin inputs, and remember that `catchup=False` does not forbid backfills.
+- **TLS protects the channel; authorization decides access.** Defend SQL injection, IDOR, SSRF, and JWT misuse with tests, not tool names.
+
+**Do not confuse**
+
+| Pair | Difference |
+|---|---|
+| Authentication vs authorization | Who the caller is vs which tenant, rows, and releases they may read |
+| Kafka producer idempotence vs business idempotency | Deduplicates retried sends within a producer session vs one logical effect across application restarts |
+| Logical date/data interval vs actual run time | Which data the run covers vs when the task happened to execute |
+| `catchup=False` vs "no backfills" | Stops automatic historical scheduling vs manual or explicit backfills remain possible |
+| TLS vs mTLS | The server is authenticated vs both peers are authenticated; neither grants dataset access |
+
+**Priority:** Must — Sections 2, 3, 4 · Should — 1, 5, 6 · Later — 7, unless the role asks for AI tooling
+
+> **Say this in the interview:** "Delivery is at-least-once, so I make the effect idempotent: the outbox row commits with the business row, and consumers deduplicate by a stable event ID."
 
 ## 1. One practice service, not six disconnected demos
 
@@ -88,7 +112,9 @@ This is a small teaching model, not complete bitemporal SQL: it assumes immutabl
 - Expression indexes can support a function predicate. A half-open timestamp range is often preferable to applying `DATE()` to each row, but “functions always prevent indexes” is false.
 - Partial indexes help only when the query predicate can imply the index condition. Parameterized plans may complicate that implication.
 - Ordinary `VACUUM` makes dead-tuple space reusable; it generally does not return the whole relation's space to the OS. `ANALYZE` updates statistics. Long-lived snapshots can prevent cleanup.
-- Read Committed takes a new snapshot per statement. Repeatable Read uses a transaction snapshot; neither should be described as “every transaction always sees one fixed snapshot” without qualification.
+- Read Committed takes a new snapshot for each statement, so two reads in one transaction can disagree. Repeatable Read keeps the snapshot from the transaction's first statement; updating a row that a concurrent transaction changed and committed since then fails with SQLSTATE `40001`.
+- Repeatable Read is snapshot isolation and still permits **write skew**: two transactions each check an invariant (for example "at least one approver remains"), then update different rows, and together they break it. Serializable detects such anomalies and aborts one transaction with `40001`. Retry the whole transaction with a bound, not just the failed statement, and keep side effects outside it until commit.
+- For job claims, `SELECT ... FOR UPDATE SKIP LOCKED` lets workers take different queued rows without blocking each other, and a conditional `UPDATE ... WHERE state = 'QUEUED' RETURNING id` makes a single claim atomic. Neither detects a crashed worker; pair claims with leases and fenced attempts, as in [Week 4](week-04-distributed-global.md).
 - Modern PostgreSQL can fold eligible nonrecursive, side-effect-free CTEs into their parent query. Multiple references and explicit `MATERIALIZED`/`NOT MATERIALIZED` affect behavior; not all CTEs are automatically inlined.
 - `EXPLAIN (ANALYZE, BUFFERS)` executes the statement. Use safe test data; for writes consider a rollback transaction and still account for nontransactional side effects.
 
@@ -104,6 +130,7 @@ Read [streaming](../data-engineering/07-streaming-data/README.md), [queues](../q
 - Same-key partitioning preserves order within the chosen partition under the producer/application ordering policy. Changing partition counts, concurrent producers, or replay paths needs explicit analysis.
 - Kafka producer idempotence protects retried sends in its supported scope, not arbitrary resubmissions from a restarted application.
 - Kafka transactions can coordinate output records and input offsets in Kafka. An external PostgreSQL/object-store effect is not automatically inside that transaction.
+- Commit consumer offsets only after the effect is durable (at-least-once). Committing first turns a crash into silent loss (at-most-once). On a rebalance, commit processed offsets when partitions are revoked (for example in a rebalance listener), or accept that the uncommitted tail is replayed to the new owner; idempotent effects make that replay safe.
 - `auto.offset.reset=earliest` applies when there is no valid committed offset (including an out-of-range one); it does not rewind every existing group. “Earliest” means the earliest retained data, not all history.
 
 For an outbox, commit business rows **and the outbox row in one database transaction**. A relay later publishes to Kafka and marks progress. A crash after publishing but before marking can cause duplicate publication, so downstream consumers still need stable event identities and idempotency. The database commit is atomic; database commit plus Kafka publish is not one ordinary atomic operation.

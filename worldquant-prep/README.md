@@ -4,8 +4,6 @@ This standalone guide expands the supplied **WorldQuant Senior/Lead Software Eng
 
 **Scope:** preparation for a Python/data-platform role in quantitative research. The source roadmap is a planning input, **not evidence of WorldQuant's internal architecture, scale, interview questions, or hiring criteria**. Confirm the actual job description and interview format with the recruiter. The workloads, SLAs, and budgets below are explicit practice assumptions, not company facts.
 
-The original file at `/Users/I757614/Downloads/worldquant_senior_lead_swe_roadmap.md` is unchanged.
-
 ## One curriculum, two routes
 
 - **Six-week platform sprint:** use the weekly chapters below if Python/backend/SQL fundamentals are already comfortable. Its [local checklist](interview-practice.md#six-week-platform-sprint) supplies matched coding and design practice.
@@ -17,13 +15,13 @@ Both routes use the same [coding exercise set](coding-exercises.md), [question b
 
 | Foundation week | Main work | Platform depth checkpoint | Local coding practice focus |
 |---|---|---|---|
-| 1 | Python internals/concurrency | Week 2 bounded queues, memory, typing | Arrays, hashing, pair counting |
+| 1 | Python internals/concurrency | Week 2 bounded queues, memory, typing | Pair counting and frequency summaries |
 | 2 | FastAPI/SQLAlchemy/pytest | [Backend ownership and tests](backend-data-foundations.md#2-fastapi-and-async-sqlalchemy-define-ownership) | Monotonic deque and rolling rank |
-| 3 | PostgreSQL and SQL | Week 1 storage/layout; [SQL correctness](backend-data-foundations.md#3-postgresql-correctness-before-index-slogans) | Binary search, heaps, constrained top-k |
-| 4 | Kafka and idempotent ingestion | Week 3 crash windows and availability | Graphs and DAGs |
-| 5 | Airflow, quality gates, backfills | Week 3 release manifests; [orchestration](backend-data-foundations.md#4-kafka-outbox-and-airflow-three-different-boundaries) | DP plus constraint sweeps |
+| 3 | PostgreSQL and SQL | Week 1 storage/layout; [SQL correctness](backend-data-foundations.md#3-postgresql-correctness-before-index-slogans) | Heaps and constrained top-k |
+| 4 | Kafka and idempotent ingestion | Week 3 crash windows and availability | DAG dependencies and grid-path DP |
+| 5 | Airflow, quality gates, backfills | Week 3 release manifests; [orchestration](backend-data-foundations.md#4-kafka-outbox-and-airflow-three-different-boundaries) | Binary partition and constraint sweep |
 | 6 | Financial data/platform design | Week 4 fairness, reproducibility, recovery | EWMA, ranks, correlation, IC |
-| 7 | Network/security and module design | [Threat boundaries](backend-data-foundations.md#5-networksecurity-and-low-level-design); Week 5 limiter/cache | Fenwick/segment tree; cycles |
+| 7 | Network/security and module design | [Threat boundaries](backend-data-foundations.md#5-networksecurity-and-low-level-design); Week 5 limiter/cache | Permutation cycles; optional Fenwick follow-up |
 | 8 | Mocks and leadership | Week 6 narratives and final loop | Timed mixed sets and mistake review |
 
 The eight-week route gives foundations more space; it is not a promise to complete every advanced lab. Match emphasis to the current role: lakehouse/catalog depth matters more for platform work; API/SQL depth may matter more for backend work.
@@ -96,11 +94,11 @@ Six weeks is a preparation sprint, not a promise of mastery. The chapters contai
 
 ## How to use each chapter
 
-1. Read the mental model and vocabulary before opening library documentation.
+1. Start with the chapter's *In 60 seconds* summary and *Do not confuse* table, then read the mental model and vocabulary before opening library documentation. Reread the summaries for spaced recall.
 2. Work through the example; explain what each assumption permits and excludes.
 3. Do the smallest lab that can falsify your hypothesis.
 4. Record input shape, versions, hardware, correctness checks, and measured results.
-5. Answer the interview questions without reading the answer cues.
+5. Answer the interview questions aloud before opening the hidden answer cues.
 6. Write a one-page decision memo: requirements, alternatives, chosen design, failure modes, and what would change your mind.
 
 Treat code blocks according to their labels:
@@ -109,7 +107,14 @@ Treat code blocks according to their labels:
 - **SQL/architecture sketch:** demonstrates a model or configuration; requires the stated engine, catalog, schemas, or surrounding system. It is not a tested deployment.
 - **Lab procedure:** instructions for an experiment, not a claim that the experiment has already run.
 
-Python examples target **Python 3.12+**. Free-threading discussion concerns optional builds from 3.13 onward. Third-party SQL, Arrow, Iceberg, and Kubernetes examples need compatible versions; pin and record those versions before using them. No production benchmark or cluster deployment is claimed here.
+## Environment and version matrix
+
+| Area | Baseline | Notes |
+|---|---|---|
+| Python runtime for runnable examples | **Python 3.12+** | The documentation harness and code snippets assume standard-library behavior on 3.12+ |
+| Free-threading discussion | Optional Python builds from **3.13+** | Experimental in 3.13, officially supported but still optional in 3.14; extension support varies, and the default CPython build keeps the GIL |
+| SQL/Arrow/Iceberg/Kubernetes labs | Pin compatible engine/library versions | Many references use `stable`/`latest` docs; record exact versions used when reproducing experiments |
+| Lab claims | Proposed exercises and sketches | No production benchmark or cluster deployment is claimed without explicit measured evidence |
 
 ## Shared lab data contract
 

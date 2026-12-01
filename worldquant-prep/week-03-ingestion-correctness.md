@@ -4,6 +4,30 @@
 
 **Preparation checkpoint:** the [backend foundation chapter](backend-data-foundations.md) adds availability-aware PostgreSQL, request idempotency, outbox crash windows, and Airflow interval/backfill contracts. Use those with this chapter in foundation Weeks 4–5. Local DAG and constraint-sweep exercises are linked in the [coding guide](quant-research-coding.md#2-fourteen-local-exercises).
 
+## In 60 seconds
+
+- **Four different questions:** what we believe now, what we believed then, what a researcher could have seen then, and which exact release produced a result. Backtests need the third; reproducibility needs the fourth.
+- **Knowledge time is approval-visible time, not receipt time:** a file received at 09:00 but approved at 09:20 is invisible to a 09:10 backtest. A July backfill never fabricates May availability.
+- **Restatement rule:** original 1.20 available May 1, restated 0.90 available June 10. A May 15 cutoff sees 1.20; a June 15 cutoff sees 0.90.
+- **Receipt is not publication:** durable raw receipt → validate → normalize/reconcile revisions → candidate → approval gate → release manifest → notification.
+- **Idempotency key = one logical operation:** walk every crash window between receipt, sink commit, acknowledgement, and publication. Kafka exactly-once stops at Kafka's boundary.
+- **Deterministic gates before statistics:** a 100× price shift is quarantined while consumers stay on the last approved release, with explicit staleness.
+- **Capacity anchor:** 100M ticks × 80 B = 8 GB/day ≈ 2 TB/year raw; ~4,300 ticks/s across a 6.5-hour session. Research scans (100 jobs × 50 GB in 5 min ≈ 16.7 GB/s) can dwarf ingestion.
+
+**Do not confuse**
+
+| Pair | Difference |
+|---|---|
+| Event time vs availability time | When it happened at the source vs when an approved fact became queryable for this consumer |
+| As-known vs latest-corrected | What was knowable at the cutoff vs today's best belief about the past |
+| Snapshot/time travel vs point-in-time correctness | A physical table version vs a semantic policy over validity, availability, and universe |
+| Retransmission vs correction | The same revision again (deduplicate; a different payload is a source conflict) vs a new revision that supersedes |
+| DLQ vs quarantine | Individual messages that failed processing vs processable data that is unsafe to publish |
+
+**Priority:** Must — Sections 1, 2, 3, 4, 6 · Should — 5, 7, 8 · Later — reconstructing historical source availability from vendor release history
+
+> **Say this in the interview:** "A backtest may only see a fact that was approved and visible to that consumer by the cutoff, and every run pins one release manifest so it can be reproduced."
+
 ## 1. Correctness starts with the question
 
 A research query can ask several different things:
@@ -14,8 +38,6 @@ A research query can ask several different things:
 - Which exact dataset release and code produced this result?
 
 These are not equivalent. A backtest usually needs the third question and reproducibility needs the fourth. A snapshot alone does not define who could see a fact, whether it had been approved, or when its vendor released it.
-
-The temporal models below are proposed designs for the practice workload, not claims about an employer's implementation.
 
 ## 2. Vocabulary: more than two timestamps
 
@@ -333,12 +355,49 @@ When asked Lambda versus Kappa, discuss whether batch and streaming paths share 
 
 ## 9. Interview questions and answer cues
 
-1. **Why can't I just filter `event_time <= decision_time`?** A historical event can arrive or be corrected after the decision; availability must also qualify it.
-2. **Is the latest snapshot point-in-time safe?** Only if the query applies the defined temporal/availability policy and all needed versions are retained.
-3. **How do you prevent duplicate outputs after a crash?** Describe the sink's idempotency/transaction protocol and acknowledgement ordering concretely.
-4. **Can you reject all extreme price changes?** No; separate unit/contract errors from legitimate moves using instrument-aware checks and review policy.
-5. **How do you reconcile vendors?** Preserve source facts; apply explicit source precedence/quality rules, version the arbitration policy, and retain conflicts.
-6. **How do you prove no look-ahead bias?** Temporal fixtures, as-known universe/reference data, versioned adjustments, pinned releases, and lineage—not a single SQL keyword.
+Answer aloud first, then open the cue.
+
+1. **Why can't I just filter `event_time <= decision_time`?**
+   <details><summary>Answer cue</summary>
+
+   A historical event can arrive or be corrected after the decision; availability must also qualify it.
+
+   </details>
+
+2. **Is the latest snapshot point-in-time safe?**
+   <details><summary>Answer cue</summary>
+
+   Only if the query applies the defined temporal/availability policy and all needed versions are retained.
+
+   </details>
+
+3. **How do you prevent duplicate outputs after a crash?**
+   <details><summary>Answer cue</summary>
+
+   Describe the sink's idempotency/transaction protocol and acknowledgement ordering concretely.
+
+   </details>
+
+4. **Can you reject all extreme price changes?**
+   <details><summary>Answer cue</summary>
+
+   No; separate unit/contract errors from legitimate moves using instrument-aware checks and review policy.
+
+   </details>
+
+5. **How do you reconcile vendors?**
+   <details><summary>Answer cue</summary>
+
+   Preserve source facts; apply explicit source precedence/quality rules, version the arbitration policy, and retain conflicts.
+
+   </details>
+
+6. **How do you prove no look-ahead bias?**
+   <details><summary>Answer cue</summary>
+
+   Temporal fixtures, as-known universe/reference data, versioned adjustments, pinned releases, and lineage—not a single SQL keyword.
+
+   </details>
 
 ## 10. Exit checklist
 
