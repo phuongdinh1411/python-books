@@ -10,6 +10,7 @@ Two things live here: **interview-prep courses** (Python, data engineering, netw
 | [Data Engineering](data-engineering/README.md) | SQL, PostgreSQL, ETL/Airflow, Spark, Kafka, Delta, data system design | SQL rounds, pipeline design, financial data design |
 | [Network & Security](network-security/README.md) | TCP/HTTP/TLS, API design, auth (JWT/OAuth/mTLS), SSRF, webhooks | "How does it work underneath?" and security follow-ups |
 | [Queues](queues/README.md) | asyncio.Queue, Redis reliable queue, PostgreSQL `SKIP LOCKED` queue | Delivery guarantees, crash windows, idempotency |
+| [Senior/Lead Preparation — Integrated Guide](worldquant-prep/README.md) | Lakehouse, bounded-memory Python, point-in-time data, backend/SQL, distributed compute, quant coding, leadership | Six-week platform sprint or eight-week foundation route, coordinated with CSES; not an employer interview rubric |
 
 **How to read the code.** Blocks starting with `# sketch` illustrate an idea and are not runnable alone. The queue guides and both capstones start with a **Status** note saying what was actually executed (e.g. against PostgreSQL 16, fakeredis, or PySpark + Delta) and what was not. Do not quote a guarantee from a sketch in an interview unless you can defend it.
 
@@ -18,6 +19,8 @@ Two things live here: **interview-prep courses** (Python, data engineering, netw
 ### Eight-week route
 
 The full courses add up to ~33 weeks. This route picks what matters for the interview. Adjust it to your interview date and confirmed format.
+
+This is the foundation route in the [integrated preparation guide](worldquant-prep/README.md#one-curriculum-two-routes). The [CSES companion schedule](https://github.com/phuongdinh1411/cses-analyses/blob/main/worldquant/worldquant_study_plan.md#unified-8-week-schedule) supplies matched algorithms and design prompts; the guide maps each week to deeper platform knowledge. If your foundations are already strong, choose the six-week platform sprint instead. Do not stack both schedules or add daily problems on top of the shared 10-hour/week budget.
 
 | Week | Focus | Read | You are ready when you can… |
 |---|---|---|---|
@@ -30,7 +33,7 @@ The full courses add up to ~33 weeks. This route picks what matters for the inte
 | 7 | Network/security + low-level design | [Protocols](network-security/01-protocols/README.md), [API design](network-security/02-api-design/README.md), [Secure communication](network-security/03-secure-communication/README.md) | Explain TLS, JWT refresh rotation, OAuth, SSRF defenses; defend module boundaries and invariants |
 | 8 | Mocks + behavioral | Your notes + the "Interview Q&A" sections | Timed design and coding mocks; 4–6 STAR stories about failures, trade-offs, ownership |
 
-Lower priority if time is short: metaclasses, Flask, packaging/publishing, Delta vs Iceberg comparison, the data-platform capstone build (know its design instead). See [WORLDQUANT_CONTENT_REVIEW.md](WORLDQUANT_CONTENT_REVIEW.md) for the review behind this route and what was fixed.
+For a backend-focused role, lower priority if time is short: metaclasses, Flask, packaging/publishing, Delta vs Iceberg comparison, the data-platform capstone build (know its design instead). For a confirmed lakehouse/data-platform role, storage-format and catalog mechanics move up in priority; use the six-week sprint's ordering. See [WORLDQUANT_CONTENT_REVIEW.md](WORLDQUANT_CONTENT_REVIEW.md) for the review behind this route and what was fixed.
 
 ## Book Summaries
 
