@@ -80,7 +80,7 @@ Read [SQL fundamentals](../data-engineering/01-sql-fundamentals/README.md), [Pos
 
 ### SQL exercises to connect to temporal correctness
 
-Practice joins without multiplying rows accidentally; deterministic `ROW_NUMBER()` deduplication; `LAG()` with an explicit calendar/gap policy; top-k aggregates; and rolling windows with explicit `ROWS` versus `RANGE` frames. In financial data, “previous row” is not necessarily “previous trading session.” Null and zero are different facts.
+Practice joins without multiplying rows accidentally; deterministic `ROW_NUMBER()` deduplication; `LAG()` with an explicit calendar/gap policy; top-k aggregates; and rolling windows with explicit `ROWS` versus `RANGE` frames. In financial data, “previous row” is not necessarily “previous trading session.” Null and zero are different facts. The [SQL drills](sql-drills.md) give tested solutions to each of these patterns on small market-data tables.
 
 For a tiny availability-aware query, suppose `observation_revisions` contains immutable revisions, a `logical_observation_id`, `instrument_id`, `event_time`, `available_at`, `revision_seq`, and `price_units`. The logical identity is scoped per instrument; revision sequences are unique within that identity.
 

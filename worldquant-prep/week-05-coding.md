@@ -601,7 +601,7 @@ assert book.best("B") == 105 and book.volume["B"][105] == 1
 
 ## 10. Practice plan and tests
 
-Do about two deep exercises this week alongside the [first-round pattern reps](first-round-coding.md); the mocks below replace reps rather than adding to them.
+Do about two deep exercises this week alongside the [first-round pattern reps](first-round-coding.md); the mocks below replace reps rather than adding to them. Use the simulation hour for the first two [code-review drills](code-review-drills.md), and the [Python craft drills](python-craft-drills.md) for smaller building blocks such as retries and atomic writes.
 
 | Mock | Prompt | Main invariant |
 |---|---|---|

@@ -1,12 +1,18 @@
 """Execute the labeled teaching examples directly from the roadmap guides.
 
 Run: python -m unittest discover -s tests -p 'test_worldquant_prep_examples.py' -v
-No third-party services or packages are needed. SQL and deployment sketches
-are intentionally excluded, as are unexecuted large-scale lab procedures.
+No third-party services are needed. The SQL drills run in the standard
+library's sqlite3; the pandas/NumPy drills use the project's pinned
+dependencies and are skipped if those are not installed. Deployment sketches
+and unexecuted large-scale lab procedures are intentionally excluded.
 """
 
+from collections import Counter, defaultdict
+import importlib.util
 from pathlib import Path
+import random
 import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -15,14 +21,28 @@ from urllib.parse import unquote, urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
-GUIDES = sorted((ROOT / "worldquant-prep").glob("week-*.md"))
+PREP = ROOT / "worldquant-prep"
+GUIDES = sorted(PREP.glob("week-*.md"))
+DRILLS = [PREP / "python-craft-drills.md", PREP / "code-review-drills.md"]
+PANDAS_DRILLS = PREP / "pandas-numpy-drills.md"
+SQL_DRILLS = PREP / "sql-drills.md"
 PYTHON_BLOCK = re.compile(r"^```python\n(.*?)^```", re.MULTILINE | re.DOTALL)
+SQL_BLOCK = re.compile(r"^```sql\n(.*?)^```", re.MULTILINE | re.DOTALL)
+
+
+def python_blocks(path, label):
+    blocks = PYTHON_BLOCK.findall(path.read_text(encoding="utf-8"))
+    return [(index, code) for index, code in enumerate(blocks, 1) if code.startswith(label)]
+
+
 EXAMPLES = [
     (path, index, code)
-    for path in GUIDES
-    for index, code in enumerate(PYTHON_BLOCK.findall(path.read_text(encoding="utf-8")), 1)
-    if code.startswith("# runnable\n")
+    for path in GUIDES + DRILLS
+    for index, code in python_blocks(path, "# runnable\n")
 ]
+PANDAS_SETUP = [code for _, code in python_blocks(PANDAS_DRILLS, "# setup\n")]
+PANDAS_SOLUTIONS = [code for _, code in python_blocks(PANDAS_DRILLS, "# solution\n")]
+PANDAS_AVAILABLE = all(importlib.util.find_spec(name) for name in ("numpy", "pandas"))
 
 
 # These checks extend the implementations extracted from Markdown rather than
@@ -254,6 +274,150 @@ def prose(text):
     return re.sub(r"^```[^\n]*\n.*?^```", "", text, flags=re.MULTILINE | re.DOTALL)
 
 
+def first_table(text):
+    lines = []
+    for line in prose(text).splitlines():
+        if line.startswith("|"):
+            lines.append(line)
+        elif lines:
+            break
+    cells = [[cell.strip() for cell in line.strip("|").split("|")] for line in lines]
+
+    def value(cell):
+        if cell == "NULL":
+            return None
+        return int(cell) if re.fullmatch(r"-?\d+", cell) else cell
+
+    return cells[0], [tuple(value(cell) for cell in row) for row in cells[2:]]
+
+
+def sql_drills():
+    text = SQL_DRILLS.read_text(encoding="utf-8")
+    fixture = next(b for b in SQL_BLOCK.findall(text) if b.startswith("-- fixture"))
+    drills = {}
+    for section in re.split(r"^## (?=\d+\. )", text, flags=re.MULTILINE)[1:]:
+        query = next(b for b in SQL_BLOCK.findall(section) if b.startswith("-- drill: "))
+        name = query.split("\n", 1)[0].removeprefix("-- drill: ").strip()
+        drills[name] = (query, first_table(section))
+    return fixture, drills
+
+
+# Independent brute-force answers for the SQL drills, run on random tables.
+def random_market_data(rng):
+    instruments = ["A", "B", "C"]
+    trades = [(i, rng.choice(instruments), rng.randint(0, 200), rng.randint(95, 105),
+               rng.randint(1, 6)) for i in range(1, rng.randint(2, 40))]
+    quotes = [(name, ts, rng.randint(90, 100), rng.randint(101, 110))
+              for name in instruments for ts in rng.sample(range(201), rng.randint(0, 8))]
+    revisions = []
+    for n in range(rng.randint(1, 6)):
+        name = rng.choice(instruments)
+        for seq in range(1, rng.randint(2, 5)):
+            revisions.append((f"o{n}", name, rng.randint(0, 9), rng.randint(0, 200), seq))
+    closes = [(name, day, rng.randint(90, 110))
+              for name in instruments for day in rng.sample(range(1, 30), rng.randint(0, 12))]
+    return {"trades": trades, "quotes": quotes, "revisions": revisions, "daily_closes": closes}
+
+
+def trades_by_instrument(data):
+    groups = defaultdict(list)
+    for trade in sorted(data["trades"], key=lambda t: (t[2], t[0])):
+        groups[trade[1]].append(trade)
+    return sorted(groups.items())
+
+
+def oracle_latest_revision(data, cutoff):
+    best = {}
+    for obs_id, name, value, available_at, seq in data["revisions"]:
+        if available_at <= cutoff and (obs_id not in best or (available_at, seq) > best[obs_id][0]):
+            best[obs_id] = ((available_at, seq), (obs_id, name, value, seq))
+    return [row for _, (_, row) in sorted(best.items())]
+
+
+def oracle_top_trades(data, cutoff):
+    rows = []
+    for name, trades in trades_by_instrument(data):
+        for trade in trades:
+            rank = 1 + sum(other[4] > trade[4] for other in trades)
+            if rank <= 2:
+                rows.append((name, trade[0], trade[4], rank))
+    return sorted(rows, key=lambda row: (row[0], row[3], row[1]))
+
+
+def oracle_running_volume(data, cutoff):
+    return [(name, t[0], t[2], t[4], sum(r[4] for r in trades[:i + 1]),
+             sum(r[4] for r in trades[max(0, i - 2):i + 1]))
+            for name, trades in trades_by_instrument(data) for i, t in enumerate(trades)]
+
+
+def oracle_minute_bars(data, cutoff):
+    bars = defaultdict(list)
+    for trade in sorted(data["trades"], key=lambda t: (t[2], t[0])):
+        bars[(trade[1], trade[2] // 60 * 60)].append(trade[3:])
+    return [(name, start, rows[0][0], max(p for p, _ in rows), min(p for p, _ in rows),
+             rows[-1][0], sum(q for _, q in rows)) for (name, start), rows in sorted(bars.items())]
+
+
+def oracle_trading_islands(data, cutoff):
+    days = defaultdict(list)
+    for name, day, _ in data["daily_closes"]:
+        days[name].append(day)
+    rows = []
+    for name, values in sorted(days.items()):
+        islands = []
+        for day in sorted(values):
+            if islands and day == islands[-1][-1] + 1:
+                islands[-1].append(day)
+            else:
+                islands.append([day])
+        rows += [(name, island[0], island[-1], len(island)) for island in islands]
+    return rows
+
+
+def oracle_asof_quotes(data, cutoff):
+    rows = []
+    for trade_id, name, ts, _, _ in sorted(data["trades"]):
+        eligible = [q for q in data["quotes"] if q[0] == name and q[1] <= ts]
+        quote = max(eligible, key=lambda q: q[1]) if eligible else None
+        rows.append((trade_id, name, ts) + ((quote[2], quote[3], ts - quote[1])
+                                            if quote else (None, None, None)))
+    return rows
+
+
+def oracle_daily_change(data, cutoff):
+    closes = sorted(data["daily_closes"])
+    rows = []
+    for i, (name, day, close) in enumerate(closes):
+        previous = closes[i - 1] if i and closes[i - 1][0] == name else None
+        change = close - previous[2] if previous and previous[1] == day - 1 else None
+        rows.append((name, day, close, change))
+    return rows
+
+
+def oracle_trade_bursts(data, cutoff):
+    rows = []
+    for name, trades in trades_by_instrument(data):
+        bursts = []
+        for i, trade in enumerate(trades):
+            if i == 0 or trade[2] - trades[i - 1][2] > 30:
+                bursts.append([])
+            bursts[-1].append(trade[2])
+        rows += [(name, n, b[0], b[-1], len(b)) for n, b in enumerate(bursts, 1)]
+    return rows
+
+
+SQL_ORACLES = {
+    "latest_revision": oracle_latest_revision,
+    "top_trades": oracle_top_trades,
+    "running_volume": oracle_running_volume,
+    "minute_bars": oracle_minute_bars,
+    "trading_islands": oracle_trading_islands,
+    "asof_quotes": oracle_asof_quotes,
+    "daily_change": oracle_daily_change,
+    "trade_bursts": oracle_trade_bursts,
+}
+
+
 def heading_ids(text):
     ids = set()
     counts = {}
@@ -271,7 +435,49 @@ class WorldQuantPrepExamples(unittest.TestCase):
         self.assertEqual(len(GUIDES), 6)
 
     def test_labeled_example_count(self):
-        self.assertEqual(len(EXAMPLES), 11)
+        counts = Counter(path.name for path, _, _ in EXAMPLES)
+        self.assertEqual(sum(counts[path.name] for path in GUIDES), 11)
+        self.assertEqual(counts["python-craft-drills.md"], 6)
+        self.assertEqual(counts["code-review-drills.md"], 4)
+        self.assertEqual((len(PANDAS_SETUP), len(PANDAS_SOLUTIONS)), (1, 8))
+
+    def test_review_snippets_compile(self):
+        snippets = python_blocks(PREP / "code-review-drills.md", "# review: ")
+        self.assertEqual(len(snippets), 4)
+        for index, code in snippets:
+            with self.subTest(snippet=index):
+                compile(code, f"review snippet {index}", "exec")
+
+    def test_sql_drills_match_expected_tables(self):
+        fixture, drills = sql_drills()
+        self.assertEqual(len(drills), 8)
+        db = sqlite3.connect(":memory:")
+        db.executescript(fixture)
+        for name, (query, (header, rows)) in drills.items():
+            with self.subTest(drill=name):
+                cursor = db.execute(query, {"cutoff": 100})
+                self.assertEqual([column[0] for column in cursor.description], header)
+                self.assertEqual(cursor.fetchall(), rows)
+        db.close()
+
+    def test_sql_drills_against_python_oracles(self):
+        fixture, drills = sql_drills()
+        self.assertEqual(set(drills), set(SQL_ORACLES))
+        rng = random.Random(42)
+        for _ in range(100):
+            data = random_market_data(rng)
+            cutoff = rng.randint(0, 200)
+            db = sqlite3.connect(":memory:")
+            db.executescript(fixture)
+            for table, rows in data.items():
+                db.execute(f"DELETE FROM {table}")
+                if rows:
+                    marks = ", ".join("?" * len(rows[0]))
+                    db.executemany(f"INSERT INTO {table} VALUES ({marks})", rows)
+            for name, (query, _) in drills.items():
+                actual = db.execute(query, {"cutoff": cutoff}).fetchall()
+                self.assertEqual(actual, SQL_ORACLES[name](data, cutoff), name)
+            db.close()
 
     def test_local_markdown_links(self):
         # Ignore code so expressions such as [x](y) are not treated as links.
@@ -349,12 +555,20 @@ for path, index, code in EXAMPLES:
     name = f"test_{path.stem.replace('-', '_')}_example_{index}"
     setattr(WorldQuantPrepExamples, name, example_test(path, code))
     for marker, extension in EXTENSIONS.items():
-        if marker in code:
+        if path in GUIDES and marker in code:
             setattr(
                 WorldQuantPrepExamples,
                 name + "_extended",
                 example_test(path, code, extension),
             )
+
+for index, solution in enumerate(PANDAS_SOLUTIONS, 1):
+    test = example_test(PANDAS_DRILLS, "\n".join(PANDAS_SETUP + [solution]))
+    setattr(
+        WorldQuantPrepExamples,
+        f"test_pandas_numpy_drills_solution_{index}",
+        unittest.skipUnless(PANDAS_AVAILABLE, "pandas/NumPy are not installed")(test),
+    )
 
 
 if __name__ == "__main__":

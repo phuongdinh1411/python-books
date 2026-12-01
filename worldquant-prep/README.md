@@ -50,6 +50,25 @@ The last column lists the deep exercises; timed pattern reps follow the [first-r
 - [Rapid-fire fundamentals](rapid-fire-fundamentals.md): hidden-answer drills on hashing, heaps, sorting, complexity, Python internals, and concurrency, plus the order for the deeper pillar question banks.
 - [Application kit](application-kit.md): role and timing, a defensible resume, recruiters and referrals, and a "why WorldQuant" answer built from public facts.
 
+### Hands-on drills with tested answers
+
+- [SQL drills](sql-drills.md): eight time-series queries (latest revision at a cutoff, top N with ties, running totals, bars, gaps and islands, as-of join, day-over-day change, sessionization), each checked in SQLite against its expected table and a randomized Python oracle.
+- [pandas and NumPy drills](pandas-numpy-drills.md): grouped returns, rows-versus-time windows, cross-sectional ranks, `merge_asof`, bars, vectorizing loops, memory, and silent-correctness traps.
+- [Python craft drills](python-craft-drills.md): a retry decorator, an atomic-write context manager, a streaming generator pipeline, a validating descriptor, a `Money` value object, and a sequence-protocol `TimeSeries`.
+- [Code-review drills](code-review-drills.md): four realistic pull requests with planted bugs, answer keys ranked by severity, and tested fixes.
+
+| Drill set | Six-week sprint week | Foundation week | Time comes from |
+|---|---:|---:|---|
+| SQL drills 1–8 | 1 | 3 | Lab hours |
+| Python craft 1–3 | 2 | 1 | Deep-exercise hours |
+| pandas/NumPy 6–7 (vectorizing, memory) | 2 | 1 | Lab hours |
+| pandas/NumPy 1–5 and 8 (groups, time, joins) | 3 | 4–5 | Lab hours |
+| Python craft 4–6 | 4 | 2 | Deep-exercise hours |
+| Code review 1–2 | 5 | 6 | Simulation hour |
+| Code review 3–4 | 6 | 7 | Simulation hour |
+
+Each drill set fits in one to two hours. Redo any drill you missed three days later, and log it in the [mistake log](interview-practice.md#mistake-and-evidence-log).
+
 [Sources and technical qualifications](SOURCES.md) map important claims to primary documentation and distinguish historical inputs from current evidence. Each weekly guide also cites its relevant sources next to the material.
 
 ## The central mental model
@@ -85,12 +104,12 @@ The source roadmap's activity table totals 10 hours a week and leaves coding at 
 | Activity | Hours/week | What it covers |
 |---|---:|---|
 | Coding: timed pattern reps | 6.0 | About 10 problems from the [first-round track](first-round-coding.md) |
-| Coding: deep exercises | 2.0 | About 2 [local exercises](coding-exercises.md) with oracles, plus the Week 5 references |
+| Coding: deep exercises | 2.0 | About 2 [local exercises](coding-exercises.md) with oracles, the Week 5 references, or the scheduled Python craft drills |
 | Rapid-fire fundamentals | 1.5 | 10–15 minutes a day from the [fundamentals deck](rapid-fire-fundamentals.md) |
-| Platform or foundation lab | 4.0 | The week's chapter and its smallest falsifying lab |
+| Platform or foundation lab | 4.0 | The week's chapter and its smallest falsifying lab, including the scheduled SQL or pandas/NumPy drills |
 | System design | 3.5 | Prompts, capacity math, and failure walkthroughs |
 | Leadership and application | 2.0 | Stories, architecture sheets, and the [application kit](application-kit.md) |
-| Simulations and mistake review | 1.0 | Timed simulations and re-solves of logged failures |
+| Simulations and mistake review | 1.0 | Timed simulations, code-review drills, and re-solves of logged failures |
 | **Total** | **20.0** | |
 
 On the foundation route, the platform/foundation lab hours follow that week's foundation topic. Simulations replace pattern reps in the weeks that schedule them; they do not add hours. If a week shrinks, cut lab scale and optional reading first, never the coding reps or correctness tests.
@@ -113,6 +132,8 @@ Even 120–160 hours (six or eight weeks) is a preparation plan, not a promise o
 Treat code blocks according to their labels:
 
 - **Runnable:** self-contained standard-library examples. The documentation test harness executes these blocks.
+- **Drill solutions:** SQL queries marked `-- drill:` run in SQLite against the practice tables; pandas/NumPy blocks marked `# solution` run after the shared `# setup` block. The harness executes both.
+- **Review snippets:** blocks marked `# review:` contain deliberate bugs. The harness only checks that they compile.
 - **SQL/architecture sketch:** demonstrates a model or configuration; requires the stated engine, catalog, schemas, or surrounding system. It is not a tested deployment.
 - **Lab procedure:** instructions for an experiment, not a claim that the experiment has already run.
 
@@ -121,6 +142,8 @@ Treat code blocks according to their labels:
 | Area | Baseline | Notes |
 |---|---|---|
 | Python runtime for runnable examples | **Python 3.12+** | The documentation harness and code snippets assume standard-library behavior on 3.12+ |
+| pandas/NumPy drills | **pandas 3.1, NumPy 2.5** | Pinned in `pyproject.toml`; pandas 3 enables Copy-on-Write and a default string dtype |
+| SQL drills | **SQLite 3.28+** (window functions and `WINDOW` clause) | The queries also run in PostgreSQL; the harness uses the standard library's `sqlite3` |
 | Free-threading discussion | Optional Python builds from **3.13+** | Experimental in 3.13, officially supported but still optional in 3.14; extension support varies, and the default CPython build keeps the GIL |
 | SQL/Arrow/Iceberg/Kubernetes labs | Pin compatible engine/library versions | Many references use `stable`/`latest` docs; record exact versions used when reproducing experiments |
 | Lab claims | Proposed exercises and sketches | No production benchmark or cluster deployment is claimed without explicit measured evidence |
@@ -166,7 +189,14 @@ From the repository root:
 .venv/bin/python -m unittest discover -s tests -p 'test_worldquant_prep_examples.py' -v
 ```
 
-The harness executes the eleven labeled Python examples directly from these guides and adds seven extended algorithm checks (including a randomized order-book oracle), plus six structure/link/inventory/standalone checks. It uses only the standard library. The storage, 10 GB/2 GiB, and distributed deployment labs are separate, unexecuted exercises—not results established by this harness.
+The harness runs 45 checks:
+
+- the eleven labeled Python examples from the weekly guides, plus seven extended algorithm checks (including a randomized order-book oracle);
+- the ten craft and code-review reference solutions, and the eight pandas/NumPy solutions;
+- the eight SQL drills, against their expected tables and against randomized plain-Python oracles;
+- a compile check of the four review snippets, plus six structure/link/inventory/standalone checks.
+
+Only the pandas/NumPy drills need more than the standard library. They use the project's pinned dependencies and are skipped if those are absent. The storage, 10 GB/2 GiB, and distributed deployment labs are separate, unexecuted exercises, not results established by this harness.
 
 ## Existing deep-dive material in this repository
 

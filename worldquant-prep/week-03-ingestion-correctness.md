@@ -170,7 +170,7 @@ WHERE rank = 1;
 
 This illustrates eligible-candidate selection, not a universal full bitemporal query. An explicit system-interval representation additionally filters `system_from/system_to`; fiscal-period selection and source precedence must be modeled separately.
 
-At billions of rows, a broad candidate join can explode. Consider pruning by metric/universe/date, instrument-local sorting, prepared point-in-time views, interval indexing in suitable engines, and incremental materialization. A one-dimensional `ASOF JOIN` does not automatically solve two temporal dimensions plus source precedence. See [DuckDB ASOF joins](https://duckdb.org/docs/stable/guides/sql_features/asof_join.html).
+At billions of rows, a broad candidate join can explode. Consider pruning by metric/universe/date, instrument-local sorting, prepared point-in-time views, interval indexing in suitable engines, and incremental materialization. A one-dimensional `ASOF JOIN` does not automatically solve two temporal dimensions plus source precedence. See [DuckDB ASOF joins](https://duckdb.org/docs/stable/guides/sql_features/asof_join.html), and practise the one-dimensional case in [SQL drill 6](sql-drills.md#6-as-of-join-the-latest-quote-at-or-before-each-trade) and [pandas drill 4](pandas-numpy-drills.md#4-as-of-join-trades-to-quotes-without-look-ahead).
 
 ### Corporate actions and universe leakage
 

@@ -35,7 +35,7 @@ Retrieved in December 2026 to prioritize preparation, not to define a rubric. On
 | [WorldQuant BRAIN consultant page](https://worldquantbrain.com/consultant) | Official | Definition of alphas; BRAIN as a simulation platform for building them |
 | [Quantt BRAIN review](https://www.quantt.co.uk/resources/worldquant-brain) | Third-party review | Fast Expression, simulated statistics (Sharpe, turnover, fitness) |
 
-The 75 core problems are a breadth plan derived from these reported formats and common interview patterns, not a list of known WorldQuant questions.
+The 75 core problems are a breadth plan derived from these reported formats and common interview patterns, not a list of known WorldQuant questions. The same applies to the [SQL](sql-drills.md), [pandas/NumPy](pandas-numpy-drills.md), [Python craft](python-craft-drills.md), and [code-review](code-review-drills.md) drills: they practise skills a Python data-platform role uses, and each file lists its primary documentation sources at the end.
 
 ## Primary sources inspected
 
@@ -108,13 +108,24 @@ The DuckDB `stable` URL redirected to a versioned documentation page during retr
 
 ## Validation boundaries
 
-The documentation harness executes the eleven blocks labeled `# runnable` in isolated Python subprocesses and adds randomized/edge/concurrency checks for the seven Week 5 reference solutions, including a brute-force oracle comparison for the order book. It does not execute third-party SQL, Kubernetes fragments, Iceberg maintenance procedures, or the proposed large-scale labs.
+The documentation harness executes the eleven blocks labeled `# runnable` in the weekly guides in isolated Python subprocesses and adds randomized/edge/concurrency checks for the seven Week 5 reference solutions, including a brute-force oracle comparison for the order book. It also runs the hands-on drills:
+
+- the ten craft and code-review reference solutions;
+- the eight pandas/NumPy solutions, on top of their shared setup;
+- the eight SQL drills in SQLite, compared with the expected tables and with independent Python oracles on 100 random datasets;
+- a compile check of the four deliberately buggy review snippets.
+
+Planted mistakes (filtering after ranking, `DENSE_RANK` for `RANK`, the default window frame, `<` for `<=` in the as-of join, a missing gap check, `"nearest"` for `"backward"`, a swallowed retry failure, shared descriptor storage, a missing single-flight, and a non-idempotent insert) all make the harness fail. It does not execute PostgreSQL-specific SQL, Kubernetes fragments, Iceberg maintenance procedures, or the proposed large-scale labs.
 
 Passing these tests establishes behavior on the tested inputs, not full static-type-checker acceptance, production throughput, distributed correctness, or successful operation under a 2 GiB memory limit. Large-scale lab results must be collected separately with pinned versions and actual workload evidence.
 
 ### Standalone validation
 
-The combined documentation suite contains **73 tests**: 49 Fluent Python checks and 24 preparation checks (eleven runnable examples, seven extended algorithm checks, and six structure/link/inventory/standalone checks). Preparation checks validate local file targets and heading anchors, ensure fourteen complete exercise specifications and mapped links, and reject CSES dependencies in active study material. Historical provenance is permitted only in this source document.
+The combined documentation suite contains **94 tests**: 49 Fluent Python checks and 45 preparation checks. The preparation checks are:
+
+- eleven runnable examples and seven extended algorithm checks;
+- ten craft and code-review solutions, and eight pandas/NumPy solutions;
+- two SQL checks, one review-snippet compile check, and six structure/link/inventory/standalone checks. Preparation checks validate local file targets and heading anchors, ensure fourteen complete exercise specifications and mapped links, and reject CSES dependencies in active study material. Historical provenance is permitted only in this source document.
 
 Recheck entirely within `python-books`:
 
@@ -123,4 +134,4 @@ Recheck entirely within `python-books`:
 git diff --check
 ```
 
-No CSES checkout, Jekyll build, or React build is needed to study or test this guide. The additional exercise examples and oracle plans are specifications, not an executed statistical test suite. These checks do not run the proposed SQL, backend, large-scale, or distributed labs.
+No CSES checkout, Jekyll build, or React build is needed to study or test this guide. The additional exercise examples and oracle plans are specifications, not an executed statistical test suite. These checks do not run the proposed PostgreSQL, backend, large-scale, or distributed labs.

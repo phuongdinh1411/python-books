@@ -54,6 +54,8 @@ Vectorization removes per-row Python dispatch for suitable operations; it can st
 
 Example: calculate `sum(price_units * quantity)` and `sum(quantity)` in batches, then combine the sums. Do not materialize a full list of tick dictionaries just to compute VWAP.
 
+Practise this hands-on in the [pandas/NumPy drills](pandas-numpy-drills.md): drill 6 vectorizes loops and checks them against the loop, and drill 7 shrinks dtypes and aggregates a CSV in chunks.
+
 ## 3. Arrow: a format, not a blanket zero-copy promise
 
 Arrow defines typed in-memory columnar layouts. Primitive nullable arrays typically have a validity bitmap plus value buffer. Variable-width strings use offsets and a data buffer, with a validity bitmap when needed. Nested types add child arrays/buffers. [Source: Arrow columnar specification](https://arrow.apache.org/docs/format/Columnar.html).
