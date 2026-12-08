@@ -3,12 +3,26 @@ import itertools
 import math
 import random
 import unittest
+from functools import cache
+from itertools import pairwise
 
-from ch05_algorithms import (assign_rooms, count_compositions, count_subarrays_with_sum, dijkstra,
-                             find_arbitrage, largest_rectangle, lis_length,
-                             longest_window_sum_at_most, max_concurrent, max_profit_cooldown,
-                             max_profit_k_trades, merge_intervals, sliding_window_max, stock_span,
-                             topo_order)
+from ch05_algorithms import (
+    assign_rooms,
+    count_compositions,
+    count_subarrays_with_sum,
+    dijkstra,
+    find_arbitrage,
+    largest_rectangle,
+    lis_length,
+    longest_window_sum_at_most,
+    max_concurrent,
+    max_profit_cooldown,
+    max_profit_k_trades,
+    merge_intervals,
+    sliding_window_max,
+    stock_span,
+    topo_order,
+)
 
 rng = random.Random(42)
 
@@ -32,9 +46,9 @@ class Windows(unittest.TestCase):
 
     def test_longest_window(self):
         for a in arrays(0, 5):
-            for lim in range(0, 10):
-                brute = max([0] + [j - i for i in range(len(a)) for j in range(i + 1, len(a) + 1)
-                                   if sum(a[i:j]) <= lim])
+            for lim in range(10):
+                brute = max((j - i for i in range(len(a)) for j in range(i + 1, len(a) + 1)
+                             if sum(a[i:j]) <= lim), default=0)
                 self.assertEqual(longest_window_sum_at_most(a, lim), brute)
         with self.assertRaises(ValueError):
             longest_window_sum_at_most([1, -1], 0)
@@ -43,7 +57,7 @@ class Windows(unittest.TestCase):
         for a in arrays(0, 6):
             span = [next((i - j for j in range(i - 1, -1, -1) if a[j] > a[i]), i + 1) for i in range(len(a))]
             self.assertEqual(stock_span(a), span)
-            rect = max([0] + [min(a[i:j]) * (j - i) for i in range(len(a)) for j in range(i + 1, len(a) + 1)])
+            rect = max((min(a[i:j]) * (j - i) for i in range(len(a)) for j in range(i + 1, len(a) + 1)), default=0)
             self.assertEqual(largest_rectangle(a), rect)
 
 
@@ -62,7 +76,7 @@ class Intervals(unittest.TestCase):
             covered = {x for s, e in iv for x in range(2 * s, 2 * e + 1)}  # x2 so touching shows
             merged = merge_intervals(iv)
             self.assertEqual({x for s, e in merged for x in range(2 * s, 2 * e + 1)}, covered)
-            for (a, b), (c, d) in zip(merged, merged[1:]):
+            for (_, b), (c, _) in pairwise(merged):
                 self.assertLess(b, c)
 
     def test_concurrency_and_rooms(self):
@@ -71,7 +85,7 @@ class Intervals(unittest.TestCase):
             max_concurrent([(5, 2)])
         for _ in range(300):
             iv = self.rand_intervals()
-            brute = max([0] + [sum(s <= t < e for s, e in iv) for t in range(0, 20)])
+            brute = max(sum(s <= t < e for s, e in iv) for t in range(20))
             self.assertEqual(max_concurrent(iv), brute)
             nonempty = [m for m in iv if m[0] < m[1]]
             rooms = assign_rooms(nonempty)
@@ -88,7 +102,7 @@ class Graphs(unittest.TestCase):
                  ("JPY", "USD"): 0.0072}  # 0.9*160*0.0072 = 1.037
         cyc = find_arbitrage(rates)
         self.assertEqual(cyc[0], cyc[-1])
-        self.assertGreater(math.prod(rates[(a, b)] for a, b in zip(cyc, cyc[1:])), 1)
+        self.assertGreater(math.prod(rates[(a, b)] for a, b in pairwise(cyc)), 1)
         fair = {("A", "B"): 2.0, ("B", "A"): 0.5, ("B", "C"): 3.0, ("C", "B"): 1 / 3}
         self.assertIsNone(find_arbitrage(fair))
         self.assertIsNone(find_arbitrage({}))
@@ -105,7 +119,7 @@ class Graphs(unittest.TestCase):
             cyc = find_arbitrage(rates)
             self.assertEqual(cyc is not None, brute, rates)
             if cyc:
-                self.assertGreater(math.prod(rates[(a, b)] for a, b in zip(cyc, cyc[1:])), 1)
+                self.assertGreater(math.prod(rates[(a, b)] for a, b in pairwise(cyc)), 1)
 
     def test_topo(self):
         self.assertEqual(topo_order({"app": ["lib", "util"], "lib": ["util"]}), ["util", "lib", "app"])
@@ -128,13 +142,11 @@ class DP(unittest.TestCase):
 
     def test_k_trades(self):
         for a in arrays(1, 9, max_len=7, count=200):
-            for k in range(0, 4):
+            for k in range(4):
                 self.assertEqual(max_profit_k_trades(a, k), self.brute_k(a, k))
 
     def brute_cooldown(self, p, fee):
-        from functools import lru_cache
-
-        @lru_cache(None)
+        @cache
         def f(i, holding):
             if i >= len(p):
                 return 0
@@ -151,14 +163,14 @@ class DP(unittest.TestCase):
 
     def test_lis(self):
         for a in arrays(0, 6):
-            brute = max([0] + [r for r in range(1, len(a) + 1) for c in itertools.combinations(a, r)
-                               if all(x < y for x, y in zip(c, c[1:]))])
+            brute = max((r for r in range(1, len(a) + 1) for c in itertools.combinations(a, r)
+                         if all(x < y for x, y in pairwise(c))), default=0)
             self.assertEqual(lis_length(a), brute)
 
     def test_compositions(self):
         self.assertEqual(count_compositions(2, [1, 2, 3], 3), 2)
-        for n in range(0, 4):
-            for t in range(0, 8):
+        for n in range(4):
+            for t in range(8):
                 brute = sum(sum(c) == t for c in itertools.product([1, 2, 3], repeat=n))
                 self.assertEqual(count_compositions(n, [1, 2, 3], t), brute)
 

@@ -12,9 +12,9 @@ Original teaching code (see chapters/10-lead-swe-quant-platform.md):
 from __future__ import annotations
 
 from collections import OrderedDict, deque
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from typing import Any, Callable
-
+from typing import Any, Literal
 
 # ------------------------------------------------------------------ reactive pricing / risk DAG
 
@@ -48,38 +48,36 @@ class ReactiveDAG:
         self._values[name] = value
         self.eval_counts[name] = 0
 
-    def add_node(self, name: str, deps: list[str] | tuple[str, ...], fn: Callable[..., Any]) -> Any:
-        if name in self._deps:
-            raise ValueError(f"node {name!r} already exists")
+    def _validated_deps(self, name: str, deps: Iterable[str], *, check_cycles: bool) -> tuple[str, ...]:
         dep_tuple = tuple(deps)
         if not dep_tuple:
             raise ValueError("computed node must have at least one dependency")
         for d in dep_tuple:
             if d not in self._deps:
                 raise KeyError(f"unknown dependency {d!r}")
-            if d == name:
-                raise CycleError(f"self-cycle on {name!r}")
+            if check_cycles and (d == name or self._reaches(name, d)):
+                raise CycleError(f"rewiring {name!r} -> {d!r} creates a cycle")
+        return dep_tuple
+
+    def add_node(self, name: str, deps: Iterable[str], fn: Callable[..., Any]) -> Any:
+        if name in self._deps:
+            raise ValueError(f"node {name!r} already exists")
+        # A new node has no downstream yet, so it can't close a cycle (and `name`
+        # itself is unknown, so a self-dependency fails the unknown-dep check).
+        dep_tuple = self._validated_deps(name, deps, check_cycles=False)
         self._deps[name] = dep_tuple
         self._downstream[name] = set()
         self._fn[name] = fn
         self.eval_counts[name] = 0
         for d in dep_tuple:
             self._downstream[d].add(name)
-        val = self._eval_one(name)
-        return val
+        return self._eval_one(name)
 
-    def rewire(self, name: str, deps: list[str] | tuple[str, ...], fn: Callable[..., Any]) -> Any:
+    def rewire(self, name: str, deps: Iterable[str], fn: Callable[..., Any]) -> Any:
         """Replace a computed node's dependencies/fn, rejecting cycles atomically."""
         if name not in self._deps or self._fn[name] is None:
             raise KeyError(f"computed node {name!r} not found")
-        dep_tuple = tuple(deps)
-        if not dep_tuple:
-            raise ValueError("computed node must have at least one dependency")
-        for d in dep_tuple:
-            if d not in self._deps:
-                raise KeyError(f"unknown dependency {d!r}")
-            if d == name or self._reaches(name, d):
-                raise CycleError(f"rewiring {name!r} -> {d!r} creates a cycle")
+        dep_tuple = self._validated_deps(name, deps, check_cycles=True)
         for old_d in self._deps[name]:
             self._downstream[old_d].discard(name)
         self._deps[name] = dep_tuple
@@ -96,10 +94,7 @@ class ReactiveDAG:
             raise ValueError(f"cannot remove {name!r}; still depended on by {sorted(self._downstream[name])}")
         for d in self._deps.pop(name):
             self._downstream[d].discard(name)
-        self._downstream.pop(name)
-        self._fn.pop(name)
-        self._values.pop(name)
-        self.eval_counts.pop(name)
+        del self._downstream[name], self._fn[name], self._values[name], self.eval_counts[name]
 
     def get(self, name: str) -> Any:
         return self._values[name]
@@ -161,11 +156,7 @@ class ReactiveDAG:
             return {}
 
         # 2. Kahn topological order restricted to the affected subgraph
-        indeg = {n: 0 for n in affected}
-        for n in affected:
-            for d in set(self._deps[n]):
-                if d in affected:
-                    indeg[n] += 1
+        indeg = {n: len(set(self._deps[n]) & affected) for n in affected}
         ready = deque(sorted(n for n, deg in indeg.items() if deg == 0))
         updated: dict[str, Any] = {}
         while ready:
@@ -182,7 +173,7 @@ class ReactiveDAG:
 # ------------------------------------------------------------------ bitemporal reference store
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _BitemporalRecord:
     valid_from: Any
     known_at: Any
@@ -223,9 +214,10 @@ class BitemporalStore:
         for r in recs:
             if r.known_at > as_of:
                 break  # records are appended in non-decreasing known_at order
-            if r.valid_from <= valid_at:
-                if best is None or (r.valid_from, r.known_at, r.seq) > (best.valid_from, best.known_at, best.seq):
-                    best = r
+            if r.valid_from <= valid_at and (
+                best is None or (r.valid_from, r.known_at, r.seq) > (best.valid_from, best.known_at, best.seq)
+            ):
+                best = r
         return default if best is None else best.value
 
     def history(self, key: str, as_of: Any) -> list[tuple[Any, Any]]:
@@ -256,7 +248,8 @@ class ConflatingMailbox:
     * `on_overflow="drop_oldest"`: evicts the oldest dirty key and accepts the new one.
     """
 
-    def __init__(self, max_keys: int | None = None, on_overflow: str = "reject") -> None:
+    def __init__(self, max_keys: int | None = None,
+                 on_overflow: Literal["reject", "drop_oldest"] = "reject") -> None:
         if max_keys is not None and max_keys <= 0:
             raise ValueError("max_keys must be positive or None")
         if on_overflow not in ("reject", "drop_oldest"):
@@ -276,11 +269,10 @@ class ConflatingMailbox:
             self.conflated_count += 1
             return True
         if self.max_keys is not None and len(self._pending) >= self.max_keys:
-            if self.on_overflow == "reject":
-                self.dropped_count += 1
-                return False
-            self._pending.popitem(last=False)
             self.dropped_count += 1
+            if self.on_overflow == "reject":
+                return False
+            self._pending.popitem(last=False)  # drop_oldest
         self._pending[key] = value
         return True
 

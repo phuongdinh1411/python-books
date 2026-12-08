@@ -4,12 +4,14 @@ import unittest
 from collections import OrderedDict, deque
 
 from ch03_structures import (
+    DLLLFUCache,
     IndexedMinHeap,
     LFUCache,
     LRUCache,
     OpenAddressMap,
     OrderedDictLRU,
     RingBuffer,
+    SimpleLFUCache,
     TTLLRUCache,
 )
 
@@ -205,25 +207,56 @@ class LRUTests(unittest.TestCase):
 
 
 class CacheTests(unittest.TestCase):
+    LFU_IMPLS = (LFUCache, DLLLFUCache)  # LRU tie-breaking, so exactly comparable
+
     def test_lfu_against_naive(self):
-        rng = random.Random(5)
-        for cap in (1, 2, 3, 5):
-            c, n = LFUCache(cap), NaiveLFU(cap)
-            for i in range(2000):
-                k = rng.randrange(8)
-                if rng.random() < 0.5:
-                    self.assertEqual(c.get(k), n.get(k))
-                else:
-                    self.assertEqual(c.put(k, i), n.put(k, i))
+        for cls in self.LFU_IMPLS:
+            rng = random.Random(5)
+            for cap in (1, 2, 3, 5):
+                c, n = cls(cap), NaiveLFU(cap)
+                for i in range(2000):
+                    k = rng.randrange(8)
+                    if rng.random() < 0.5:
+                        self.assertEqual(c.get(k), n.get(k), cls.__name__)
+                    else:
+                        self.assertEqual(c.put(k, i), n.put(k, i), cls.__name__)
+                    self.assertEqual(len(c), len(n.d))
 
     def test_lfu_example(self):
-        c = LFUCache(2)
-        c.put("a", 1)
-        c.put("b", 2)
-        c.get("a")                         # a:2, b:1
-        self.assertEqual(c.put("c", 3), "b")
-        c.get("c")                         # a:2, c:2 -> tie, a older
-        self.assertEqual(c.put("d", 4), "a")
+        for cls in self.LFU_IMPLS:
+            with self.subTest(cls=cls.__name__):
+                c = cls(2)
+                c.put("a", 1)
+                c.put("b", 2)
+                c.get("a")                         # a:2, b:1
+                self.assertEqual(c.put("c", 3), "b")
+                c.get("c")                         # a:2, c:2 -> tie, a older
+                self.assertEqual(c.put("d", 4), "a")
+
+    def test_simple_lfu_evicts_a_least_frequent_key(self):
+        # Ties are arbitrary, so check the evicted key's frequency, not its identity.
+        rng = random.Random(7)
+        c, freq = SimpleLFUCache(3), {}
+        for i in range(2000):
+            k = rng.randrange(8)
+            if rng.random() < 0.5:
+                self.assertEqual(c.get(k) is not None, k in freq)
+                if k in freq:
+                    freq[k] += 1
+            else:
+                if k in freq:
+                    freq[k] += 1
+                    self.assertIsNone(c.put(k, i))
+                    continue
+                full = len(freq) >= 3
+                lowest = min(freq.values(), default=0)
+                ev = c.put(k, i)
+                if full:
+                    self.assertEqual(freq.pop(ev), lowest)
+                else:
+                    self.assertIsNone(ev)
+                freq[k] = 1
+            self.assertEqual(len(c), len(freq))
 
     def test_ttl_boundaries_and_recency(self):
         c = TTLLRUCache(2)
@@ -246,8 +279,8 @@ class CacheTests(unittest.TestCase):
         for i in range(2000):
             now += rng.choice([0, 0.5, 1, 3])
             k = rng.randrange(6)
-            for kk in [kk for kk, (_, e) in model.items() if now >= e]:
-                del model[kk]
+            for dead in [kk for kk, (_, e) in model.items() if now >= e]:
+                del model[dead]
             if rng.random() < 0.5:
                 exp = model[k][0] if k in model else None
                 if k in model:

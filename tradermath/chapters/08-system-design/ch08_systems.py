@@ -15,10 +15,11 @@ from __future__ import annotations
 
 import copy
 import math
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
-from orderbook import OrderBook, Side, TIF
+from orderbook import TIF, OrderBook, Side
 
 # ------------------------------------------------------------------ sequenced log
 
@@ -64,7 +65,7 @@ class GapError(RuntimeError):
 class Output:
     seq: int
     kind: str                 # "fill", "rested", "done", "cancelled", "reject"
-    detail: tuple = ()
+    detail: tuple[Any, ...] = ()
 
 
 class MatchingEngine:
@@ -110,20 +111,20 @@ class MatchingEngine:
         return {"last_seq": self.last_seq, "book": copy.deepcopy(self.book)}
 
     @classmethod
-    def restore(cls, snap: dict[str, Any]) -> "MatchingEngine":
+    def restore(cls, snap: dict[str, Any]) -> MatchingEngine:
         engine = cls()
         engine.last_seq = snap["last_seq"]
         engine.book = copy.deepcopy(snap["book"])
         return engine
 
-    def state(self) -> tuple:
+    def state(self) -> tuple[int, tuple[Any, ...]]:
         """Comparable fingerprint: L2 depth plus every live order in FIFO order."""
-        levels = []
-        for side in (self.book.bids, self.book.asks):
-            for price in sorted(side.levels):
-                levels.append((side.is_bid, price,
-                               tuple((o.id, o.qty) for o in side.levels[price].values())))
-        return self.last_seq, tuple(levels)
+        levels = tuple(
+            (side.is_bid, price, tuple((o.id, o.qty) for o in side.levels[price].values()))
+            for side in (self.book.bids, self.book.asks)
+            for price in sorted(side.levels)
+        )
+        return self.last_seq, levels
 
 
 def replay(log: list[Sequenced], snapshot: dict[str, Any] | None = None) -> tuple[MatchingEngine, list[Output]]:
@@ -192,7 +193,7 @@ class PreTradeRisk:
     rejects: int = 0
     open_orders: dict[int, _Open] = field(default_factory=dict)
     _seen_exec_ids: set[str] = field(default_factory=set)
-    _bucket: TokenBucket | None = None
+    _bucket: TokenBucket = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
         self._bucket = TokenBucket(self.limits.orders_per_sec, self.limits.order_burst)
@@ -213,7 +214,8 @@ class PreTradeRisk:
                 self.kill(f"{self.rejects} consecutive rejects")
         return False, reason
 
-    def _reason(self, oid, side, qty, price, reference, now) -> str | None:
+    def _reason(self, oid: int, side: str, qty: int, price: int, reference: int,
+                now: float) -> str | None:
         lim = self.limits
         if self.killed:
             return "killed"
@@ -280,7 +282,7 @@ class LatencyHistogram:
             raise ValueError("sub_buckets must be a power of two >= 2")
         self.sub = sub_buckets
         self.sub_bits = sub_buckets.bit_length() - 1
-        self.counts: dict[int, int] = {}
+        self.counts: Counter[int] = Counter()
         self.total = 0
         self.max = 0
 
@@ -301,8 +303,7 @@ class LatencyHistogram:
     def record(self, v: int, count: int = 1) -> None:
         if v < 0:
             raise ValueError("latency can't be negative (check your clocks)")
-        i = self._index(v)
-        self.counts[i] = self.counts.get(i, 0) + count
+        self.counts[self._index(v)] += count
         self.total += count
         self.max = max(self.max, v)
 
@@ -321,11 +322,10 @@ class LatencyHistogram:
                 return min((lo + hi) // 2, self.max)
         return self.max
 
-    def merge(self, other: "LatencyHistogram") -> None:
+    def merge(self, other: LatencyHistogram) -> None:
         if other.sub != self.sub:
             raise ValueError("incompatible bucket layouts")
-        for i, c in other.counts.items():
-            self.counts[i] = self.counts.get(i, 0) + c
+        self.counts.update(other.counts)  # Counter.update adds counts
         self.total += other.total
         self.max = max(self.max, other.max)
 
@@ -353,8 +353,8 @@ def reconcile(ours: dict[tuple[str, str], int], theirs: dict[tuple[str, str], in
     need to see (a position you don't know you have). Sorted for stable reports.
     """
     breaks = []
-    for key in sorted(set(ours) | set(theirs)):
+    for key in sorted(ours.keys() | theirs.keys()):
         a, b = ours.get(key, 0), theirs.get(key, 0)
         if abs(a - b) > tolerance:
-            breaks.append(Break(key[0], key[1], a, b))
+            breaks.append(Break(*key, a, b))
     return breaks

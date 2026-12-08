@@ -1,21 +1,19 @@
 """Single-slot Condition handshake with cooperative, drain-on-stop shutdown."""
+import time
 from math import isqrt
 from threading import Condition, Thread
-import time
 
 
 def find_prime(start: int, cancelled=lambda: False) -> int | None:
     """First prime >= start, or None if cancellation is observed."""
     n = max(2, start)
     while not cancelled():
-        is_prime = True
         for divisor in range(2, isqrt(n) + 1):
             if cancelled():
                 return None
             if n % divisor == 0:
-                is_prime = False
                 break
-        if is_prime:
+        else:  # no divisor found: n is prime
             return n
         n += 1
     return None
@@ -36,7 +34,8 @@ class PrimePipeline:
         self.search = search
         self.errors = []
         self._started = False
-        self._threads = [Thread(target=self._finder), Thread(target=self._printer)]
+        self._finder_thread = Thread(target=self._finder)
+        self._printer_thread = Thread(target=self._printer)
 
     def _cancelled(self):
         with self.condition:
@@ -66,7 +65,6 @@ class PrimePipeline:
         except BaseException as exc:
             with self.condition:
                 self.errors.append(exc)
-            self.stop()
         finally:
             self.stop()
 
@@ -93,17 +91,17 @@ class PrimePipeline:
             raise RuntimeError("pipeline is single-use")
         self._started = True
         # Consumer starts first; producer failures still wake and stop it.
-        self._threads[1].start()
-        self._threads[0].start()
+        self._printer_thread.start()
+        self._finder_thread.start()
 
     def join(self):
-        for thread in self._threads:
+        for thread in (self._finder_thread, self._printer_thread):
             thread.join()
         if self.errors:
             raise RuntimeError("prime worker failed") from self.errors[0]
 
 
-def main(duration=3., sink=lambda value: print(f"Prime found: {value}")):
+def main(duration=3.0, sink=lambda value: print(f"Prime found: {value}")):
     if duration < 0:
         raise ValueError("duration must be nonnegative")
     pipeline = PrimePipeline(sink)

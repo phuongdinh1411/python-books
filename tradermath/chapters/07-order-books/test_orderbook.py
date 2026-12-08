@@ -2,8 +2,17 @@
 import random
 import unittest
 
-from orderbook import (OMS, TIF, AuctionOrder, Fill, OrderBook, Side, State, clearing_price,
-                       uncross)
+from orderbook import (
+    OMS,
+    TIF,
+    AuctionOrder,
+    Fill,
+    OrderBook,
+    Side,
+    State,
+    clearing_price,
+    uncross,
+)
 
 B, S = Side.BUY, Side.SELL
 

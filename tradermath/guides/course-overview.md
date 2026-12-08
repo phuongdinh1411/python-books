@@ -8,7 +8,7 @@ How to use this file:
 2. Skim each section's "Big idea" lines to see the whole shape in ~20 minutes.
 3. Then go lesson by lesson: understand the idea, type the mini example, try the "Practice" prompt.
 4. **The main path is [`../chapters/`](../chapters/README.md)**: full chapters per section, plus Chapters 8 (system design), 9 (production and leadership), and 10 (lead/senior SWE platform & LLD), which were added for senior/lead software engineer loops and aren't in the course outline. This file is a summary and revision sheet.
-5. Detailed exercises and tested solutions also live in this repo: [`../practice/README.md`](../practice/README.md), [`../practice/tradermath_free.py`](../practice/tradermath_free.py), [`../archive/tradermath-reconstructed.md`](../archive/tradermath-reconstructed.md), [`../archive/tradermath-additions.md`](../archive/tradermath-additions.md).
+5. Detailed exercises and tested solutions also live in this repo: [`../practice/README.md`](../practice/README.md), [`../practice/tradermath_free.py`](../practice/tradermath_free.py).
 
 ---
 

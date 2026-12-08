@@ -227,8 +227,8 @@ Queue         → pass values safely            (conveyor belt)
 
 ## Shutdown is part of the protocol
 
-See [`../archive/printer.py`](../archive/printer.py) for a complete single-slot example. Each `main()` call creates fresh state. `stop()` changes the flag under the condition lock and wakes every waiter. The producer rechecks stop **after** searching and before publishing; the consumer drains a previously published value, then terminates. In-flight search checks cancellation between divisor tests. Sink errors stop the peer and are reported by `join()`.
+See [`../chapters/06-quant-python/printer.py`](../chapters/06-quant-python/printer.py) for a complete single-slot example. Each `main()` call creates fresh state. `stop()` changes the flag under the condition lock and wakes every waiter. The producer rechecks stop **after** searching and before publishing; the consumer drains a previously published value, then terminates. In-flight search checks cancellation between divisor tests. Sink errors stop the peer and are reported by `join()`.
 
-The three-second sleep controls when stop is requested, not a maximum join duration. A blocking output callback can still delay shutdown. Tests in [`../archive/test_learning.py`](../archive/test_learning.py) coordinate the stop/search race with Events instead of hoping a sleep triggers it.
+The three-second sleep controls when stop is requested, not a maximum join duration. A blocking output callback can still delay shutdown. Tests in [`../chapters/06-quant-python/test_printer.py`](../chapters/06-quant-python/test_printer.py) coordinate the stop/search race with Events instead of hoping a sleep triggers it.
 
 The GIL is not a substitute for this protocol. GIL-enabled CPython generally preserves container integrity for ordinary built-in operations, but compound application invariants still race. Free-threaded builds and native extensions have different implementation details; use explicit synchronization for shared invariants.

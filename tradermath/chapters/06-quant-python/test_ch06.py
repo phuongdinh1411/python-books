@@ -8,11 +8,27 @@ import unittest
 
 import numpy as np
 import pandas as pd
-
-from ch06_quant import (EWMA, Blotter, Counter, RollingMedian, RollingStats, Welford,
-                        adjust_for_splits, attach_quotes, backtest_sign_strategy, bs_call,
-                        causal_zscore, cross_sectional_rank, cross_sectional_rank_loop, logsumexp,
-                        mc_call, merge_feeds, naive_variance, ols, threaded_pipeline)
+from ch06_quant import (
+    EWMA,
+    Blotter,
+    Counter,
+    RollingMedian,
+    RollingStats,
+    Welford,
+    adjust_for_splits,
+    attach_quotes,
+    backtest_sign_strategy,
+    bs_call,
+    causal_zscore,
+    cross_sectional_rank,
+    cross_sectional_rank_loop,
+    logsumexp,
+    mc_call,
+    merge_feeds,
+    naive_variance,
+    ols,
+    threaded_pipeline,
+)
 
 
 class Vectorising(unittest.TestCase):
@@ -92,7 +108,7 @@ class BlotterTests(unittest.TestCase):
 
 class MonteCarlo(unittest.TestCase):
     def test_estimators_cover_black_scholes(self):
-        args = dict(S=100, K=105, r=0.03, sigma=0.25, T=0.5)
+        args = {"S": 100, "K": 105, "r": 0.03, "sigma": 0.25, "T": 0.5}
         exact = bs_call(**args)
         ses = {}
         for m in ("plain", "antithetic", "control"):
@@ -103,7 +119,7 @@ class MonteCarlo(unittest.TestCase):
         self.assertLess(ses["control"], 0.75 * ses["plain"])  # ~0.5x for this OTM call
 
     def test_error_shrinks_like_sqrt_n(self):
-        args = dict(S=100, K=100, r=0.0, sigma=0.2, T=1.0)
+        args = {"S": 100, "K": 100, "r": 0.0, "sigma": 0.2, "T": 1.0}
         _, se1 = mc_call(**args, n=10_000)
         _, se2 = mc_call(**args, n=40_000)
         self.assertAlmostEqual(se1 / se2, 2.0, delta=0.15)
@@ -200,7 +216,12 @@ class Concurrency(unittest.TestCase):
 
     def test_locked_counter(self):
         c = Counter()
-        ts = [threading.Thread(target=lambda: [c.incr() for _ in range(10_000)]) for _ in range(8)]
+
+        def hammer():
+            for _ in range(10_000):
+                c.incr()
+
+        ts = [threading.Thread(target=hammer) for _ in range(8)]
         for t in ts:
             t.start()
         for t in ts:

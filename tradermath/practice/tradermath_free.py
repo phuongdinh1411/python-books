@@ -14,17 +14,18 @@ that are both called ``run_ops`` on the site are ``run_lru_ops`` and
 """
 from __future__ import annotations
 
-from collections import Counter, OrderedDict, defaultdict, deque
 import heapq
+import itertools
+import math
 import random
 import re
 import sqlite3
-from typing import Any, Iterable
+from collections import Counter, OrderedDict, defaultdict, deque
+from collections.abc import Iterable
+from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
-
-from learning_examples import Position
-
 
 # --- Order Books -------------------------------------------------------------
 
@@ -38,13 +39,16 @@ def top_of_book(events):
         if event[0] == "add":
             _, order_id, side, price, _qty = event
             live[order_id] = (side, price)
-            if counts[side][price] == 0:
-                heapq.heappush(bids if side == "B" else asks, -price if side == "B" else price)
+            if counts[side][price] == 0:  # a new level needs a heap entry
+                if side == "B":
+                    heapq.heappush(bids, -price)
+                else:
+                    heapq.heappush(asks, price)
             counts[side][price] += 1
         else:
-            entry = live.pop(event[1], None)
-            if entry is not None:
-                counts[entry[0]][entry[1]] -= 1
+            if (entry := live.pop(event[1], None)) is not None:
+                side, price = entry
+                counts[side][price] -= 1
         while bids and counts["B"][-bids[0]] == 0:
             heapq.heappop(bids)
         while asks and counts["S"][asks[0]] == 0:
@@ -245,10 +249,8 @@ def parse_order(s: str):
     if m is None:
         return None
     side, qty, symbol, price = m.groups()
-    if price == "MKT":
-        return ("BUY" if side == "B" else "SELL"), int(qty), symbol, None
-    value = float(price)
-    if value <= 0:
+    value = None if price == "MKT" else float(price)
+    if value is not None and value <= 0:
         return None
     return ("BUY" if side == "B" else "SELL"), int(qty), symbol, value
 
@@ -273,13 +275,8 @@ def find_gaps(seqs: list[int], first_seq: int):
 
     O(n log n) in packets; never proportional to the sequence span.
     """
-    seen = set()
-    duplicates = 0
-    for s in seqs:
-        if s in seen:
-            duplicates += 1
-        else:
-            seen.add(s)
+    seen = set(seqs)
+    duplicates = len(seqs) - len(seen)
     missing = []
     previous = first_seq - 1
     for s in sorted(seen):
@@ -365,7 +362,7 @@ def decode_feed(encoded: str) -> str:
 def max_subarray_sum(values: list[int]) -> int:
     """https://www.tradermath.org/coding/problems/max-sum-subarray (Kadane)"""
     best = current = values[0]
-    for v in values[1:]:
+    for v in itertools.islice(values, 1, None):  # no slice copy
         current = max(v, current + v)
         best = max(best, current)
     return best
@@ -400,7 +397,7 @@ def days_between(start: str, end: str) -> int:
 
 def top_k_symbols(trades: list[tuple[str, int]], k: int) -> list[str]:
     """https://www.tradermath.org/coding/problems/top-k-symbols-by-volume"""
-    totals = Counter()
+    totals: Counter[str] = Counter()
     for symbol, qty in trades:
         totals[symbol] += qty
     return [s for _, s in heapq.nsmallest(k, ((-v, s) for s, v in totals.items()))]
@@ -485,10 +482,42 @@ def reservoir_sample(stream: Iterable[Any], k: int, seed: int) -> list[Any]:
     return reservoir
 
 
+@dataclass
+class Position:
+    symbol: str
+    qty: float = 0.0
+    avg_price: float = 0.0
+    realised_pnl: float = 0.0
+
+    def fill(self, qty: float, price: float):
+        """Signed quantity; finite positive price; zero quantity is a no-op."""
+        if not math.isfinite(qty) or not math.isfinite(price) or price <= 0:
+            raise ValueError("finite quantity and positive finite price required")
+        if qty == 0:
+            return
+        old = self.qty
+        if old == 0 or (old > 0) == (qty > 0):
+            self.avg_price = (abs(old) * self.avg_price + abs(qty) * price) / (abs(old) + abs(qty))
+        else:
+            closed = min(abs(old), abs(qty))
+            self.realised_pnl += closed * (price - self.avg_price) * (1 if old > 0 else -1)
+            remaining = old + qty
+            if remaining == 0:
+                self.avg_price = 0.0
+            elif (remaining > 0) != (old > 0):
+                self.avg_price = price  # residual opens at this fill, not the old basis
+        self.qty = old + qty
+
+    def unrealised_pnl(self, market_price: float):
+        if not math.isfinite(market_price) or market_price <= 0:
+            raise ValueError("positive finite mark required")
+        return self.qty * (market_price - self.avg_price)
+
+
 def realized_pnl(trades: list[dict]) -> list[tuple[str, float]]:
     """https://www.tradermath.org/coding/problems/pnl-from-trade-blotter
 
-    Average-cost accounting via learning_examples.Position, which applies the
+    Average-cost accounting via Position (below), which applies the
     statement's weighted-average formula in the same operand order.
     """
     positions: dict[str, Position] = {}
@@ -500,7 +529,7 @@ def realized_pnl(trades: list[dict]) -> list[tuple[str, float]]:
 
 def rank_cross_section(rows):
     """https://www.tradermath.org/coding/problems/cross-sectional-rank (dense, descending)"""
-    by_date = defaultdict(list)
+    by_date: defaultdict[Any, list] = defaultdict(list)
     for symbol, date, value in rows:
         if value is not None:
             by_date[date].append((symbol, value))
@@ -514,7 +543,7 @@ def rank_cross_section(rows):
 
 def crossing_cost(fills):
     """https://www.tradermath.org/coding/problems/spread-crossing-cost (half-ticks)"""
-    totals = defaultdict(int)
+    totals: defaultdict[str, int] = defaultdict(int)
     for symbol, side, qty, price, mid2 in fills:
         totals[symbol] += qty * (2 * price - mid2 if side == "B" else mid2 - 2 * price)
     return sorted(totals.items())
@@ -554,7 +583,7 @@ def net_backtest(returns_bp: list[int], positions: list[int], cost_bp: int):
     """https://www.tradermath.org/coding/problems/cost-adjusted-backtest"""
     gross = turnover = 0
     previous = 0
-    for r, p in zip(returns_bp, positions):
+    for r, p in zip(returns_bp, positions, strict=True):
         gross += previous * r  # yesterday's position earns today's return
         turnover += abs(p - previous)
         previous = p
@@ -566,7 +595,6 @@ def ols_fit(X, y):
     """https://www.tradermath.org/coding/problems/ols-from-scratch
 
     Site contract: intercept first, 4-decimal rounding, constant y gives R^2 = 1.0.
-    (quant_examples.ols is a different local contract returning NaN there.)
     """
     X = np.asarray(X, dtype=float)
     if X.ndim == 1:
@@ -592,20 +620,21 @@ class Matrix:
     def shape(self) -> tuple[int, int]:
         return len(self._rows), len(self._rows[0]) if self._rows else 0
 
-    def matmul(self, other: "Matrix") -> "Matrix":
+    def matmul(self, other: Matrix) -> Matrix:
         if self.shape[1] != other.shape[0]:
             raise ValueError("inner dimensions disagree")
-        columns = list(zip(*other._rows))
-        return Matrix([[sum(a * b for a, b in zip(row, col)) for col in columns] for row in self._rows])
+        columns = list(zip(*other._rows, strict=True))
+        return Matrix([[sum(a * b for a, b in zip(row, col, strict=True)) for col in columns]
+                       for row in self._rows])
 
-    def transpose(self) -> "Matrix":
-        return Matrix([list(col) for col in zip(*self._rows)])
+    def transpose(self) -> Matrix:
+        return Matrix([list(col) for col in zip(*self._rows, strict=True)])
 
     def trace(self) -> float:
         rows, cols = self.shape
         if rows != cols:
             raise ValueError("trace needs a square matrix")
-        return sum(self._rows[i][i] for i in range(rows))
+        return sum(row[i] for i, row in enumerate(self._rows))
 
     def tolist(self) -> list[list[float]]:
         return [list(r) for r in self._rows]
@@ -650,16 +679,14 @@ def roc_auc(scores: list[float], labels: list[int]) -> float | None:
     n_neg = len(labels) - n_pos
     if n_pos == 0 or n_neg == 0:
         return None
-    order = sorted(range(len(scores)), key=scores.__getitem__)
+    ranked = sorted(zip(scores, labels, strict=True))
     positive_rank_sum = 0.0
-    i = 0
-    while i < len(order):
-        j = i
-        while j + 1 < len(order) and scores[order[j + 1]] == scores[order[i]]:
-            j += 1
-        average_rank = (i + j) / 2 + 1
-        positive_rank_sum += average_rank * sum(labels[order[t]] for t in range(i, j + 1))
-        i = j + 1
+    position = 0  # 0-based rank of the first item in the current tie group
+    for _, group in itertools.groupby(ranked, key=lambda pair: pair[0]):
+        group_labels = [label for _, label in group]
+        average_rank = position + (len(group_labels) + 1) / 2  # 1-based mean rank of the ties
+        positive_rank_sum += average_rank * sum(group_labels)
+        position += len(group_labels)
     auc = (positive_rank_sum - n_pos * (n_pos + 1) / 2) / (n_pos * n_neg)
     return round(float(auc), 4)
 
@@ -668,11 +695,9 @@ def kfold_splits(n: int, k: int, mode: str):
     """https://www.tradermath.org/coding/problems/k-fold-split (never shuffles)"""
     if k < 2 or k > n or mode not in {"standard", "forward"}:
         raise ValueError("need 2 <= k <= n and mode 'standard' or 'forward'")
-    bounds, start = [], 0
-    for b in range(k):
-        size = n // k + (b < n % k)
-        bounds.append((start, start + size))
-        start += size
+    base, extra = divmod(n, k)
+    edges = list(itertools.accumulate((base + (b < extra) for b in range(k)), initial=0))
+    bounds = list(itertools.pairwise(edges))
     if mode == "standard":
         return [(list(range(lo)) + list(range(hi, n)), list(range(lo, hi))) for lo, hi in bounds]
     return [(list(range(lo)), list(range(lo, hi))) for lo, hi in bounds[1:]]

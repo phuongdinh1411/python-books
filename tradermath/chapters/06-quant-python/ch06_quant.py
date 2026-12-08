@@ -11,12 +11,12 @@ import queue
 import threading
 from bisect import bisect_left, insort
 from collections import deque
+from collections.abc import AsyncIterator, Callable, Iterable
 from dataclasses import dataclass, field
-from typing import Any, AsyncIterator, Callable, Iterable
+from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
-
 
 # --------------------------------------------------------------------------- L21 vectorising
 
@@ -82,13 +82,13 @@ def adjust_for_splits(prices: pd.Series, splits: dict[Any, float]) -> pd.Series:
     Divide every price strictly before `date` by the ratio so the series is continuous."""
     factor = pd.Series(1.0, index=prices.index)
     for date, ratio in splits.items():
-        factor[prices.index < date] *= ratio
+        factor.loc[prices.index < date] *= ratio
     return prices / factor
 
 
 # --------------------------------------------------------------------------- L23 blotter
 
-@dataclass
+@dataclass(slots=True)
 class PositionState:
     qty: int = 0
     avg_price: float = 0.0
@@ -147,7 +147,7 @@ def bs_call(S: float, K: float, r: float, sigma: float, T: float) -> float:
 
 
 def mc_call(S: float, K: float, r: float, sigma: float, T: float, n: int, seed: int = 0,
-            method: str = "plain") -> tuple[float, float]:
+            method: Literal["plain", "antithetic", "control"] = "plain") -> tuple[float, float]:
     """European call under risk-neutral GBM. Returns (estimate, standard error).
 
     plain     : n independent paths
@@ -159,7 +159,7 @@ def mc_call(S: float, K: float, r: float, sigma: float, T: float, n: int, seed: 
     rng = np.random.default_rng(seed)
     disc = math.exp(-r * T)
 
-    def terminal(z):
+    def terminal(z: np.ndarray) -> np.ndarray:
         return S * np.exp((r - 0.5 * sigma ** 2) * T + sigma * math.sqrt(T) * z)
 
     if method == "antithetic":
@@ -182,12 +182,14 @@ def mc_call(S: float, K: float, r: float, sigma: float, T: float, n: int, seed: 
 
 # --------------------------------------------------------------------------- L25 numerics
 
+@dataclass(slots=True)
 class Welford:
     """Streaming mean/variance, numerically stable. merge() combines two partial
     results exactly (Chan et al.), so it parallelises across chunks/processes."""
 
-    def __init__(self) -> None:
-        self.n, self.mean, self.m2 = 0, 0.0, 0.0
+    n: int = 0
+    mean: float = 0.0
+    m2: float = 0.0
 
     def add(self, x: float) -> None:
         self.n += 1
@@ -195,15 +197,16 @@ class Welford:
         self.mean += d / self.n
         self.m2 += d * (x - self.mean)
 
-    def merge(self, other: "Welford") -> "Welford":
-        out = Welford()
-        out.n = self.n + other.n
-        if out.n == 0:
-            return out
+    def merge(self, other: Welford) -> Welford:
+        n = self.n + other.n
+        if n == 0:
+            return Welford()
         d = other.mean - self.mean
-        out.mean = self.mean + d * other.n / out.n
-        out.m2 = self.m2 + other.m2 + d * d * self.n * other.n / out.n
-        return out
+        return Welford(
+            n=n,
+            mean=self.mean + d * other.n / n,
+            m2=self.m2 + other.m2 + d * d * self.n * other.n / n,
+        )
 
     @property
     def variance(self) -> float:
@@ -315,13 +318,13 @@ def threaded_pipeline(items: Iterable[Any], work: Callable[[Any], Any], n_worker
     * A worker exception is captured and re-raised in the caller after all threads join.
     Threads help when `work` blocks on I/O; for pure-Python CPU work the GIL serialises them.
     """
-    tasks: queue.Queue = queue.Queue(maxsize=maxsize)
+    tasks: queue.Queue[Any] = queue.Queue(maxsize=maxsize)
     results: dict[int, Any] = {}
     errors: list[BaseException] = []
     lock = threading.Lock()
     failed = threading.Event()
 
-    def worker():
+    def worker() -> None:
         while True:
             job = tasks.get()
             if job is _STOP:
@@ -333,7 +336,7 @@ def threaded_pipeline(items: Iterable[Any], work: Callable[[Any], Any], n_worker
                 r = work(item)
                 with lock:
                     results[i] = r
-            except BaseException as e:  # noqa: BLE001 - re-raised below
+            except BaseException as e:
                 with lock:
                     errors.append(e)
                 failed.set()
@@ -377,10 +380,10 @@ async def merge_feeds(feeds: dict[str, AsyncIterator[Any]], queue_size: int = 10
     One task per feed pushes into a bounded asyncio.Queue (backpressure); a feed that
     raises cancels the rest (TaskGroup semantics). If no message arrives for
     `idle_timeout` seconds, stop and cancel everything (a stale-feed watchdog)."""
-    q: asyncio.Queue = asyncio.Queue(maxsize=queue_size)
+    q: asyncio.Queue[tuple[str, Any]] = asyncio.Queue(maxsize=queue_size)
     done = object()
 
-    async def pump(name, feed):
+    async def pump(name: str, feed: AsyncIterator[Any]) -> None:
         # No try/finally here: if the feed raises, TaskGroup cancels the consumer and the
         # other pumps, so nobody waits for this feed's end marker.
         async for msg in feed:

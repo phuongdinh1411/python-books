@@ -3,8 +3,19 @@ import math
 import random
 import unittest
 
-from ch08_systems import (Command, GapError, LatencyHistogram, MatchingEngine, PreTradeRisk,
-                          RiskLimits, Sequenced, Sequencer, TokenBucket, reconcile, replay)
+from ch08_systems import (
+    Command,
+    GapError,
+    LatencyHistogram,
+    MatchingEngine,
+    PreTradeRisk,
+    RiskLimits,
+    Sequenced,
+    Sequencer,
+    TokenBucket,
+    reconcile,
+    replay,
+)
 
 
 def random_commands(rng: random.Random, n: int) -> list[Command]:

@@ -213,7 +213,7 @@ raw capture (immutable, never edited) ─► normalize (versioned code) ─► c
 
 ## 7. Low-latency concepts, in any language
 
-You may be interviewing for a Python, Java or C++ team, but low-latency questions come up in all of them. You need to explain these, not implement them:
+You may be interviewing for a Python, Java or C++ team, but low-latency questions come up in all of them. You need to explain these, not implement them. For small simulations of TLB hits, false sharing, NUMA placement cost and an observer bus, see [`systems_examples.py`](systems_examples.py) (tests in `test_systems_examples.py`).
 
 | Concept | One-line explanation |
 |---|---|

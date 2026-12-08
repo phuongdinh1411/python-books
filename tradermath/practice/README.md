@@ -9,8 +9,6 @@ Source: https://www.tradermath.org/coding and https://www.tradermath.org/coding/
 - **Premium titles (132):** indexed only. No API, example, constraint or solution policy is claimed. Do not mistake a title match for a specification.
 - C++-only entries (74) are excluded by language metadata. All 50 Quant Dev 50 URLs also appear in the main catalogue: 12 are free with Python (all summarized below), 18 are premium with Python, and 20 are C++-only (C++ internals, concurrency, compile-time, and Matching Under Input Pressure).
 
-The earlier-pass learner path is in [`../archive/tradermath-reconstructed.md`](../archive/tradermath-reconstructed.md); independent projects for premium topics are in [`../archive/tradermath-additions.md`](../archive/tradermath-additions.md).
-
 ```bash
 uv run pytest practice -v
 ```

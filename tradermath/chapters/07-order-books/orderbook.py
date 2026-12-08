@@ -12,15 +12,15 @@ from __future__ import annotations
 import heapq
 from collections import OrderedDict
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 
 
-class Side(str, Enum):
+class Side(StrEnum):
     BUY = "B"
     SELL = "S"
 
 
-class TIF(str, Enum):
+class TIF(StrEnum):
     GTC = "GTC"  # rest the remainder on the book
     IOC = "IOC"  # fill what crosses now, cancel the remainder
     FOK = "FOK"  # fill completely now, or do nothing
@@ -87,9 +87,14 @@ class _BookSide:
             return True
         return limit <= price if self.is_bid else limit >= price
 
+    def level_qty(self, price: int) -> int:
+        return sum(o.qty for o in self.levels[price].values())
+
+    def prices_best_first(self) -> list[int]:
+        return sorted(self.levels, reverse=self.is_bid)
+
     def depth(self, n: int) -> list[tuple[int, int]]:
-        prices = sorted(self.levels, reverse=self.is_bid)[:n]
-        return [(p, sum(o.qty for o in self.levels[p].values())) for p in prices]
+        return [(p, self.level_qty(p)) for p in self.prices_best_first()[:n]]
 
 
 def _is_pos_int(x: object) -> bool:
@@ -131,10 +136,9 @@ class OrderBook:
             return Result(remaining=qty)
 
         fills, remaining = self._match(oid, side, qty, price)
-        rested = False
-        if remaining and tif is TIF.GTC:
+        rested = remaining > 0 and tif is TIF.GTC
+        if rested:
             self._rest(Order(oid, side, price, remaining))
-            rested = True
         return Result(fills, remaining, rested)
 
     def cancel(self, oid: int) -> Order:
@@ -192,17 +196,17 @@ class OrderBook:
 
     def _crossable_qty(self, side: Side, limit: int | None, needed: int) -> int:
         book, total = self._opposite(side), 0
-        for price in sorted(book.levels, reverse=book.is_bid):
+        for price in book.prices_best_first():
             if not book.crosses(limit, price):
                 break
-            total += sum(o.qty for o in book.levels[price].values())
+            total += book.level_qty(price)
             if total >= needed:
                 break
         return total
 
     def check_invariants(self) -> None:
         """Raise AssertionError if the book's internal structures disagree."""
-        seen = {}
+        seen: dict[int, Order] = {}
         for side in (self.bids, self.asks):
             for price, level in side.levels.items():
                 assert level, f"empty level {price}"
@@ -221,7 +225,7 @@ class OrderBook:
 # --------------------------------------------------------------------------- OMS
 
 
-class State(str, Enum):
+class State(StrEnum):
     PENDING_NEW = "PENDING_NEW"
     NEW = "NEW"
     PARTIALLY_FILLED = "PARTIALLY_FILLED"
@@ -231,7 +235,7 @@ class State(str, Enum):
     REJECTED = "REJECTED"
 
 
-TERMINAL = {State.FILLED, State.CANCELLED, State.REJECTED}
+TERMINAL = frozenset({State.FILLED, State.CANCELLED, State.REJECTED})
 
 
 @dataclass
@@ -310,7 +314,7 @@ class OMS:
         o = self.orders[client_id]
         if exec_id in o.exec_ids:
             return False  # idempotent replay
-        if o.state in (State.REJECTED, State.FILLED, State.CANCELLED) or qty <= 0:
+        if o.state in TERMINAL or qty <= 0:
             raise ValueError(f"fill on {o.state.value} order {client_id}")
         if o.filled + qty > o.qty:
             raise ValueError("overfill")
@@ -340,7 +344,8 @@ class AuctionOrder:
 def clearing_price(orders: list[AuctionOrder], reference: int) -> tuple[int | None, int]:
     """Single price maximising executed volume. Ties: smallest |imbalance|,
     then closest to `reference`, then the lower price. Returns (price, volume)."""
-    best_key, best = None, (None, 0)
+    best_key: tuple[int, int, int, int] | None = None
+    best: tuple[int | None, int] = (None, 0)
     for p in sorted({o.price for o in orders}):
         demand = sum(o.qty for o in orders if o.side is Side.BUY and o.price >= p)
         supply = sum(o.qty for o in orders if o.side is Side.SELL and o.price <= p)
@@ -362,7 +367,8 @@ def uncross(orders: list[AuctionOrder], reference: int) -> tuple[int | None, lis
                   key=lambda o: (-o.price, o.seq))
     sells = sorted((o for o in orders if o.side is Side.SELL and o.price <= price),
                    key=lambda o: (o.price, o.seq))
-    trades, bi, si = [], 0, 0
+    trades: list[tuple[int, int, int]] = []
+    bi = si = 0
     bleft, sleft = buys[0].qty, sells[0].qty
     while volume:
         q = min(bleft, sleft, volume)

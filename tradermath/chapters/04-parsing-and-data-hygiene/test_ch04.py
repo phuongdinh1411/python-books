@@ -3,9 +3,19 @@ import math
 import random
 import unittest
 
-from ch04_feeds import (Event, FramingError, LengthPrefixFramer, SequenceTracker, build_fix,
-                        encode_frame, fix_checksum, flag_bad_ticks, merge_sorted_streams,
-                        parse_fix, replay_positions)
+from ch04_feeds import (
+    Event,
+    FramingError,
+    LengthPrefixFramer,
+    SequenceTracker,
+    build_fix,
+    encode_frame,
+    fix_checksum,
+    flag_bad_ticks,
+    merge_sorted_streams,
+    parse_fix,
+    replay_positions,
+)
 
 
 class FramerTests(unittest.TestCase):
@@ -126,7 +136,7 @@ class ReplayTests(unittest.TestCase):
         f2 = {"exec_id": "e2", "symbol": "X", "side": "S", "qty": 4}
         self.assertEqual(replay_positions([f1, f2, f1, f2]), {"X": 6})
         with self.assertRaises(ValueError):
-            replay_positions([f1, dict(f1, qty=11)])
+            replay_positions([f1, {**f1, "qty": 11}])
 
 
 if __name__ == "__main__":

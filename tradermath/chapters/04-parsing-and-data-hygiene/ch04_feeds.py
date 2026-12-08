@@ -6,12 +6,14 @@ flag_bad_ticks, merge_sorted_streams, replay_positions.
 from __future__ import annotations
 
 import heapq
+import math
 import statistics
 import struct
 from collections import deque
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
-from typing import Any, Callable, Iterable, Iterator
-
+from operator import itemgetter
+from typing import Any, Literal
 
 # --------------------------------------------------------------------------- framing
 
@@ -79,7 +81,7 @@ def parse_fix(msg: bytes) -> list[tuple[int, str]]:
     (repeating groups mean a tag can occur more than once, so not a dict)."""
     if not msg.endswith(SOH):
         raise ValueError("message must end with SOH")
-    fields = []
+    fields: list[tuple[int, str]] = []
     for raw in msg[:-1].split(SOH):
         tag, sep, val = raw.partition(b"=")
         if not sep or not tag.isdigit() or not val:
@@ -100,7 +102,7 @@ def parse_fix(msg: bytes) -> list[tuple[int, str]]:
 
 @dataclass(frozen=True)
 class Event:
-    kind: str                # "msg" | "dup" | "gap"
+    kind: Literal["msg", "dup", "gap"]
     seq: int                 # for gap: first missing seq
     payload: Any = None
     end: int | None = None   # for gap: last missing seq (inclusive)
@@ -127,26 +129,24 @@ class SequenceTracker:
         if seq > self.expected:
             self._held[seq] = payload
             return self._give_up() if len(self._held) > self.capacity else []
-        out = [Event("msg", seq, payload)]
         self.expected += 1
-        out += self._drain()
-        return out
+        return [Event("msg", seq, payload), *self._drain()]
 
     def flush(self) -> list[Event]:
         """End of stream: declare every remaining hole and release buffered messages."""
-        out = []
+        out: list[Event] = []
         while self._held:
             out += self._give_up()
         return out
 
     def _give_up(self) -> list[Event]:
         nxt = min(self._held)
-        out = [Event("gap", self.expected, end=nxt - 1)]
+        gap = Event("gap", self.expected, end=nxt - 1)
         self.expected = nxt
-        return out + self._drain()
+        return [gap, *self._drain()]
 
     def _drain(self) -> list[Event]:
-        out = []
+        out: list[Event] = []
         while self.expected in self._held:
             out.append(Event("msg", self.expected, self._held.pop(self.expected)))
             self.expected += 1
@@ -161,9 +161,9 @@ def flag_bad_ticks(prices: Iterable[float], window: int = 5, max_rel_dev: float 
     Using only past good prices means one spike can't poison its own reference
     and the check is causal (usable live)."""
     good: deque[float] = deque(maxlen=window)
-    flags = []
+    flags: list[bool] = []
     for p in prices:
-        bad = not (p > 0 and p != float("inf"))  # also catches NaN (NaN > 0 is False)
+        bad = not (p > 0 and math.isfinite(p))  # NaN > 0 is False, so NaN is caught too
         if not bad and good:
             ref = statistics.median(good)
             bad = abs(p - ref) > max_rel_dev * ref
@@ -179,7 +179,7 @@ def merge_sorted_streams(streams: list[Iterable[Any]], key: Callable[[Any], Any]
     """Deterministically merge already-sorted streams. Yields (source_index, item).
     Ties on key go to the lower source index, then that source's own order.
     Raises if any source is out of order (instead of silently mis-merging)."""
-    def checked(i, it):
+    def checked(i: int, it: Iterable[Any]) -> Iterator[tuple[tuple[Any, int, int], Any]]:
         prev = None
         for n, item in enumerate(it):
             k = key(item)
@@ -188,24 +188,26 @@ def merge_sorted_streams(streams: list[Iterable[Any]], key: Callable[[Any], Any]
             prev = k
             yield (k, i, n), item
 
-    merged = heapq.merge(*(checked(i, s) for i, s in enumerate(streams)), key=lambda x: x[0])
+    merged = heapq.merge(*(checked(i, s) for i, s in enumerate(streams)), key=itemgetter(0))
     for (_, i, _), item in merged:
         yield i, item
 
 
-def replay_positions(fills: Iterable[dict]) -> dict[str, int]:
+_SIDE_SIGN = {"B": 1, "S": -1}
+
+
+def replay_positions(fills: Iterable[Mapping[str, Any]]) -> dict[str, int]:
     """Replay fill events {exec_id, symbol, side, qty} into positions.
     Duplicate exec_ids (resends) are ignored, so replay is idempotent; a duplicate id
     with different content is corruption and raises."""
-    seen: dict[str, dict] = {}
+    seen: dict[str, Mapping[str, Any]] = {}
     pos: dict[str, int] = {}
     for f in fills:
-        prev = seen.get(f["exec_id"])
-        if prev is not None:
+        exec_id = f["exec_id"]
+        if (prev := seen.get(exec_id)) is not None:
             if prev != f:
-                raise ValueError(f"conflicting duplicate {f['exec_id']}")
+                raise ValueError(f"conflicting duplicate {exec_id}")
             continue
-        seen[f["exec_id"]] = f
-        sign = {"B": 1, "S": -1}[f["side"]]
-        pos[f["symbol"]] = pos.get(f["symbol"], 0) + sign * f["qty"]
+        seen[exec_id] = f
+        pos[f["symbol"]] = pos.get(f["symbol"], 0) + _SIDE_SIGN[f["side"]] * f["qty"]
     return pos

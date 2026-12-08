@@ -1,5 +1,5 @@
 """Independent Python simulations; not actual MMU/cache/coherence operations."""
-from collections import OrderedDict
+from collections import OrderedDict  # simulate_tlb needs move_to_end
 
 
 def simulate_tlb(addresses, page_table, capacity, page_size=4096):
@@ -65,7 +65,7 @@ class MarketDataBus:
     abort the current dispatch. Single-threaded; reentrant publish is rejected.
     """
     def __init__(self):
-        self._subscribers = OrderedDict()
+        self._subscribers = {}  # dicts preserve insertion (subscription) order
         self._publishing = False
 
     def subscribe(self, name, callback):

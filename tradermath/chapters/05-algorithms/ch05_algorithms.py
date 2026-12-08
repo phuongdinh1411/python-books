@@ -5,7 +5,7 @@ import heapq
 import math
 from bisect import bisect_left
 from collections import defaultdict, deque
-
+from itertools import pairwise
 
 # --------------------------------------------------------------------------- windows & stacks
 
@@ -69,7 +69,7 @@ def largest_rectangle(heights: list[int]) -> int:
     """Largest rectangle in a histogram. Each bar pushed/popped once, O(n)."""
     stack: list[int] = []
     best = 0
-    for i, h in enumerate(heights + [0]):  # sentinel flushes the stack
+    for i, h in enumerate([*heights, 0]):  # sentinel flushes the stack
         while stack and heights[stack[-1]] >= h:
             top = stack.pop()
             width = i - stack[-1] - 1 if stack else i
@@ -96,10 +96,13 @@ def merge_intervals(intervals: list[tuple[int, int]]) -> list[tuple[int, int]]:
 def max_concurrent(intervals: list[tuple[int, int]]) -> int:
     """HALF-OPEN [s, e): something ending at t and something starting at t don't overlap.
     Sweep: sort events, ends (-1) before starts (+1) at equal times."""
+    events: list[tuple[int, int]] = []
     for s, e in intervals:
         if s > e:
             raise ValueError(f"bad interval {(s, e)}")
-    events = sorted([(e, -1) for s, e in intervals if s < e] + [(s, 1) for s, e in intervals if s < e])
+        if s < e:  # empty intervals never overlap anything
+            events += [(s, 1), (e, -1)]
+    events.sort()
     best = cur = 0
     for _, d in events:
         cur += d
@@ -137,8 +140,8 @@ def find_arbitrage(rates: dict[tuple[str, str], float]) -> list[str] | None:
     nodes = sorted({c for pair in rates for c in pair})
     if not nodes:
         return None
-    dist = {c: 0.0 for c in nodes}  # virtual source to every node: finds cycles anywhere
-    parent: dict[str, str | None] = {c: None for c in nodes}
+    dist = dict.fromkeys(nodes, 0.0)  # virtual source to every node: finds cycles anywhere
+    parent: dict[str, str | None] = dict.fromkeys(nodes)
     edges = [(a, b, -math.log(r)) for (a, b), r in rates.items()]
     eps = 1e-12  # ignore float noise on break-even loops
     last = None
@@ -165,7 +168,7 @@ def topo_order(deps: dict[str, list[str]]) -> list[str]:
     """deps[x] = things x depends on. Returns a build order (dependencies first),
     lexicographically smallest among valid orders; raises on a cycle. Kahn + heap."""
     nodes = set(deps) | {d for ds in deps.values() for d in ds}
-    indeg = {n: 0 for n in nodes}
+    indeg = dict.fromkeys(nodes, 0)
     users = defaultdict(list)
     for x, ds in deps.items():
         for d in set(ds):
@@ -209,9 +212,9 @@ def max_profit_k_trades(prices: list[float], k: int) -> float:
     """At most k buy-then-sell round trips, one share, no overlap.
     State per j in 1..k: best cash after j-th buy / j-th sell. O(n*k) time, O(k) space."""
     if k <= 0 or len(prices) < 2:
-        return 0
+        return 0.0
     if k >= len(prices) // 2:  # effectively unlimited: take every up-move
-        return sum(max(0, b - a) for a, b in zip(prices, prices[1:]))
+        return sum(max(0, b - a) for a, b in pairwise(prices))
     buy = [-math.inf] * (k + 1)
     sell = [0.0] * (k + 1)
     for p in prices:

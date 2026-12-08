@@ -10,7 +10,7 @@
   - *What the Graders Actually Check*
 - Other lessons were subscription-gated when explored. Only lesson 1 was established as read in the recorded exploration; lesson 2's availability does not establish that its text was read.
 - A limited GitHub search found no relevant mirror; this is not proof that no mirror exists.
-- [`../archive/tradermath-reconstructed.md`](../archive/tradermath-reconstructed.md) is an **independent SWE-first learning guide**, not recovered course text. Its exercises and implementation choices are local teaching material.
+- [`../chapters/`](../chapters/README.md) is an **independent SWE-first learning guide**, not recovered course text. Its exercises and implementation choices are local teaching material.
 - Lesson 2 is a free preview but its text has not been read into this repo yet.
 - https://www.tradermath.org/coding also links a second course, **Systems Programming for Trading** (27 lessons, advanced C++: object layout and ownership, concurrency from primitives, compile-time programming, reading broken code). It is outside this Python-only path and not covered here.
 - Coding-problem statements, including all 34 free Python ones, are in [`../practice/README.md`](../practice/README.md).

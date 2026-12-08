@@ -4,14 +4,61 @@ Examples are copied from each problem page (read 2026-12-04). Oracles are
 brute-force or library computations over small random inputs; passing them
 is evidence for the stated contract, not for the site's hidden tests.
 """
-from datetime import date
 import itertools
 import random
 import unittest
+from datetime import date
+from functools import cache
 
-from tradermath_free import *  # noqa: F403
-from tradermath_free import (CircularQueue, Matrix, RingBuffer, load_employees,
-                             run_circular_ops, run_lru_ops, run_ring_buffer)
+from tradermath_free import (
+    CircularQueue,
+    Matrix,
+    RingBuffer,
+    chunk_order,
+    count_subarrays,
+    crossing_cost,
+    days_between,
+    decode_feed,
+    employee_pairs,
+    expected_exit_time,
+    fill_order,
+    find_gaps,
+    group_anagrams,
+    is_valid_email,
+    kfold_splits,
+    load_employees,
+    max_drawdown,
+    max_events_in_window,
+    max_subarray_sum,
+    min_crossing_cost,
+    min_descent_cost,
+    net_backtest,
+    ols_fit,
+    parse_order,
+    probability_hits_total,
+    rank_cross_section,
+    realized_pnl,
+    reservoir_sample,
+    roc_auc,
+    run_circular_ops,
+    run_lru_ops,
+    run_program,
+    run_ring_buffer,
+    schedule_tasks,
+    search_sorted_grid,
+    top_k_symbols,
+    top_of_book,
+)
+
+
+def _brute_force_crossing(costs: list[int]) -> int:
+    """Exhaustive recursion over positions -1 (near bank) .. n (far bank)."""
+    @cache
+    def cheapest(pos: int) -> int:
+        if pos >= len(costs):
+            return 0
+        return (costs[pos] if pos >= 0 else 0) + min(cheapest(pos + 1), cheapest(pos + 2))
+    return cheapest(-1)
 
 
 class PublishedExamples(unittest.TestCase):
@@ -267,19 +314,13 @@ class Oracles(unittest.TestCase):
             self.assertEqual(min_descent_cost(grid), best)
         for _ in range(100):
             costs = [self.rng.randint(0, 9) for _ in range(self.rng.randint(0, 8))]
-            n = len(costs)
-
-            def cheapest(pos):  # positions -1 (near bank) .. n (far bank)
-                if pos >= n:
-                    return 0
-                return (costs[pos] if pos >= 0 else 0) + min(cheapest(pos + 1), cheapest(pos + 2))
-            self.assertEqual(min_crossing_cost(costs), cheapest(-1))
+            self.assertEqual(min_crossing_cost(costs), _brute_force_crossing(costs))
         for _ in range(200):
             n = self.rng.randint(1, 10)
             scores = [self.rng.randint(0, 3) / 2 for _ in range(n)]
             labels = [self.rng.randint(0, 1) for _ in range(n)]
-            pos = [s for s, y in zip(scores, labels) if y]
-            neg = [s for s, y in zip(scores, labels) if not y]
+            pos = [s for s, y in zip(scores, labels, strict=True) if y]
+            neg = [s for s, y in zip(scores, labels, strict=True) if not y]
             expected = None
             if pos and neg:
                 expected = round(sum((p > q) + 0.5 * (p == q) for p in pos for q in neg) / (len(pos) * len(neg)), 4)
@@ -290,7 +331,7 @@ class Oracles(unittest.TestCase):
             events, live, next_id = [], {}, 1
             for _ in range(self.rng.randint(1, 15)):
                 if live and self.rng.random() < 0.4:
-                    events.append(("cancel", self.rng.choice(list(live) + [999])))
+                    events.append(("cancel", self.rng.choice([*live, 999])))
                     live.pop(events[-1][1], None)
                 else:
                     side = self.rng.choice("BS")
@@ -320,7 +361,7 @@ class Oracles(unittest.TestCase):
             total = self.rng.randint(0, 50)
             slices = chunk_order(total, weights)
             self.assertEqual(sum(slices), total if sum(weights) else 0)
-            for s, w in zip(slices, weights):
+            for s, w in zip(slices, weights, strict=True):
                 if sum(weights):
                     self.assertLessEqual(abs(s - total * w / sum(weights)), 1)
                 if w == 0:
