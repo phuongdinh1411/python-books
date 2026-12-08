@@ -128,7 +128,7 @@ def value_as_known(
         if row.period_end == period_end and row.available_at <= cutoff
     ]
     winner = max(
-        eligible, key=lambda row: (row.available_at, row.revision), default=None
+        eligible, key=lambda row: (row.revision, row.available_at), default=None
     )
     return None if winner is None else winner.value
 
@@ -139,9 +139,15 @@ rows = [
 assert value_as_known(rows, "2025-03-31", utc("2025-04-30T00:00:00Z")) is None
 assert value_as_known(rows, "2025-03-31", utc("2025-05-15T00:00:00Z")) == Decimal("1.20")
 assert value_as_known(rows, "2025-03-31", utc("2025-06-15T00:00:00Z")) == Decimal("0.90")
+
+# A late retransmission of revision 1 must not beat revision 2.
+rows.append(Observation("2025-03-31", utc("2025-07-01T08:00:00Z"), 1, Decimal("1.20")))
+assert value_as_known(rows, "2025-03-31", utc("2025-07-15T00:00:00Z")) == Decimal("0.90")
 ```
 
-The `(available_at, revision)` ordering is the chosen policy here. In production, same-time conflicts require a validated revision sequence or deterministic source policy; arrival order alone can accidentally select an older retransmitted revision.
+The winner is the highest validated revision among eligible rows; `available_at` only breaks ties. Ordering by arrival first would let a late retransmission of an older revision win, which the last assertion guards against. This assumes the source's revision numbers are trustworthy; without them, you need a deterministic source policy.
+
+**Cancels are not deletions.** When a vendor cancels a record, append a tombstone revision (`is_cancel = 1`, no value) rather than deleting rows or writing `NULL` into the old one. A cutoff after the cancel then sees nothing (or the previous fact, for valid-time data), and a cutoff before it still reproduces the original. Also keep a cancel apart from a *delisting*, which is a new fact with its own effective date. [Senior loop drill 1](senior-loop-drills.md#1-data-modeling-from-a-brief) has a tested schema with cancels, and `BitemporalStore.retract` in [tradermath Chapter 10](../tradermath/chapters/10-lead-swe-quant-platform/README.md) shows the valid-time version.
 
 ### SQL sketch: availability-aware feature join
 
@@ -152,7 +158,7 @@ WITH candidates AS (
     SELECT d.decision_id, f.value,
            row_number() OVER (
                PARTITION BY d.decision_id
-               ORDER BY f.available_at DESC, f.revision_id DESC,
+               ORDER BY f.revision_id DESC, f.available_at DESC,
                         f.observation_id DESC
            ) AS rank
     FROM decisions d
@@ -220,7 +226,14 @@ Kafka ordering is per partition, not globally across a topic. Choose the partiti
 
 Retention must support outage/replay requirements. Consumer lag can represent intentional backfill, overloaded processing, or an unhealthy dependency; alert against workload-specific expectations.
 
-Transactional consume-transform-produce can provide Kafka-scoped guarantees under the correct consumer/isolation protocol. It does not make an arbitrary HTTP call or object-store write exactly once. External sinks need coordinated transactions or idempotent/deduplicated publication. See [Kafka design](https://kafka.apache.org/documentation/#design).
+Transactional consume-transform-produce can provide Kafka-scoped exactly-once processing. Name the parts:
+
+- **Idempotent producer:** the broker assigns a producer ID, and per-partition sequence numbers let it discard retried duplicates. This also keeps per-partition order under retries; without idempotence that requires `max.in.flight.requests.per.connection=1`.
+- **`transactional.id`:** a stable identity across restarts. Each new session bumps an epoch, and the broker fences a zombie producer still using the old epoch.
+- **`sendOffsetsToTransaction`:** commits the consumed offsets in the same transaction as the output records, so input progress and output commit or abort together.
+- **`isolation.level=read_committed`:** downstream consumers skip records from aborted or still-open transactions. The default `read_uncommitted` sees them.
+
+This covers Kafka-to-Kafka only. It does not make an arbitrary HTTP call or object-store write exactly once. External sinks need coordinated transactions or idempotent/deduplicated publication. See [Kafka design](https://kafka.apache.org/documentation/#design).
 
 ### Idempotency and the crash windows
 

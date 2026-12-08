@@ -56,12 +56,18 @@ Use a 40–45-minute practice framework: 5 minutes scope/contracts, 10 architect
 | Bounded research-job platform | Admission, hard isolation, fair share, skew, cancellation, retry fencing | Capacity arithmetic; one tenant must not starve all others |
 | Multi-region research-data access | Object/table/catalog boundaries, dependency order, readable paths, write authority | Failover sequence with lag, missing objects, and split-brain cases |
 | Reliable queue-backed API | Session/transaction ownership, idempotency key scope, duplicate attempts, deadlines | Crash-window table; distinguish delivery from business effect |
-| Freshness/quality observability | Source completeness, publication lag, quarantine/correction rates, ownership | Investigate a stale release while tasks remain green |
+| Freshness/quality observability | Source completeness, publication lag, quarantine/correction rates, ownership | Investigate a stale release while tasks remain green ([worked incident drill](senior-loop-drills.md#3-incident-root-cause-from-evidence)) |
+| Data model for vendor fundamentals | Internal identity, time-ranged identifiers, append-only revisions, cancels, DB-enforced constraints | [Drill 1](senior-loop-drills.md#1-data-modeling-from-a-brief): PIT query under ticker recycling and a cancel |
+| Dataset access API | Resources, release pinning, keyset cursors, async exports, versioning and deprecation, gRPC evolution | [Drill 2](senior-loop-drills.md#2-api-design-with-versioning): pages stay consistent while a new release lands |
+| "Make dataset onboarding faster" | Baseline, metric, thin slices, non-goals, team split, stakeholder updates | [Drill 4](senior-loop-drills.md#4-ambiguous-requirements-to-a-delivery-plan): one-page quarter plan |
 
 The [local DE system-design course](../data-engineering/11-system-design/README.md), [queue guide](../queues/README.md), and Weeks 1–4 provide the design knowledge. Numbers such as input volume and latency are practice assumptions; state them and calculate rather than inventing company scale.
 
+For general (non-data-platform) prompts such as market-data fan-out, a job scheduler, a rate limiter, a metrics pipeline, and alerting, use the [general system-design chapter](general-system-design.md#4-worked-prompts) and its building blocks.
+
 ### Low-level design drills
 
+The [low-level design chapter](low-level-design-drills.md) gives a 40-minute class-design routine and tested references for an event bus, a job scheduler with retry policies, and pluggable validation rules. Practise these three without a reference:
 - **Wallet/transfer service:** model immutable postings, currency/scaling, atomic transfer boundaries, idempotency keys, authorization, concurrency, and auditability. In-memory locks do not prove cross-process money-movement correctness.
 - **Structured logging pipeline:** separate event schema, redaction, sinks, and backpressure/drop policy. Bound buffers, define shutdown behavior, and avoid recursive logging on sink failure.
 - **LRU/TTL cache:** define expiry, eviction, time source, synchronization, ownership of mutable values, and actual per-operation complexity. Extend the [tested TTL reference](week-05-coding.md#7-lru-with-per-entry-ttl) only after writing the new contract.
@@ -78,30 +84,30 @@ Prepare truthful STAR+L answers: situation, task, action, result, lesson. State 
 6. How would you balance researcher speed, data correctness, platform cost, and entitlements?
 7. What would change your mind about the architecture you are defending?
 
-Use [Week 6](week-06-leadership.md) for incident roles, mentoring, decision memos, and final mock feedback. Aim for two architecture narratives and five reusable stories.
+Use [Week 6](week-06-leadership.md) for incident roles, mentoring, decision memos, and final mock feedback, and the [behavioural starter](behavioral-starter.md) for the opening pitch, motivation questions, and short lead prompts (technical debt, delegation, estimation, disagreeing with your manager). Aim for two architecture narratives and at least five reusable stories, always including the wrong-call story and, for a lead role, the people-leadership story.
 
 ## Route checklists
 
-Choose one route and one tracker. The coding items below are the week's deep exercises (about two a week), and the drill items follow the [drill schedule](README.md#hands-on-drills-with-tested-answers); timed pattern reps follow the [first-round eight-week order](first-round-coding.md#5-eight-week-order), and the [application kit](application-kit.md#1-choose-the-role-and-the-timing) says when to apply.
+Choose one route and one tracker. The coding items below are the week's deep exercises (about two a week; one in weeks with Python craft or code-review drills, which take the other deep-exercise hour), and the drill items follow the [drill schedule](README.md#hands-on-drills-with-tested-answers); timed pattern reps follow the [first-round eight-week order](first-round-coding.md#5-eight-week-order), and the [application kit](application-kit.md#1-choose-the-role-and-the-timing) says when to apply.
 
 ### Six-week platform sprint
 
 - [ ] Week 1: explain storage/layout trade-offs; select a measured SQL/layout experiment. Coding: pair counting and keyed frequency summaries. Drills: SQL 1–8.
-- [ ] Week 2: bound queue/state growth and trace ownership/copies. Coding: monotonic windows or rolling rank. Drills: Python craft 1–3, pandas/NumPy 6–7.
+- [ ] Week 2: bound queue/state growth and trace ownership/copies. Coding (one exercise): monotonic windows or rolling rank. Drills: Python craft 1–3, pandas/NumPy 6–7.
 - [ ] Week 3: defend availability/revision/replay contracts and a crash-window test. Coding: DAG path, binary partition, or forbidden-pair sweep. Drills: pandas/NumPy 1–5 and 8.
-- [ ] Week 4: defend fair admission, enforcement, reproducibility, and fenced recovery. Coding: constrained top-k or permutation cycles. Drills: Python craft 4–6.
-- [ ] Week 5: implement/test selected coding contracts and explain numerical error. Coding: rank, EWMA, rolling correlation, or IC. Drills: code review 1–2.
-- [ ] Week 6: finalize two architecture narratives, five stories, and mock feedback. Re-solve failed exercises rather than adding a new tool stack. Drills: code review 3–4.
+- [ ] Week 4: defend fair admission, enforcement, reproducibility, and fenced recovery. Coding (one exercise): constrained top-k or permutation cycles. Drills: Python craft 4–6.
+- [ ] Week 5: implement/test selected coding contracts and explain numerical error. Coding (one exercise): rank, EWMA, rolling correlation, or IC. Drills: code review 1–2.
+- [ ] Week 6: finalize two architecture narratives, at least five stories (including the failure and people stories), and mock feedback. Re-solve failed exercises rather than adding a new tool stack. Drills: code review 3–4.
 
 ### Eight-week foundation route
 
-- [ ] Week 1: Python internals/concurrency; bounded tasks/cleanup; pair counting or frequency summaries. Drills: Python craft 1–3, pandas/NumPy 6–7.
-- [ ] Week 2: API/session ownership and database integration tests; windows or rolling rank. Drills: Python craft 4–6.
+- [ ] Week 1: Python internals/concurrency; bounded tasks/cleanup; one exercise: pair counting or frequency summaries. Drills: Python craft 1–3, pandas/NumPy 6–7.
+- [ ] Week 2: API/session ownership and database integration tests; one exercise: windows or rolling rank. Drills: Python craft 4–6.
 - [ ] Week 3: SQL/MVCC/measured plans plus storage depth; heaps/constrained top-k. Drills: SQL 1–8.
 - [ ] Week 4: Kafka, idempotency, outbox crash windows; DAG dependencies or grid-path DP. Drills: pandas/NumPy 1–4.
 - [ ] Week 5: Airflow intervals, quality/publication gates, backfills; binary partition or constraint sweep. Drills: pandas/NumPy 5 and 8.
-- [ ] Week 6: point-in-time/platform design and numerical contracts; rank/EWMA/correlation/IC. Drills: code review 1–2.
-- [ ] Week 7: network/security, low-level ownership, limiter/cache; permutation cycles or optional Fenwick follow-up. Drills: code review 3–4.
+- [ ] Week 6: point-in-time/platform design and numerical contracts; one exercise: rank/EWMA/correlation/IC. Drills: code review 1–2.
+- [ ] Week 7: network/security, low-level ownership, limiter/cache; one exercise: permutation cycles or optional Fenwick follow-up. Drills: code review 3–4.
 - [ ] Week 8: timed coding/design mocks, truthful leadership stories, and fixes from evidence. Redo every drill marked in the mistake log.
 
 ## Progress tracker

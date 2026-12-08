@@ -10,7 +10,8 @@ Two things live here: **interview-prep courses** (Python, data engineering, netw
 | [Data Engineering](data-engineering/README.md) | SQL, PostgreSQL, ETL/Airflow, Spark, Kafka, Delta, data system design | SQL rounds, pipeline design, financial data design |
 | [Network & Security](network-security/README.md) | TCP/HTTP/TLS, API design, auth (JWT/OAuth/mTLS), SSRF, webhooks | "How does it work underneath?" and security follow-ups |
 | [Queues](queues/README.md) | asyncio.Queue, Redis reliable queue, PostgreSQL `SKIP LOCKED` queue | Delivery guarantees, crash windows, idempotency |
-| [Senior/Lead Preparation — Integrated Guide](worldquant-prep/README.md) | Lakehouse, bounded-memory Python, point-in-time data, backend/SQL, distributed compute, quant coding, leadership | Standalone six-week platform sprint or eight-week foundation route, with local coding practice and tracking; not an employer interview rubric |
+| [Senior/Lead Preparation — Integrated Guide](worldquant-prep/README.md) | Lakehouse, bounded-memory Python, point-in-time data, backend/SQL, distributed compute, quant coding, leadership | **Working senior engineer: start with the [five-week senior plan](worldquant-prep/senior-plan.md)** (10–12 h/week, mapped to the Senior SWE data-platform JD). With 20 h/week: the six-week platform sprint or the eight-week foundation route below. Not an employer interview rubric |
+| [Trader math appendix](tradermath/README.md) | Order books, trading-system design, quant Python, practice problems | Trading-technology roles; for data-platform roles take only the chapters its [study order](tradermath/chapters/README.md#which-order-to-study-in) lists |
 
 **How to read the code.** Blocks starting with `# sketch` illustrate an idea and are not runnable alone. The queue guides and both capstones start with a **Status** note saying what was actually executed (e.g. against PostgreSQL 16, fakeredis, or PySpark + Delta) and what was not. Do not quote a guarantee from a sketch in an interview unless you can defend it.
 
@@ -33,7 +34,7 @@ This is the foundation route in the [standalone preparation guide](worldquant-pr
 | 7 | Network/security + low-level design | [Protocols](network-security/01-protocols/README.md), [API design](network-security/02-api-design/README.md), [Secure communication](network-security/03-secure-communication/README.md) | Explain TLS, JWT refresh rotation, OAuth, SSRF defenses; defend module boundaries and invariants |
 | 8 | Mocks + behavioral | Your notes + the "Interview Q&A" sections | Timed design and coding mocks; 4–6 STAR stories about failures, trade-offs, ownership |
 
-For a backend-focused role, lower priority if time is short: metaclasses, Flask, packaging/publishing, Delta vs Iceberg comparison, the data-platform capstone build (know its design instead). For a confirmed lakehouse/data-platform role, storage-format and catalog mechanics move up in priority; use the six-week sprint's ordering. See [WORLDQUANT_CONTENT_REVIEW.md](WORLDQUANT_CONTENT_REVIEW.md) for the review behind this route and what was fixed.
+For a backend-focused role, lower priority if time is short: metaclasses, Flask, packaging/publishing, Delta vs Iceberg comparison, the data-platform capstone build (know its design instead). For a confirmed lakehouse/data-platform role, storage-format and catalog mechanics move up in priority; use the six-week sprint's ordering.
 
 ## Book Summaries
 
@@ -98,5 +99,3 @@ Reading alone builds familiarity; explaining and changing working code builds us
 ### Review Status
 
 All 99 chapter summaries received an editorial/technical pass (75 original + 24 Fluent Python). Clear errors were corrected and book-level reading guides added. The remaining limitation is **source fidelity**: no source books or benchmark artifacts are present here, so completeness, quotations, exact timings, and edition alignment are not certified.
-
-See [SUMMARY_REVIEW.md](SUMMARY_REVIEW.md) for findings, corrections, and follow-up priorities.

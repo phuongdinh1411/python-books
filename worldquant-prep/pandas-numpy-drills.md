@@ -22,7 +22,7 @@ Research data in Python usually means pandas and NumPy, and live questions on th
 | `merge_asof` `"backward"` vs `"nearest"` | Latest row at or before the key vs closest row in either direction, including the future |
 | `count` vs `size` | Non-missing values vs all rows |
 | NumPy slice vs fancy index | `a[1:3]` is a view sharing memory; `a[[1, 2]]` is a copy |
-| `memory_usage()` vs `memory_usage(deep=True)` | Buffer sizes only vs including the Python string objects |
+| `memory_usage()` vs `memory_usage(deep=True)` | Buffer sizes only vs including the Python string objects (for `object` columns; Arrow-backed strings report the same either way) |
 
 **Priority:** Must — Drills 1, 2, 3, 4, 8 · Should — 5, 6, 7 · Later — the follow-ups
 
@@ -207,9 +207,9 @@ else:
 
 ## 5. Bars from ticks, including empty buckets
 
-**Task:** turn `trades` into 30-second OHLCV bars per instrument starting at a 09:30 open, keeping empty bars. Trades with the same timestamp keep `trade_id` order.
+**Task:** turn `trades` into 30-second OHLCV bars per instrument on one session grid from a 09:30 open to a 09:32:30 close, keeping empty bars. Trades with the same timestamp keep `trade_id` order.
 
-**Expected:** `A` volumes `[8, 4, 2, 0, 4]` and `B` volumes `[20, 0, 0, 8]`; empty bars have `NaN` prices.
+**Expected:** `A` volumes `[8, 4, 2, 0, 4]` and `B` volumes `[20, 0, 0, 8, 0]`; empty bars have `NaN` prices and zero volume.
 
 <details><summary>Solution</summary>
 
@@ -223,13 +223,23 @@ grouped = ticks.groupby("instrument")
 bars = grouped["price"].resample("30s").ohlc()
 bars["volume"] = grouped["qty"].resample("30s").sum()
 
+# resample only spans each instrument's own first..last trade; put every
+# instrument on the same session grid so late starts and early stops show up.
+session_close = session_open + pd.Timedelta(seconds=150)
+grid = pd.date_range(session_open, session_close, freq="30s", inclusive="left")
+full_index = pd.MultiIndex.from_product(
+    [sorted(trades["instrument"].unique()), grid], names=["instrument", "time"])
+bars = bars.reindex(full_index)
+bars["volume"] = bars["volume"].fillna(0).astype("int64")
+
 assert bars.loc["A", "volume"].tolist() == [8, 4, 2, 0, 4]
-assert bars.loc["B", "volume"].tolist() == [20, 0, 0, 8]
+assert bars.loc["B", "volume"].tolist() == [20, 0, 0, 8, 0]
+assert bars.loc["B"].index[-1] == pd.Timestamp("2026-01-05 09:32:00")
 assert bars.loc["A"].iloc[0].tolist() == [10000, 10010, 10000, 10010, 8]
 assert bars.loc["A", "open"].isna().tolist() == [False, False, False, True, False]
 ```
 
-**Why it works:** `resample` creates every bin between each group's first and last trade. Bins are closed on the left and labelled by their start, so 09:30:00 covers `[09:30:00, 09:30:30)`; `first` and `last` follow row order, which is why the sort includes `trade_id`.
+**Why it works:** `resample` creates every bin between each group's first and last trade, which is not the session: an instrument whose first trade is at 09:30:40 would get no 09:30:00 bar. Reindexing onto one session-wide grid fixes both ends. Bins are closed on the left and labelled by their start, so 09:30:00 covers `[09:30:00, 09:30:30)`; `first` and `last` follow row order, which is why the sort includes `trade_id`.
 
 **Trap:** an empty bar's prices are `NaN`, so the price columns become `float64`. Forward-filling the close is a modelling decision (a stale price), not a default.
 
@@ -298,7 +308,9 @@ import io
 
 rng = np.random.default_rng(0)
 n = 30_000
-big = pd.DataFrame({"instrument": rng.choice(["AAPL", "MSFT", "NVDA"], n),
+# object dtype pins the demo: with pyarrow installed, pandas 3 would default to
+# Arrow-backed strings, which are already compact and report no deep overhead.
+big = pd.DataFrame({"instrument": pd.Series(rng.choice(["AAPL", "MSFT", "NVDA"], n), dtype=object),
                     "qty": rng.integers(1, 100, n)})
 before = big.memory_usage(deep=True).sum()
 slim = big.assign(instrument=big["instrument"].astype("category"),
@@ -316,7 +328,7 @@ assert totals.to_dict() == big.groupby("instrument")["qty"].sum().to_dict()
 
 **Why it works:** a category column stores each string once plus small integer codes; `downcast` picks the smallest integer type that holds the observed range. Sums are decomposable, so per-chunk partial sums combine into the exact total while only one chunk is in memory.
 
-**Trap:** medians, distinct counts, and percentiles are not decomposable, so per-chunk results cannot simply be combined. Downcasting to fit today's data can overflow tomorrow's; choose dtypes from the contract (the maximum valid quantity), not only from a sample.
+**Trap:** the tenfold saving is against Python string objects. pandas 3 uses Arrow-backed strings when pyarrow is installed, and those are already compact, so measure your actual dtypes before claiming a saving. Medians, distinct counts, and percentiles are not decomposable, so per-chunk results cannot simply be combined. Downcasting to fit today's data can overflow tomorrow's; choose dtypes from the contract (the maximum valid quantity), not only from a sample.
 
 </details>
 

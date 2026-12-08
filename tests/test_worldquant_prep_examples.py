@@ -23,7 +23,13 @@ from urllib.parse import unquote, urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 PREP = ROOT / "worldquant-prep"
 GUIDES = sorted(PREP.glob("week-*.md"))
-DRILLS = [PREP / "python-craft-drills.md", PREP / "code-review-drills.md"]
+DRILLS = [
+    PREP / "python-craft-drills.md",
+    PREP / "code-review-drills.md",
+    PREP / "general-system-design.md",
+    PREP / "low-level-design-drills.md",
+    PREP / "senior-loop-drills.md",
+]
 PANDAS_DRILLS = PREP / "pandas-numpy-drills.md"
 SQL_DRILLS = PREP / "sql-drills.md"
 PYTHON_BLOCK = re.compile(r"^```python\n(.*?)^```", re.MULTILINE | re.DOTALL)
@@ -329,8 +335,8 @@ def trades_by_instrument(data):
 def oracle_latest_revision(data, cutoff):
     best = {}
     for obs_id, name, value, available_at, seq in data["revisions"]:
-        if available_at <= cutoff and (obs_id not in best or (available_at, seq) > best[obs_id][0]):
-            best[obs_id] = ((available_at, seq), (obs_id, name, value, seq))
+        if available_at <= cutoff and (obs_id not in best or seq > best[obs_id][0]):
+            best[obs_id] = (seq, (obs_id, name, value, seq))
     return [row for _, (_, row) in sorted(best.items())]
 
 
@@ -439,6 +445,9 @@ class WorldQuantPrepExamples(unittest.TestCase):
         self.assertEqual(sum(counts[path.name] for path in GUIDES), 11)
         self.assertEqual(counts["python-craft-drills.md"], 6)
         self.assertEqual(counts["code-review-drills.md"], 4)
+        self.assertEqual(counts["general-system-design.md"], 1)
+        self.assertEqual(counts["low-level-design-drills.md"], 3)
+        self.assertEqual(counts["senior-loop-drills.md"], 3)
         self.assertEqual((len(PANDAS_SETUP), len(PANDAS_SOLUTIONS)), (1, 8))
 
     def test_review_snippets_compile(self):
