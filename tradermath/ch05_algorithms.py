@@ -96,6 +96,9 @@ def merge_intervals(intervals: list[tuple[int, int]]) -> list[tuple[int, int]]:
 def max_concurrent(intervals: list[tuple[int, int]]) -> int:
     """HALF-OPEN [s, e): something ending at t and something starting at t don't overlap.
     Sweep: sort events, ends (-1) before starts (+1) at equal times."""
+    for s, e in intervals:
+        if s > e:
+            raise ValueError(f"bad interval {(s, e)}")
     events = sorted([(e, -1) for s, e in intervals if s < e] + [(s, 1) for s, e in intervals if s < e])
     best = cur = 0
     for _, d in events:
@@ -132,6 +135,8 @@ def find_arbitrage(rates: dict[tuple[str, str], float]) -> list[str] | None:
     product > 1 (e.g. ['USD','EUR','JPY','USD']), or None.
     Weight w = -log(rate): product > 1  <=>  sum of weights < 0  -> Bellman-Ford. O(V*E)."""
     nodes = sorted({c for pair in rates for c in pair})
+    if not nodes:
+        return None
     dist = {c: 0.0 for c in nodes}  # virtual source to every node: finds cycles anywhere
     parent: dict[str, str | None] = {c: None for c in nodes}
     edges = [(a, b, -math.log(r)) for (a, b), r in rates.items()]

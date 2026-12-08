@@ -52,6 +52,12 @@ class FixTests(unittest.TestCase):
         msg = build_fix([(35, "W"), (268, "2"), (269, "0"), (270, "10"), (269, "1"), (270, "11")])
         tags = [t for t, _ in parse_fix(msg)]
         self.assertEqual(tags.count(269), 2)
+        # Value containing '10=' and corrupt trailer '10=10=' must still parse/validate cleanly
+        msg2 = build_fix([(35, "D"), (58, "note 10=foo")])
+        self.assertEqual(parse_fix(msg2)[3], (58, "note 10=foo"))
+        bad_trailer = msg2[:msg2.rindex(b"\x0110=") + 1] + b"10=10=\x01"
+        with self.assertRaisesRegex(ValueError, "CheckSum"):
+            parse_fix(bad_trailer)
 
 
 class SequenceTests(unittest.TestCase):

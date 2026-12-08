@@ -1,0 +1,156 @@
+"""Tests for ch10_lead_swe: ReactiveDAG, BitemporalStore, ConflatingMailbox."""
+import random
+import unittest
+
+from ch10_lead_swe import BitemporalStore, ConflatingMailbox, CycleError, ReactiveDAG
+
+
+class ReactiveDAGTests(unittest.TestCase):
+    def test_diamond_is_glitch_free_and_evaluates_once(self):
+        # spot -> (call_px, put_px) -> parity_diff
+        dag = ReactiveDAG()
+        seen_inputs = []
+        dag.add_input("spot", 100.0)
+        dag.add_input("strike", 100.0)
+        dag.add_input("unrelated", 1.0)
+        dag.add_node("intrinsic_call", ["spot", "strike"], lambda s, k: max(s - k, 0.0))
+        dag.add_node("intrinsic_put", ["spot", "strike"], lambda s, k: max(k - s, 0.0))
+
+        def parity(c, p):
+            seen_inputs.append((c, p))
+            return c - p
+
+        dag.add_node("parity", ["intrinsic_call", "intrinsic_put"], parity)
+        dag.add_node("unrelated_out", ["unrelated"], lambda x: x * 2)
+
+        self.assertEqual(dag.get("parity"), 0.0)
+        self.assertEqual(dag.eval_counts["parity"], 1)
+
+        updated = dag.set_input("spot", 110.0)
+        self.assertEqual(updated, {"intrinsic_call": 10.0, "intrinsic_put": 0.0, "parity": 10.0})
+        # Diamond node evaluated ONCE per update, never seeing a half-updated (10, old_put) state
+        self.assertEqual(dag.eval_counts["parity"], 2)
+        self.assertEqual(seen_inputs[-1], (10.0, 0.0))
+        # Unrelated branch was untouched
+        self.assertEqual(dag.eval_counts["unrelated_out"], 1)
+
+        # Updating spot and strike together in one batch still evaluates parity only once
+        dag.set_inputs({"spot": 95.0, "strike": 100.0})
+        self.assertEqual(dag.get("parity"), -5.0)
+        self.assertEqual(dag.eval_counts["parity"], 3)
+        self.assertEqual(seen_inputs[-1], (0.0, 5.0))
+
+    def test_noop_update_does_not_recompute(self):
+        dag = ReactiveDAG()
+        dag.add_input("x", 5)
+        dag.add_node("y", ["x"], lambda v: v + 1)
+        self.assertEqual(dag.set_input("x", 5), {})
+        self.assertEqual(dag.eval_counts["y"], 1)
+
+    def test_cycle_detection_and_removal_guards(self):
+        dag = ReactiveDAG()
+        dag.add_input("a", 1)
+        dag.add_node("b", ["a"], lambda x: x + 1)
+        dag.add_node("c", ["b"], lambda x: x * 2)
+        with self.assertRaises(CycleError):
+            dag.rewire("b", ["c"], lambda x: x)
+        # Graph remained intact after failed rewire
+        self.assertEqual(dag.get("c"), 4)
+        with self.assertRaises(ValueError):
+            dag.remove_node("b")  # c still depends on b
+        dag.remove_node("c")
+        dag.remove_node("b")
+        with self.assertRaises(KeyError):
+            dag.get("b")
+
+    def test_randomized_dag_matches_full_recomputation(self):
+        rng = random.Random(10)
+        dag = ReactiveDAG()
+        inputs = [f"in{i}" for i in range(5)]
+        specs: dict[str, tuple[list[str], int]] = {}
+        state = {k: rng.randint(-10, 10) for k in inputs}
+        for k, v in state.items():
+            dag.add_input(k, v)
+        nodes = list(inputs)
+        for i in range(15):
+            name = f"n{i}"
+            deps = rng.sample(nodes, k=rng.randint(1, min(3, len(nodes))))
+            bias = rng.randint(-5, 5)
+            specs[name] = (deps, bias)
+            dag.add_node(name, deps, lambda *xs, b=bias: sum(xs) + b)
+            nodes.append(name)
+
+        def oracle():
+            vals = dict(state)
+            for name, (deps, bias) in specs.items():
+                vals[name] = sum(vals[d] for d in deps) + bias
+            return vals
+
+        for _ in range(100):
+            batch = {k: rng.randint(-10, 10) for k in rng.sample(inputs, k=rng.randint(1, 3))}
+            state.update(batch)
+            dag.set_inputs(batch)
+            expected = oracle()
+            for name, val in expected.items():
+                self.assertEqual(dag.get(name), val)
+
+
+class BitemporalStoreTests(unittest.TestCase):
+    def test_point_in_time_and_restatement_without_lookahead(self):
+        store = BitemporalStore()
+        # Day 1: ticker XYZ initially recorded as sector "Tech" effective Day 1
+        store.put("XYZ", valid_from=1, known_at=1, value="Tech")
+        # Day 5: vendor announces merger effective Day 5 -> "Comm"
+        store.put("XYZ", valid_from=5, known_at=5, value="Comm")
+        # Day 10: vendor restates Day 1 history retroactively -> "Hardware"
+        store.put("XYZ", valid_from=1, known_at=10, value="Hardware")
+
+        # Reproducing a Day 3 backtest (as_of=3) must NOT see the Day 10 restatement
+        self.assertEqual(store.get("XYZ", valid_at=3, as_of=3), "Tech")
+        # Querying Day 3 with today's knowledge (as_of=10) sees the restated value
+        self.assertEqual(store.get("XYZ", valid_at=3, as_of=10), "Hardware")
+        # Day 6 was unaffected by the Day 1 restatement
+        self.assertEqual(store.get("XYZ", valid_at=6, as_of=10), "Comm")
+        # Before effective date returns default
+        self.assertIsNone(store.get("XYZ", valid_at=0, as_of=10))
+        self.assertEqual(store.history("XYZ", as_of=10), [(1, "Hardware"), (5, "Comm")])
+
+    def test_backwards_known_at_rejected(self):
+        store = BitemporalStore()
+        store.put("A", valid_from=1, known_at=10, value="v1")
+        with self.assertRaises(ValueError):
+            store.put("A", valid_from=2, known_at=9, value="v2")
+
+
+class ConflatingMailboxTests(unittest.TestCase):
+    def test_conflates_updates_and_preserves_fifo_key_order(self):
+        mb = ConflatingMailbox()
+        mb.publish("AAPL", 100)
+        mb.publish("MSFT", 200)
+        mb.publish("AAPL", 101)
+        mb.publish("AAPL", 102)
+        self.assertEqual(len(mb), 2)
+        self.assertEqual(mb.conflated_count, 2)
+        self.assertEqual(mb.drain(1), [("AAPL", 102)])
+        self.assertEqual(mb.drain(), [("MSFT", 200)])
+        self.assertEqual(mb.drain(), [])
+
+    def test_overflow_policies(self):
+        rej = ConflatingMailbox(max_keys=2, on_overflow="reject")
+        self.assertTrue(rej.publish("A", 1))
+        self.assertTrue(rej.publish("B", 2))
+        self.assertTrue(rej.publish("A", 3))     # updating existing key always succeeds
+        self.assertFalse(rej.publish("C", 4))    # new key rejected
+        self.assertEqual(rej.dropped_count, 1)
+        self.assertEqual(rej.drain(), [("A", 3), ("B", 2)])
+
+        drop = ConflatingMailbox(max_keys=2, on_overflow="drop_oldest")
+        drop.publish("A", 1)
+        drop.publish("B", 2)
+        self.assertTrue(drop.publish("C", 3))    # evicts A
+        self.assertEqual(drop.dropped_count, 1)
+        self.assertEqual(drop.drain(), [("B", 2), ("C", 3)])
+
+
+if __name__ == "__main__":
+    unittest.main()

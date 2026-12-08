@@ -122,11 +122,19 @@ class OrderBookUnit(unittest.TestCase):
     def test_validation(self):
         b = self.book
         b.submit(1, B, 1, 100)
-        for args in [(1, B, 1, 100), (2, B, 0, 100), (3, B, 1, 0), (4, B, 1, 100.5)]:
+        for args in [(1, B, 1, 100), (2, B, 0, 100), (3, B, 1, 0), (4, B, 1, 100.5),
+                     (5, B, True, 100), (6, B, 1, True)]:
             with self.assertRaises(ValueError):
                 b.submit(*args)
         with self.assertRaises(ValueError):
             b.amend(1, 0)
+        # Invalid amend must be atomic: live order remains untouched in book
+        for bad_price in (-5, 0, 100.5, True):
+            with self.assertRaises(ValueError):
+                b.amend(1, 2, bad_price)
+            self.assertIn(1, b.orders)
+            self.assertEqual((b.orders[1].qty, b.orders[1].price), (1, 100))
+        b.check_invariants()
 
     def test_filled_id_can_be_reused(self):
         b = self.book
@@ -205,6 +213,12 @@ class OMSTests(unittest.TestCase):
         self.assertEqual(oms.new_order("d", "X", S, 100, 1).state, State.PENDING_NEW)
         with self.assertRaises(ValueError):
             oms.new_order("b", "X", B, 1, 1)
+
+    def test_risk_allows_reducing_when_over_limit(self):
+        oms = OMS(max_order_qty=100, max_abs_position=50)
+        oms.position["X"] = 60  # e.g., after an intraday limit reduction
+        self.assertEqual(oms.new_order("sell1", "X", S, 10, 100).state, State.PENDING_NEW)
+        self.assertEqual(oms.new_order("buy1", "X", B, 1, 100).state, State.REJECTED)
 
 
 class AuctionTests(unittest.TestCase):

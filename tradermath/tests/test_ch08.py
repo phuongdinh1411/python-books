@@ -113,6 +113,19 @@ class PreTradeRiskTests(unittest.TestCase):
         self.assertEqual(r.check(3, "B", 1, 106, 100, 0)[1], "price_band")
         self.assertEqual(r.check(4, "B", 1, 105, 100, 0), (True, "ok"))   # exactly 5% allowed
         self.assertEqual(r.check(4, "B", 1, 100, 100, 0)[1], "duplicate_id")
+        self.assertEqual(r.check(5, "BUY", 1, 100, 100, 0)[1], "invalid")  # bad side must not pass
+        self.assertEqual(r.check(6, "B", 1, 100, 0, 0)[1], "invalid")      # bad reference price
+
+    def test_idempotent_fill_and_consecutive_reject_reset(self):
+        r = self.risk(max_order_qty=10, max_rejects_before_kill=3)
+        self.assertEqual(r.check(1, "B", 999, 100, 100, 0)[1], "max_qty")
+        self.assertEqual(r.check(2, "B", 999, 100, 100, 0)[1], "max_qty")
+        self.assertEqual(r.check(3, "B", 5, 100, 100, 0), (True, "ok"))    # resets reject streak
+        self.assertEqual(r.check(4, "B", 999, 100, 100, 0)[1], "max_qty")
+        self.assertFalse(r.killed)
+        self.assertTrue(r.on_fill(3, 5, exec_id="e1"))
+        self.assertFalse(r.on_fill(3, 5, exec_id="e1"))                    # duplicate fill ignored
+        self.assertEqual(r.position, 5)
 
     def test_worst_case_position_counts_open_orders(self):
         r = self.risk(max_position=100, max_order_qty=1_000)

@@ -4,7 +4,7 @@
 
 Source: https://www.tradermath.org/coding and https://www.tradermath.org/coding/quant-dev-50. Catalogue snapshot: [`data/tradermath-catalogue.json`](data/tradermath-catalogue.json) (240 problems). **166 advertise Python support; 34 of those are free** and their full statements are public. The other 132 are premium; only their title, category, language and firm tags are known here.
 
-- **Free statements (34):** every free Python problem page was read on 2026-12-04 and is summarized below with its exact function name, contract, tie rules and published examples. Wording is condensed, not copied; the problem page is authoritative.
+- **Free statements (34):** every free Python problem page was read on 2026-04-12 and is summarized below with its exact function name, contract, tie rules and published examples. Wording is condensed, not copied; the problem page is authoritative.
 - **Reference solutions:** [`tradermath_free.py`](tradermath_free.py) implements all 34 using only the standard library and numpy, which is what the site's Python judge offers (CPython 3.12, numpy 2, pandas 2; no SciPy). [`tests/test_free.py`](tests/test_free.py) checks every published example, edge cases named in the statements, and brute-force oracles. Passing them is not a claim about the site's hidden tests.
 - **Premium titles (132):** indexed only. No API, example, constraint or solution policy is claimed. Do not mistake a title match for a specification.
 - C++-only entries (74) are excluded by language metadata. All 50 Quant Dev 50 URLs also appear in the main catalogue: 12 are free with Python (all summarized below), 18 are premium with Python, and 20 are C++-only (C++ internals, concurrency, compile-time, and Matching Under Input Pressure).

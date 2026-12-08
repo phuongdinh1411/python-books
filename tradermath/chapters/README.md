@@ -1,6 +1,6 @@
 # Course chapters
 
-Original study material. Chapters 1–7 follow the 7 sections of the public course outline for *Programming for Quantitative Developers*. They're written from the public lesson titles and general industry knowledge, not the paid course's text. **Chapters 8–9 aren't in the course.** They were added for senior/lead software engineer loops. New to the domain? Read Part 0 of [`../course-overview.md`](../course-overview.md) first.
+Original study material. Chapters 1–7 follow the 7 sections of the public course outline for *Programming for Quantitative Developers*. They're written from the public lesson titles and general industry knowledge, not the paid course's text. **Chapters 8–10 aren't in the course.** They were added for senior/lead software engineer loops. New to the domain? Read Part 0 of [`../course-overview.md`](../course-overview.md) first.
 
 | # | Chapter | Lessons | Code | Tests |
 |---|---|---|---|---|
@@ -13,30 +13,33 @@ Original study material. Chapters 1–7 follow the 7 sections of the public cour
 | 7 | [Order books and matching](07-order-books.md) | 30–33 | [`orderbook.py`](../orderbook.py) | `tests/test_orderbook.py` |
 | 8 | [System design for trading infrastructure](08-system-design.md) | *added* | [`ch08_systems.py`](../ch08_systems.py) | `tests/test_ch08.py` |
 | 9 | [Production engineering and leadership](09-production-and-leadership.md) | *added* | uses `ch08_systems.reconcile` | — |
+| 10 | [Lead & senior SWE: quant platform, LLD & leadership](10-lead-swe-quant-platform.md) | *added* | [`ch10_lead_swe.py`](../ch10_lead_swe.py) | `tests/test_ch10.py` |
 
 Each chapter from 3 on has: explanations → reference code → tests against brute force/models → exercises → a mock interview.
 
 ## Which order to study in
 
-**Senior/lead software engineer (not quant):** the system design, production and behavioral rounds usually decide the level, so they come early.
+**Senior/lead software engineer (not quant):** the system design, platform LLD, production and behavioral rounds usually decide the level, so they come early.
 
 | Order | Chapter | Depth |
 |---|---|---|
 | 1 | 7 Order books | full: it's the domain's signature problem and the base for Chapter 8 |
 | 2 | 3 Data structures | full |
 | 3 | 4 Parsing and data hygiene | full |
-| 4 | 8 System design | full, plus all three mock interviews |
-| 5 | 9 Production and leadership | full; build the story bank early, it takes the longest |
-| 6 | 2 Code that gets read | full (short) |
-| 7 | 5 Algorithms | patterns + mock interview; keep doing 1 timed problem a day throughout |
-| 8 | 6 Quant Python | §2, §3, §5–9 full; §1 skim; §4 skim-only |
-| 9 | 1 How firms test | §3–5 full; §1–2 skim |
+| 4 | 8 System design (real-time trading infra) | full, plus all three mock interviews |
+| 5 | 10 Lead/senior SWE (Risk/PnL, Security Master, Reactive DAG, RFC critique) | full — highest ROI for Python/platform lead SWE loops |
+| 6 | 9 Production and leadership | full; build the story bank early, it takes the longest |
+| 7 | 2 Code that gets read | full (short) |
+| 8 | 5 Algorithms | patterns + mock interview; keep doing 1 timed problem a day throughout |
+| 9 | 6 Quant Python | §2, §3, §5–9 full; §1 skim; §4 skim-only |
+| 10 | 1 How firms test | §3–5 full; §1–2 skim |
 
 **Quant developer / new grad (the course's own audience):** chapters 1 → 7 in order, then 8.
 
 **How to study a chapter:** read it → try the exercises *before* opening the reference module → run the tests → do the mock interview under a timer.
 
 ```bash
-uv run python -m unittest discover -s tests -v   # everything
-uv run python -m unittest tests.test_ch08 -v     # one chapter
+uv run pytest -v                                 # everything (pytest)
+uv run pytest tests/test_ch10.py -v              # one chapter
+uv run python -m unittest discover -s tests -v   # stdlib runner
 ```

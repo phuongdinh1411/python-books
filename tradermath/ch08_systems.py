@@ -191,6 +191,7 @@ class PreTradeRisk:
     kill_reason: str = ""
     rejects: int = 0
     open_orders: dict[int, _Open] = field(default_factory=dict)
+    _seen_exec_ids: set[str] = field(default_factory=set)
     _bucket: TokenBucket | None = None
 
     def __post_init__(self) -> None:
@@ -204,11 +205,12 @@ class PreTradeRisk:
         reason = self._reason(oid, side, qty, price, reference, now)
         if reason is None:
             self.open_orders[oid] = _Open(side, qty)
+            self.rejects = 0  # consecutive-reject counter resets on an accepted order
             return True, "ok"
         if reason != "killed":
             self.rejects += 1
             if self.rejects >= self.limits.max_rejects_before_kill:
-                self.kill(f"{self.rejects} rejects")
+                self.kill(f"{self.rejects} consecutive rejects")
         return False, reason
 
     def _reason(self, oid, side, qty, price, reference, now) -> str | None:
@@ -219,7 +221,7 @@ class PreTradeRisk:
             return "rate_limit"
         if oid in self.open_orders:
             return "duplicate_id"
-        if qty <= 0 or price <= 0:
+        if side not in ("B", "S") or qty <= 0 or price <= 0 or reference <= 0:
             return "invalid"
         if qty > lim.max_order_qty:
             return "max_qty"
@@ -233,14 +235,20 @@ class PreTradeRisk:
             return "max_position"
         return None
 
-    def on_fill(self, oid: int, qty: int) -> None:
+    def on_fill(self, oid: int, qty: int, exec_id: str | None = None) -> bool:
+        """Apply a fill. If `exec_id` is supplied, duplicate reports are ignored (idempotent)."""
+        if exec_id is not None and exec_id in self._seen_exec_ids:
+            return False
         o = self.open_orders[oid]
-        if qty > o.qty:
-            raise ValueError("overfill")
+        if qty <= 0 or qty > o.qty:
+            raise ValueError("overfill" if qty > o.qty else "invalid fill qty")
+        if exec_id is not None:
+            self._seen_exec_ids.add(exec_id)
         self.position += qty if o.side == "B" else -qty
         o.qty -= qty
         if o.qty == 0:
             del self.open_orders[oid]
+        return True
 
     def on_cancelled(self, oid: int) -> None:
         self.open_orders.pop(oid, None)

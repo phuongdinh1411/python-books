@@ -164,6 +164,9 @@ class Streaming(unittest.TestCase):
         for _ in range(10):
             v = e.update(1)
         self.assertAlmostEqual(v, 0.5)  # after one half-life, halfway to the new level
+        for bad in (0, -5):
+            with self.assertRaises(ValueError):
+                EWMA(bad)
 
 
 class Concurrency(unittest.TestCase):
@@ -176,13 +179,24 @@ class Concurrency(unittest.TestCase):
         self.assertLess(time.perf_counter() - t0, 0.5)  # serial would be 0.8 s
 
     def test_pipeline_propagates_errors(self):
+        before = threading.active_count()
         def boom(x):
             if x == 13:
                 raise RuntimeError("bad item")
             return x
         with self.assertRaisesRegex(RuntimeError, "bad item"):
             threaded_pipeline(range(1000), boom)
-        self.assertEqual(threading.active_count(), threading.active_count())  # no hang
+        self.assertEqual(threading.active_count(), before)
+
+    def test_pipeline_cleans_up_when_producer_raises(self):
+        before = threading.active_count()
+        def broken_items():
+            yield 1
+            yield 2
+            raise RuntimeError("producer failed")
+        with self.assertRaisesRegex(RuntimeError, "producer failed"):
+            threaded_pipeline(broken_items(), lambda x: x)
+        self.assertEqual(threading.active_count(), before)
 
     def test_locked_counter(self):
         c = Counter()

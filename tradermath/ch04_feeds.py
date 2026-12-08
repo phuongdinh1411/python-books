@@ -88,7 +88,7 @@ def parse_fix(msg: bytes) -> list[tuple[int, str]]:
     if [t for t, _ in fields[:2]] != [8, 9] or fields[-1][0] != 10:
         raise ValueError("must start with 8, 9 and end with 10")
     start = msg.index(SOH, msg.index(SOH) + 1) + 1  # first byte after the 9= field
-    end = msg.rindex(b"10=")
+    end = msg.rindex(SOH + b"10=") + 1              # SOH-delimited start of the trailer 10= field
     if int(fields[1][1]) != end - start:
         raise ValueError("BodyLength mismatch")
     if fields[-1][1] != fix_checksum(msg[:end]):

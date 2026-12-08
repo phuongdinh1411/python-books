@@ -98,7 +98,10 @@ class PositionState:
 
 @dataclass
 class Blotter:
-    """Average-cost positions from fills processed in execution order."""
+    """Average-cost positions from fills processed in execution order.
+
+    Uses float for teaching simplicity; in production store integer ticks or
+    `decimal.Decimal` with an explicit rounding context (see §5)."""
     positions: dict[str, PositionState] = field(default_factory=dict)
     seen_exec_ids: set[str] = field(default_factory=set)
 
@@ -269,6 +272,8 @@ class EWMA:
     """m_t = alpha * x_t + (1 - alpha) * m_{t-1}; first value seeds m. alpha = 1 - 0.5**(1/halflife)."""
 
     def __init__(self, halflife: float):
+        if halflife <= 0:
+            raise ValueError("halflife must be positive")
         self.alpha = 1 - 0.5 ** (1 / halflife)
         self.value: float | None = None
 
@@ -336,15 +341,16 @@ def threaded_pipeline(items: Iterable[Any], work: Callable[[Any], Any], n_worker
     threads = [threading.Thread(target=worker, daemon=True) for _ in range(n_workers)]
     for t in threads:
         t.start()
-    n = 0
-    for n, item in enumerate(items, 1):
-        if failed.is_set():
-            break
-        tasks.put((n - 1, item))
-    for _ in threads:
-        tasks.put(_STOP)
-    for t in threads:
-        t.join()
+    try:
+        for i, item in enumerate(items):
+            if failed.is_set():
+                break
+            tasks.put((i, item))
+    finally:
+        for _ in threads:
+            tasks.put(_STOP)
+        for t in threads:
+            t.join()
     if errors:
         raise errors[0]
     return [results[i] for i in range(len(results))]

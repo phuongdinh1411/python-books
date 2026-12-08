@@ -67,6 +67,8 @@ class Intervals(unittest.TestCase):
 
     def test_concurrency_and_rooms(self):
         self.assertEqual(max_concurrent([(1, 3), (3, 5)]), 1)  # half-open
+        with self.assertRaises(ValueError):
+            max_concurrent([(5, 2)])
         for _ in range(300):
             iv = self.rand_intervals()
             brute = max([0] + [sum(s <= t < e for s, e in iv) for t in range(0, 20)])
@@ -89,6 +91,7 @@ class Graphs(unittest.TestCase):
         self.assertGreater(math.prod(rates[(a, b)] for a, b in zip(cyc, cyc[1:])), 1)
         fair = {("A", "B"): 2.0, ("B", "A"): 0.5, ("B", "C"): 3.0, ("C", "B"): 1 / 3}
         self.assertIsNone(find_arbitrage(fair))
+        self.assertIsNone(find_arbitrage({}))
 
     def test_arbitrage_random_vs_brute(self):
         for _ in range(200):

@@ -1,7 +1,7 @@
 """Reference solutions for the 34 free, Python-supported Tradermath problems.
 
 Each function or class follows the public statement at its URL (read
-2026-12-04): same name, signature, tie rules and return shapes. Only the
+2026-04-12): same name, signature, tie rules and return shapes. Only the
 standard library and numpy are used, matching the site's judge (CPython 3.12,
 numpy 2, pandas 2). These are independent solutions checked against the
 published examples and local oracles in tests/test_free.py, not the site's

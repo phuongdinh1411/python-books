@@ -92,6 +92,10 @@ class _BookSide:
         return [(p, sum(o.qty for o in self.levels[p].values())) for p in prices]
 
 
+def _is_pos_int(x: object) -> bool:
+    return isinstance(x, int) and not isinstance(x, bool) and x > 0
+
+
 class OrderBook:
     def __init__(self) -> None:
         self.bids = _BookSide(is_bid=True)
@@ -116,9 +120,9 @@ class OrderBook:
         side, tif = Side(side), TIF(tif)
         if oid in self.orders:
             raise ValueError(f"duplicate live order id {oid}")
-        if not isinstance(qty, int) or qty <= 0:
+        if not _is_pos_int(qty):
             raise ValueError("qty must be a positive int")
-        if price is not None and (not isinstance(price, int) or price <= 0):
+        if price is not None and not _is_pos_int(price):
             raise ValueError("price must be a positive int (ticks) or None")
         if price is None and tif is TIF.GTC:
             tif = TIF.IOC
@@ -146,9 +150,11 @@ class OrderBook:
         can trade immediately if the new price crosses.
         """
         order = self.orders[oid]
-        if not isinstance(new_qty, int) or new_qty <= 0:
+        if not _is_pos_int(new_qty):
             raise ValueError("new_qty must be a positive int; use cancel() to remove")
         price = order.price if new_price is None else new_price
+        if not _is_pos_int(price):
+            raise ValueError("new_price must be a positive int (ticks)")
         if price == order.price and new_qty <= order.qty:
             order.qty = new_qty  # in place: keeps its spot in the FIFO
             return Result(remaining=new_qty, rested=True)
@@ -264,14 +270,17 @@ class OMS:
         return order
 
     def _risk_ok(self, o: ManagedOrder) -> bool:
-        if o.qty <= 0 or o.qty > self.max_order_qty:
+        if not _is_pos_int(o.qty) or o.qty > self.max_order_qty:
             return False
         signed = o.qty if o.side is Side.BUY else -o.qty
-        # worst case: this order and all our other live orders on the same side fill
+        # worst case: this order and all our other live orders on the same side fill.
+        # Directional check allows risk-reducing orders even if position already exceeds the limit.
         same_side = sum(x.leaves for x in self.orders.values()
                         if x is not o and x.symbol == o.symbol and x.side is o.side)
-        worst = self.position.get(o.symbol, 0) + signed + (same_side if signed > 0 else -same_side)
-        return abs(worst) <= self.max_abs_position
+        pos = self.position.get(o.symbol, 0)
+        if signed > 0:
+            return pos + signed + same_side <= self.max_abs_position
+        return pos + signed - same_side >= -self.max_abs_position
 
     def on_ack(self, client_id: str) -> None:
         o = self.orders[client_id]
