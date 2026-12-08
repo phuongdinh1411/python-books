@@ -22,7 +22,7 @@ A data-platform interview can test SQL directly or inside a design question, and
 | `ROWS` vs `RANGE` frame | A count of physical rows vs every row whose sort value is within the range, including peers |
 | `NOT IN` vs `NOT EXISTS` | `NOT IN` returns no rows if the subquery yields a `NULL`; `NOT EXISTS` behaves as expected |
 | `COUNT(*)` vs `COUNT(col)` | All rows vs non-`NULL` values of `col` |
-| `LAST_VALUE` with the default frame | With `ORDER BY`, it returns the current row's value unless the frame extends to `UNBOUNDED FOLLOWING` |
+| `LAST_VALUE` with the default frame | With `ORDER BY`, the default `RANGE` frame ends at the current row's last peer, so it returns the current row's value only when the sort key is unique; extend the frame to `UNBOUNDED FOLLOWING` to get the partition's last value |
 
 **Priority:** Must — Drills 1, 2, 3, 6, 7 · Should — 4, 5, 8 · Later — the follow-ups
 
@@ -32,7 +32,7 @@ A data-platform interview can test SQL directly or inside a design question, and
 
 Spend about 15 minutes per drill. Read the task and the expected output, write the query in a blank editor, run it, and only then open the solution. Redo any drill you missed after three days.
 
-To run a query, paste the setup block below into the `sqlite3` command-line shell, or call `sqlite3.connect(":memory:").executescript(setup)` in Python, then pass `{"cutoff": 100}` as parameters for Drill 1. The queries use standard window syntax that also runs in PostgreSQL. Integer `/` truncates in both engines; MySQL needs `DIV`.
+To run a query, paste the setup block below into the `sqlite3` command-line shell, or call `sqlite3.connect(":memory:").executescript(setup)` in Python, then pass `{"cutoff": 100}` as parameters for Drill 1. The queries use standard window syntax that also runs in PostgreSQL. The `:cutoff` placeholder is SQLite's named style; PostgreSQL drivers use `%(cutoff)s` (psycopg) or `$1` (asyncpg), so substitute that or a literal. Integer `/` truncates in both engines; MySQL needs `DIV`.
 
 ## Practice tables
 
@@ -79,19 +79,20 @@ INSERT INTO quotes VALUES
 INSERT INTO revisions VALUES
     ('A-d1', 'A', 100,  50, 1), ('A-d1', 'A', 101,  90, 2), ('A-d1', 'A', 102, 150, 3),
     ('A-d2', 'A', 200, 120, 1),
-    ('B-d1', 'B', 300,  80, 1), ('B-d1', 'B', 305,  80, 2);
+    ('B-d1', 'B', 300,  80, 1), ('B-d1', 'B', 305,  80, 2),
+    ('B-d2', 'B', 410,  60, 2), ('B-d2', 'B', 400,  95, 1);  -- revision 1 backfilled late
 INSERT INTO daily_closes VALUES
     ('A', 1, 100), ('A', 2, 102), ('A', 3, 101), ('A', 5, 105), ('A', 6, 104), ('A', 9, 110),
     ('B', 2, 50), ('B', 3, 51), ('B', 4, 49);
 ```
 
-The data is small but deliberate: trades 1 and 2 share a timestamp, quantities tie, one revision arrives after the cutoff, trade 6 precedes the first `B` quote, and `A` skips trading days 4, 7, and 8.
+The data is small but deliberate: trades 1 and 2 share a timestamp, quantities tie, one revision arrives after the cutoff, `B-d2`'s revision 1 arrives after its revision 2, trade 6 precedes the first `B` quote, and `A` skips trading days 4, 7, and 8.
 
 ## 1. Latest revision visible at a cutoff
 
-**Task:** for each observation, return the revision a researcher could see at `:cutoff`: the one with the latest `available_at` at or before the cutoff, with ties broken by the higher `revision_seq`. Omit observations with nothing visible yet.
+**Task:** for each observation, return the revision a researcher could see at `:cutoff`: the highest `revision_seq` among revisions with `available_at` at or before the cutoff. Arrival order does not decide: a late backfill of an older revision must not replace a newer one (the rule from [Week 3](week-03-ingestion-correctness.md)). Omit observations with nothing visible yet.
 
-**Ask first:** is the cutoff inclusive? Can two revisions become visible at the same moment?
+**Ask first:** is the cutoff inclusive? Can an older revision arrive after a newer one, and is `revision_seq` trustworthy?
 
 **Expected at cutoff 100:**
 
@@ -99,6 +100,7 @@ The data is small but deliberate: trades 1 and 2 share a timestamp, quantities t
 |---|---|---:|---:|
 | A-d1 | A | 101 | 2 |
 | B-d1 | B | 305 | 2 |
+| B-d2 | B | 410 | 2 |
 
 <details><summary>Solution</summary>
 
@@ -108,7 +110,7 @@ WITH visible AS (
     SELECT obs_id, instrument, value, revision_seq,
            ROW_NUMBER() OVER (
                PARTITION BY obs_id
-               ORDER BY available_at DESC, revision_seq DESC
+               ORDER BY revision_seq DESC
            ) AS pick
     FROM revisions
     WHERE available_at <= :cutoff
@@ -121,7 +123,7 @@ ORDER BY obs_id;
 
 **Why it works:** the cutoff removes invisible revisions first, so `ROW_NUMBER()` ranks only what the researcher could have seen.
 
-**Trap:** ranking all revisions and then filtering `pick = 1 AND available_at <= :cutoff` returns only `B-d1`. `A-d1`'s latest revision (available at 150) wins the ranking and is then discarded, so the visible revision 2 disappears with it.
+**Trap:** ranking all revisions and then filtering `pick = 1 AND available_at <= :cutoff` drops `A-d1`. `A-d1`'s latest revision (available at 150) wins the ranking and is then discarded, so the visible revision 2 disappears with it. Ordering by `available_at DESC` instead returns `B-d2`'s stale revision 1, because it arrived last.
 
 </details>
 

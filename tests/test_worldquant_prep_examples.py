@@ -329,8 +329,8 @@ def trades_by_instrument(data):
 def oracle_latest_revision(data, cutoff):
     best = {}
     for obs_id, name, value, available_at, seq in data["revisions"]:
-        if available_at <= cutoff and (obs_id not in best or (available_at, seq) > best[obs_id][0]):
-            best[obs_id] = ((available_at, seq), (obs_id, name, value, seq))
+        if available_at <= cutoff and (obs_id not in best or seq > best[obs_id][0]):
+            best[obs_id] = (seq, (obs_id, name, value, seq))
     return [row for _, (_, row) in sorted(best.items())]
 
 

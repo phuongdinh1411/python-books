@@ -12,8 +12,8 @@ Backend/API delivery, PostgreSQL, Airflow, network/security, Linux, and role-dep
 - **Each request owns its session and transaction.** Authorize against tenant, vendor, and the release being served; release database connections before long network calls or streaming.
 - **Idempotency lives in the database:** store `(tenant, key, request digest, result)` under a unique constraint, return the stored result on retry, and reject the same key with a different payload.
 - **PostgreSQL isolation:** Read Committed takes a snapshot per statement; Repeatable Read is snapshot isolation and still allows write skew; Serializable aborts anomalies with SQLSTATE `40001`, so the application retries the whole transaction.
-- **Outbox:** the business rows and the outbox row commit together; the relay can publish twice, so consumers deduplicate by event ID.
-- **Airflow schedules data intervals, not rows:** pass object references through XCom, pin inputs, and remember that `catchup=False` does not forbid backfills.
+- **Outbox:** the business rows and the outbox row commit together; the relay can publish twice, so consumers deduplicate by event ID, and it must not poll `id > last_id`, because IDs commit out of order.
+- **Airflow schedules runs, not rows:** pass object references through XCom and pin inputs. In Airflow 3, a bare cron string has no real data interval and catchup is off by default; ask for interval semantics explicitly, and remember that `catchup=False` does not forbid backfills.
 - **TLS protects the channel; authorization decides access.** Defend SQL injection, IDOR, SSRF, and JWT misuse with tests, not tool names.
 
 **Do not confuse**
@@ -22,7 +22,7 @@ Backend/API delivery, PostgreSQL, Airflow, network/security, Linux, and role-dep
 |---|---|
 | Authentication vs authorization | Who the caller is vs which tenant, rows, and releases they may read |
 | Kafka producer idempotence vs business idempotency | Deduplicates retried sends within a producer session vs one logical effect across application restarts |
-| Logical date/data interval vs actual run time | Which data the run covers vs when the task happened to execute |
+| Logical date/data interval vs actual run time | Which data the run covers vs when the task happened to execute; in Airflow 3 a manual or asset-triggered run may have no logical date at all |
 | `catchup=False` vs "no backfills" | Stops automatic historical scheduling vs manual or explicit backfills remain possible |
 | TLS vs mTLS | The server is authenticated vs both peers are authenticated; neither grants dataset access |
 
@@ -52,8 +52,8 @@ Read [FastAPI](../python-mastery/05-fastapi-flask/README.md), [SQLAlchemy](../py
 2. Authenticate the caller, then authorize the requested tenant, instrument, vendor, and release. A valid token does not grant access to every row.
 3. Acquire a request-scoped session. An `AsyncSession` is mutable transaction state: do not share one session among concurrently running tasks.
 4. Begin the transaction around the business operation; commit only when all database invariants hold. Closing a session is not a substitute for an explicit commit policy.
-5. Release database connections before long network calls or streaming a large response. A slow client must not monopolize a pool connection.
-6. Use explicit response models. ORM serialization can trigger implicit loads, expose private fields, or perform I/O at an unexpected point.
+5. Release database connections before long network calls or streaming a large response. A slow client must not monopolize a pool connection. The usual trap: a session from a `yield` dependency is cleaned up when the dependency exits, which can be after a `StreamingResponse` has finished sending, so the connection is held for the whole stream. Load what the response needs, commit, and close before returning the stream, or open a separately scoped session inside the generator. Check your FastAPI version's documented dependency-exit timing rather than assuming it.
+6. Use explicit response models. ORM serialization can trigger implicit loads, expose private fields, or perform I/O at an unexpected point. Under `AsyncSession`, an implicit lazy load raises (`MissingGreenlet`) instead of quietly querying, so load relationships eagerly; create the session with `expire_on_commit=False` so attributes stay readable after commit without another round trip.
 
 `async def` does not make synchronous database calls or expensive Python transforms nonblocking. Use async-native I/O, bounded offloading for blocking libraries, and an appropriate CPU execution boundary. Connect this to [Week 2's memory/concurrency cost model](week-02-python-performance.md).
 
@@ -135,9 +135,19 @@ Read [streaming](../data-engineering/07-streaming-data/README.md), [queues](../q
 
 For an outbox, commit business rows **and the outbox row in one database transaction**. A relay later publishes to Kafka and marks progress. A crash after publishing but before marking can cause duplicate publication, so downstream consumers still need stable event identities and idempotency. The database commit is atomic; database commit plus Kafka publish is not one ordinary atomic operation.
 
-### Airflow schedules intervals, not row streaming
+The relay has its own trap. Polling `WHERE id > last_id ORDER BY id` can skip rows permanently: sequence values are assigned when a row is inserted, not when its transaction commits, so ID 101 can become visible before ID 100. A relay that has already advanced past 101 never sees 100. Safe options: change-data capture from the write-ahead log (logical decoding, Debezium), which follows commit order; a published flag claimed with `SELECT ... FOR UPDATE SKIP LOCKED`; or a lag window that only reads rows older than the longest expected transaction, which narrows the gap rather than closing it.
+
+### Airflow schedules runs, not row streaming
 
 An orchestrator coordinates work; it is not the transport for every tick. A scheduled run's logical date/data interval is different from when its task actually starts. Make the input interval explicit, pin inputs, and write rerun-safe tasks.
+
+**Airflow 3 changed the defaults** ([3.0 release notes](https://airflow.apache.org/docs/apache-airflow/stable/release_notes.html)):
+
+- `create_cron_data_intervals` now defaults to `False`, so a bare cron string uses `CronTriggerTimetable`: the run fires at the cron time, and its data interval is zero-length. For Airflow 2's interval semantics (the run after Monday covers Monday), pass `CronDataIntervalTimetable` explicitly or set `create_cron_data_intervals=True`. Flipping that setting after Airflow 3 runs exist skips one scheduled run per DAG.
+- `catchup_by_default` now defaults to `False`. Airflow 2 defaulted to `True`, so an un-annotated DAG would backfill every missed interval.
+- Manual and asset-triggered runs can have `logical_date=None`. A task that derives its input window from `ds` or the logical date must handle that case or refuse to run, rather than guess.
+
+In an interview, say which version you mean. "The run covers its data interval" is Airflow 2's default, and an explicit choice in Airflow 3.
 
 - Pass object identities/manifests through XCom rather than large row lists. Persist bulk data in the selected data plane.
 - `catchup=False` changes automatic historical scheduling; it is not a prohibition on backfills or manual historical runs.

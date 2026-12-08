@@ -7,11 +7,11 @@
 ## In 60 seconds
 
 - **Three layers, three jobs:** Parquet encodes bytes; Iceberg/Delta plus a catalog decide which files form a committed version; DuckDB/Spark/Trino/ClickHouse execute queries.
-- **Parquet read path:** fetch the footer, then use column-chunk locations and statistics to skip partitions, files, row groups, and pages. Statistics prove where rows *cannot* be, never where they are.
+- **Read path:** table metadata (Iceberg manifests, Delta log stats) prunes partitions and whole files without opening them; for each surviving file, the Parquet footer and page index prune row groups and pages. Statistics prove where rows *cannot* be, never where they are.
 - **Iceberg commit:** write immutable files, then atomically swap the catalog's table pointer (optimistic concurrency). On conflict, refresh and revalidate; a compaction whose inputs were rewritten must not blindly retry.
 - **Corrections cost something:** copy-on-write rewrites files on update; merge-on-read writes deletes that readers apply until compaction.
 - **Layout follows access patterns:** time series (one instrument, many years) and cross section (many instruments, one session) want different orderings. 8 GB/day across 32 buckets is only ~88 MB compressed per day per bucket, before streaming micro-batches split it into even smaller files.
-- **Maintenance is part of correctness:** snapshot expiration ends time travel; orphan cleanup must not delete in-flight writes.
+- **Maintenance is part of correctness:** snapshot expiration ends time travel and deletes files only the expired snapshots referenced; orphan cleanup removes files no metadata ever committed and must not delete in-flight writes.
 
 **Do not confuse**
 
@@ -20,7 +20,7 @@
 | Partition/row-group pruning vs projection pushdown | Skip data that cannot match the predicate vs read only the requested columns |
 | File size vs row-group size | Object/request count and planning cost vs pruning granularity and working memory |
 | Bin packing vs sorting/clustering | Fewer, larger files vs co-locating keys so selective queries can skip data |
-| Snapshot expiration vs orphan-file cleanup | Retire table versions (and their time travel) vs delete files no snapshot references |
+| Snapshot expiration vs orphan-file cleanup | Retire table versions and physically delete files only they referenced vs delete files no metadata ever referenced (failed or uncommitted writes) |
 | Iceberg snapshot tree vs Delta transaction log | Metadata → manifest list → manifests vs ordered actions plus checkpoints |
 | ClickHouse `PRIMARY KEY` vs a unique key | Sparse index over granules vs an enforced constraint, which MergeTree does not provide |
 
@@ -161,8 +161,8 @@ A fast-forward has ancestry requirements. If main advances independently, define
 | Data-file compaction | Replace many small files with larger files | Validate rewrite inputs and preserve content |
 | Sorted rewrite | Improve clustering and pruning | More CPU/I/O than simple bin packing |
 | Manifest rewrite | Improve metadata planning | Different from rewriting data files |
-| Snapshot expiration | Retire historical table versions | Can invalidate reproducibility/time travel |
-| Orphan-file cleanup | Remove unreferenced abandoned output | Avoid deleting in-progress writes; use safe age thresholds |
+| Snapshot expiration | Retire historical table versions and delete data/manifest files referenced only by them | Can invalidate reproducibility/time travel; this is where storage is reclaimed |
+| Orphan-file cleanup | Remove files no table metadata references, such as output of failed or uncommitted writes | Avoid deleting in-progress writes; use safe age thresholds |
 
 Snapshot retention is part of the research contract. Keep required snapshots and their referenced files, not just a snapshot ID in an experiment log.
 
@@ -173,7 +173,7 @@ Delta tracks table actions in its transaction log, with checkpoints to make reco
 | Question | Iceberg | Delta Lake |
 |---|---|---|
 | Metadata model | Table metadata, snapshots, manifest lists/manifests | Transaction log and checkpoints |
-| Partition model | Hidden transforms and partition-spec evolution | Traditional partition columns; other layout capabilities depend on implementation/version |
+| Partition model | Hidden transforms and partition-spec evolution | Traditional partition columns, or Liquid Clustering (clustering keys that can change without rewriting the table) where the distribution supports it |
 | Candidate publication | Branch/WAP support in compatible engines | Do not assume Iceberg branch syntax or identical OSS branch semantics |
 | Choosing a format | Interoperability, catalog, engine support, operations | Same criteria; assess features in the actual distribution |
 
@@ -186,7 +186,9 @@ Vendor corrections and restatements make row-level changes routine, not exceptio
 | Strategy | Write cost | Read cost | Where it appears |
 |---|---|---|---|
 | Copy-on-write | Rewrites every data file containing a changed row | Plain scans of current files | Iceberg default for `write.delete.mode`/`write.update.mode`/`write.merge.mode` |
-| Merge-on-read | Writes small delete files or deletion vectors | Readers apply deletes until compaction rewrites the data | Iceberg `merge-on-read` (format v2+); Delta deletion vectors (Delta 2.3+, operation support varies by version) |
+| Merge-on-read | Writes small delete files or deletion vectors | Readers apply deletes until compaction rewrites the data | Iceberg `merge-on-read`: position/equality delete files in format v2, deletion vectors in v3; Delta deletion vectors (Delta 2.3+, operation support varies by version) |
+
+**Iceberg format v3** replaces v2 position delete files with deletion vectors stored in Puffin files (at most one per data file), and adds row lineage, a `variant` type for semi-structured data, and column default values. Engine support for v3 is still uneven, so check that every reader and writer you operate supports it before upgrading a table; see the [Iceberg table spec](https://iceberg.apache.org/spec/).
 
 Frequent small corrections favour merge-on-read plus scheduled compaction; rare bulk rewrites favour copy-on-write. Either way, a logical delete is not physical erasure: old files stay reachable until snapshot expiration (Iceberg) or `VACUUM` (Delta) removes them, which matters for retention and deletion requests. See [Iceberg write properties](https://iceberg.apache.org/docs/latest/configuration/#write-properties) and [Delta deletion vectors](https://docs.delta.io/latest/delta-deletion-vectors.html).
 

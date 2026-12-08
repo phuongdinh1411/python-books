@@ -46,6 +46,7 @@ def fetch_reference_data(day): ...
 ```python
 # runnable
 import functools
+import inspect
 import random
 import time
 
@@ -56,6 +57,11 @@ def retry(*, attempts=3, base_delay=0.1, max_delay=2.0,
         raise ValueError("attempts must be at least 1")
 
     def decorate(func):
+        # Calling these returns a coroutine or generator immediately, so the
+        # failure would surface after the wrapper has returned: nothing retries.
+        if inspect.iscoroutinefunction(func) or inspect.isgeneratorfunction(func):
+            raise TypeError("retry wraps plain functions; write an async variant")
+
         @functools.wraps(func)
         def wrapper(*args, **kwargs):
             for attempt in range(1, attempts + 1):
@@ -106,11 +112,20 @@ except TimeoutError as error:
     assert str(error) == "still down"
 else:
     raise AssertionError("final failure was swallowed")
+
+try:
+    @retry()
+    async def fetch_async():
+        raise ConnectionError("transient")
+except TypeError:
+    pass
+else:
+    raise AssertionError("async function accepted; it would never be retried")
 ```
 
 **Why it works:** the decorator factory captures the policy, `decorate` captures the function, and `wrapper` runs the attempts. `except retry_on` accepts a tuple of exception classes, so anything else propagates at once. A bare `raise` on the final attempt keeps the original traceback.
 
-**Trap:** retrying a non-idempotent call (placing an order, appending a row) can duplicate its effect; pair retries with an idempotency key. Without jitter, many clients that failed together retry together.
+**Trap:** retrying a non-idempotent call (placing an order, appending a row) can duplicate its effect; pair retries with an idempotency key. Without jitter, many clients that failed together retry together. Decorating an `async def` with this wrapper would silently never retry, because the call returns a coroutine before anything fails; the reference rejects it.
 
 </details>
 
@@ -135,16 +150,33 @@ import tempfile
 from pathlib import Path
 
 
+def _target_mode(path):
+    try:
+        return path.stat().st_mode & 0o7777  # keep an existing file's permissions
+    except FileNotFoundError:
+        umask = os.umask(0)  # read the umask; not thread-safe, fine for a CLI job
+        os.umask(umask)
+        return 0o666 & ~umask  # what open() would have created
+
+
 @contextlib.contextmanager
 def atomic_write(path, encoding="utf-8"):
     path = Path(path)
+    mode = _target_mode(path)
     fd, temp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding=encoding) as handle:
+            os.fchmod(handle.fileno(), mode)  # mkstemp creates files as 0600
             yield handle
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temp_name, path)
+        if os.name == "posix":  # make the rename itself durable
+            dir_fd = os.open(path.parent, os.O_RDONLY)
+            try:
+                os.fsync(dir_fd)
+            finally:
+                os.close(dir_fd)
     except BaseException:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(temp_name)
@@ -155,9 +187,12 @@ with tempfile.TemporaryDirectory() as directory:
     target = Path(directory) / "universe.csv"
     target.write_text("old\n", encoding="utf-8")
 
+    target.chmod(0o644)
+
     with atomic_write(target) as out:
         out.write("new\n")
     assert target.read_text(encoding="utf-8") == "new\n"
+    assert target.stat().st_mode & 0o777 == 0o644  # not mkstemp's 0600
 
     try:
         with atomic_write(target) as out:
@@ -171,9 +206,9 @@ with tempfile.TemporaryDirectory() as directory:
     assert sorted(p.name for p in Path(directory).iterdir()) == ["universe.csv"]
 ```
 
-**Why it works:** `mkstemp` creates a unique file in the target's directory, so `os.replace` is a same-filesystem rename, which is atomic on POSIX and Windows. The `except BaseException` block cleans up after any failure, including `KeyboardInterrupt`, and re-raises.
+**Why it works:** `mkstemp` creates a unique file in the target's directory, so `os.replace` is a same-filesystem rename, which POSIX guarantees is atomic (Python documents no such guarantee on Windows). `mkstemp` creates the file readable only by its owner, so the code copies the old file's mode, or the umask default for a new file, before publishing. The `except BaseException` block cleans up after any failure, including `KeyboardInterrupt`, and re-raises.
 
-**Trap:** writing straight to `path` lets a crash leave a truncated file that readers trust. Without `fsync`, a power loss can still lose data that `os.replace` made visible; fully durable publishing also fsyncs the directory.
+**Trap:** writing straight to `path` lets a crash leave a truncated file that readers trust. Without `fsync`, a power loss can still lose data that `os.replace` made visible, and without fsyncing the directory it can lose the rename itself. Forgetting the mode is the quieter bug: the swap succeeds and every other reader gets `PermissionError`.
 
 </details>
 
@@ -201,9 +236,13 @@ def parse_trades(lines, errors):
     for number, line in enumerate(lines, start=1):
         try:
             instrument, price, qty = line.rstrip("\n").split(",")
-            yield instrument, int(price), int(qty)
+            trade = instrument, int(price), int(qty)
         except ValueError:
             errors.append(number)
+        else:
+            # Yield outside the try: an exception thrown into the generator at
+            # the yield must not be mistaken for a bad input line.
+            yield trade
 
 
 def only(instrument, trades):
@@ -226,6 +265,15 @@ assert first_two == [303, 303]
 
 once = only("A", [("A", 1, 1)])
 assert list(once) == [("A", 1, 1)] and list(once) == []  # a generator is single-pass
+
+probe = parse_trades(io.StringIO("A,1,1\nA,2,2\n"), probe_errors := [])
+next(probe)
+try:
+    probe.throw(ValueError("from the consumer"))
+except ValueError:
+    assert probe_errors == []  # not recorded as a bad input line
+else:
+    raise AssertionError("thrown exception was swallowed")
 ```
 
 **Why it works:** every stage pulls one item from the previous one, so only the current batch is held in memory, and `islice` stops the infinite source after two batches. `itertools.batched` (Python 3.12+) yields tuples of up to `size` items; the last batch may be shorter.
@@ -323,7 +371,10 @@ class Money:
     def __post_init__(self):
         if not isinstance(self.amount, Decimal):
             raise TypeError("amount must be a Decimal; binary floats are inexact")
-        if not (len(self.currency) == 3 and self.currency.isalpha() and self.currency.isupper()):
+        if not self.amount.is_finite():  # NaN != NaN would break equality and dict keys
+            raise ValueError(f"amount must be finite: {self.amount!r}")
+        if not (len(self.currency) == 3 and self.currency.isascii()
+                and self.currency.isalpha() and self.currency.isupper()):
             raise ValueError(f"invalid currency code: {self.currency!r}")
 
     def __add__(self, other):
@@ -347,6 +398,7 @@ assert {usd("0.30"): "fee"}[usd("0.3")] == "fee"  # equal Decimals hash equally
 assert usd("0.125").rounded() == usd("0.12") and usd("0.135").rounded() == usd("0.14")
 assert sum([usd("1"), usd("2")], start=usd("0")) == usd("3")
 for bad_call in (lambda: Money(0.1, "USD"), lambda: Money(Decimal(1), "usd"),
+                 lambda: usd("NaN"), lambda: usd("Infinity"), lambda: Money(Decimal(1), "ÄÖÜ"),
                  lambda: usd("1") + Money(Decimal(1), "EUR"), lambda: usd("1") + 1):
     try:
         bad_call()

@@ -9,7 +9,7 @@
 - **Control plane versus data plane:** the control plane authenticates, resolves releases, applies quotas, schedules, and publishes; the data plane reads, computes, and checkpoints. Pass versioned references, never giant datasets, through the scheduler.
 - **A job is not an attempt:** attempts are at-least-once; a fenced, conditional commit lets only one attempt publish. Cancellation is a request, not proof that workers stopped.
 - **Scheduling is three decisions:** admission (may this tenant start more?), ordering (who goes next?), placement (where does it fit?). Dominant-resource fairness: 100 of 400 cores and 1,000 of 2,000 GiB is a 50% dominant share, not 25%.
-- **Requests place, limits enforce:** a Kubernetes CPU limit throttles and a memory limit OOM-kills. A Ray `memory=` request is admission accounting, not a cap; hard isolation needs per-job containers or pods.
+- **Requests place, limits enforce:** a Kubernetes CPU limit throttles and a memory limit OOM-kills. Memory request below limit makes a pod Burstable and an early eviction candidate under node pressure; request equal to limit makes it Guaranteed. A Ray `memory=` request is admission accounting, not a cap; hard isolation needs per-job containers or pods.
 - **Cache keys carry version and entitlement:** immutable history is never invalidated in place; a correction gets a new key. Use single-flight for concurrent misses.
 - **Bandwidth math:** 200 jobs × 100 MB/s = 20 GB/s; an 80% byte hit rate still leaves 4 GB/s, and a synchronized cold start needs the full 20 GB/s.
 - **Multi-region order:** copy data → verify → publish the catalog reference. Keep one fenced write authority per dataset; define RPO/RTO and test failback.
@@ -115,14 +115,25 @@ These tools can be combined. For example, Kubernetes manages worker containers w
 
 Kubernetes **requests** influence placement; **limits** govern resource enforcement. CPU limits throttle. Memory-limit violations can cause reactive OOM termination. Node-level pressure and eviction are separate concerns. [Source: Kubernetes resources](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/).
 
+Requests and limits together set the pod's **QoS class**, which decides who goes first when a node runs short of memory:
+
+| QoS class | When | Under node memory pressure |
+|---|---|---|
+| Guaranteed | Every container sets CPU and memory requests equal to limits | Evicted last |
+| Burstable | Some request is set, but not all equal to limits | Evicted before Guaranteed, starting with pods furthest above their memory request |
+| BestEffort | No requests or limits | Evicted first |
+
+A pod that requests 8 GiB but may grow to 12 GiB lets the scheduler overcommit the node: good for utilisation, but when several such pods burst together, the kubelet evicts the ones above their request. For an isolated high-memory job, set the memory request equal to the limit so the node really reserves it. [Source: Kubernetes pod QoS](https://kubernetes.io/docs/concepts/workloads/pods/pod-qos/).
+
 A deployment fragment, **not a complete manifest**:
 
 ```yaml
 # Configuration sketch: container-level resource policy.
+# Requests equal limits: Guaranteed QoS for an isolated heavy job.
 resources:
   requests:
     cpu: "4"
-    memory: "8Gi"
+    memory: "12Gi"
   limits:
     cpu: "4"
     memory: "12Gi"
@@ -130,7 +141,7 @@ resources:
 
 Use admission policies, ResourceQuota/LimitRange where appropriate, measured request sizing, ephemeral-storage limits, bounded `/dev/shm`, and separate node pools for high-memory jobs. Enforce maximum job resource classes before scheduling. CPU-limit choices have latency trade-offs; do not blindly copy the fragment.
 
-**Critical distinction:** Ray's `memory=` request supports admission accounting, **not a hard cap on that task's process**. If several tenants share one worker/container, a container limit may still allow one task to kill siblings. Choose per-job containers/pods, separate clusters, or another enforceable isolation boundary where needed. [Source: Ray memory management](https://docs.ray.io/en/latest/ray-core/scheduling/memory-management.html).
+**Critical distinction:** Ray's `memory=` request supports admission accounting, **not a hard cap on that task's process**. If several tenants share one worker/container, a container limit may still allow one task to kill siblings. Choose per-job containers/pods, separate clusters, or another enforceable isolation boundary where needed. Ray's node-level memory monitor does kill retriable workers once node memory crosses a usage threshold, but that is reactive and per node: it protects the node, not a specific tenant's task. [Source: Ray memory management](https://docs.ray.io/en/latest/ray-core/scheduling/memory-management.html).
 
 Resource limits are not a complete security sandbox for arbitrary untrusted code. Use least-privilege service identities, network restrictions, read-only inputs, secret isolation, restricted privileges, and a threat-model-appropriate execution boundary.
 
@@ -188,7 +199,7 @@ A useful checkpoint records:
 
 A seed alone does not guarantee deterministic output. Parallel reduction order, floating-point behavior, native libraries, thread count, dependency versions, and external services can matter. State whether the requirement is bitwise identity or numerical equivalence.
 
-Write immutable candidate output/checkpoint objects first. Then conditionally advance a small checkpoint/result pointer in the durable ledger. A stale or duplicate attempt must not replace the current winner. Object writes and ledger writes need a recovery protocol; neither is a magic distributed transaction.
+Write immutable candidate output/checkpoint objects first. Then conditionally advance a small checkpoint/result pointer in the durable ledger. A stale or duplicate attempt must not replace the current winner. Object writes and ledger writes need a recovery protocol; neither is a magic distributed transaction. On S3, conditional writes give a compare-and-swap primitive: `If-None-Match: *` creates an object only if it does not exist (first attempt wins), and `If-Match: <etag>` overwrites a pointer only if it is unchanged since you read it. [Source: S3 conditional writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html).
 
 ### Runnable: reproducibility identity
 
@@ -236,7 +247,7 @@ Ask for:
 - Data residency and vendor redistribution rights.
 - Catalog ownership and write-authority boundaries.
 
-Regional object availability is not global dataset publication. Strong consistency for S3 object operations does not create a cross-region multi-object transaction. [Source: S3 consistency model](https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html#ConsistencyModel).
+Regional object availability is not global dataset publication. Strong consistency for S3 object operations does not create a cross-region multi-object transaction. [Source: S3 consistency model](https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html#ConsistencyModel). Cross-region replication is asynchronous and makes no ordering promise across objects; base RPO math on a measured lag or on S3 Replication Time Control, which targets most objects within 15 minutes under an SLA. [Source: S3 Replication Time Control](https://docs.aws.amazon.com/AmazonS3/latest/userguide/replication-time-control.html).
 
 ### Replication order: data before visible metadata
 
@@ -265,7 +276,7 @@ A globally reachable catalog service may itself be a single-authority/consensus 
 
 ### Split-brain prevention
 
-Use a durable ownership epoch/lease and fencing enforced by the authoritative commit path. If an old primary can still commit with expired authority, a monitoring alarm alone does not prevent split brain.
+Use a durable ownership epoch/lease and fencing enforced by the authoritative commit path, for example a conditional write on the commit pointer that fails unless the writer's epoch is current. If an old primary can still commit with expired authority, a monitoring alarm alone does not prevent split brain.
 
 During a partition, choose whether the affected side stops writes or permits only scoped independent work. This is a per-operation consistency/availability choice; “we use CAP” is not a design.
 
@@ -285,7 +296,7 @@ Test failover and failback. A backup that has never been restored is weak eviden
 
 Estimate separately: compute hours, wasted/retried work, object requests, storage, cross-region bytes, cache capacity, metadata/coordination services, observability, and staff/on-call effort.
 
-For 8 GB/day copied to two remote regions, base payload transfer is 16 GB/day before compression, retries, and derivatives. Research reads and repeated corrections can dwarf this. Replicate once where possible and cache immutable data locally rather than re-fetching it per job.
+The 8 GB/day is raw; the lake stores it as compressed Parquet, so at the assumed 0.35 compressed/raw ratio each copy is 2.8 GB. Copying to two remote regions transfers about 5.6 GB/day of base data, before retries, revisions, snapshots, and derivatives. Research reads and repeated corrections can dwarf this. Replicate once where possible and cache immutable data locally rather than re-fetching it per job.
 
 Build-versus-buy should consider operational ownership and ecosystem compatibility. Building the job API/policy may be valuable; building a custom distributed scheduler or globally consistent catalog may not be.
 
@@ -306,7 +317,7 @@ Answer aloud first, then open the cue.
 1. **Why doesn't a Ray memory request isolate a rogue job?**
    <details><summary>Answer cue</summary>
 
-   It is logical admission accounting; use enforceable process/container/security boundaries.
+   It is logical admission accounting; use enforceable process/container/security boundaries. Ray's memory monitor kills workers only after the node is already under pressure, so it is a backstop, not isolation.
 
    </details>
 

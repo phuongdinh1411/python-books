@@ -56,6 +56,8 @@ The 75 core problems are a breadth plan derived from these reported formats and 
 | [Kubernetes container resources](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/) | Requests influence placement, CPU limits throttle, memory enforcement can cause reactive OOM kills | Week 4 isolation |
 | [Ray memory management](https://docs.ray.io/en/latest/ray-core/scheduling/memory-management.html) | Worker heap versus object-store memory; shared object references; logical memory requests are not hard limits | Week 4 scheduling versus enforcement |
 | [Amazon S3 overview/consistency](https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html#ConsistencyModel) | Strong consistency for object operations within S3; scope must not be confused with application-level table/region transactions | Week 4 replication |
+| [Airflow release notes (3.0.0)](https://airflow.apache.org/docs/apache-airflow/stable/release_notes.html) | `catchup_by_default` and `create_cron_data_intervals` default to `False`; bare cron strings use `CronTriggerTimetable`; flipping the setting later skips one run; runs can have `logical_date=None` (AIP-83) | Backend chapter orchestration |
+| [SQLAlchemy asyncio](https://docs.sqlalchemy.org/en/20/orm/extensions/asyncio.html) | Implicit lazy loads are not supported under `AsyncSession`; use eager loading and `expire_on_commit=False` | Backend chapter request lifetimes |
 | [Google SRE incident response](https://sre.google/workbook/incident-response/) | Incident commander, operations lead, communications lead; coordinated response and periodic communication | Week 6 incident leadership |
 
 The DuckDB `stable` URL redirected to a versioned documentation page during retrieval. The guide uses the stable link for readers and does not require that specific version. All `latest`, `stable`, and unversioned references can evolve; pin documentation/library versions when reproducing a lab.
@@ -65,7 +67,7 @@ The DuckDB `stable` URL redirected to a versioned documentation page during retr
 ### Storage and table metadata
 
 - [Parquet encodings](https://parquet.apache.org/docs/file-format/data-pages/encodings/)
-- [Iceberg table specification](https://iceberg.apache.org/spec/)
+- [Iceberg table specification](https://iceberg.apache.org/spec/) (format v3: deletion vectors in Puffin, row lineage, `variant`, default values)
 - [Iceberg partitioning](https://iceberg.apache.org/docs/latest/partitioning/)
 - [DuckDB ASOF join](https://duckdb.org/docs/stable/guides/sql_features/asof_join.html)
 
@@ -81,10 +83,15 @@ The DuckDB `stable` URL redirected to a versioned documentation page during retr
 - [Memray](https://bloomberg.github.io/memray/)
 - [py-spy source and usage](https://github.com/benfred/py-spy)
 - [Scalene source and usage](https://github.com/plasma-umass/scalene)
+- [PEP 734: multiple interpreters in the stdlib](https://peps.python.org/pep-0734/)
+- [PEP 684: a per-interpreter GIL](https://peps.python.org/pep-0684/)
 
 ### Ingestion and distributed operations
 
-- [Kafka design documentation](https://kafka.apache.org/documentation/#design)
+- [Kafka design documentation](https://kafka.apache.org/documentation/#design) (idempotent producer, transactions, `read_committed`)
+- [Kubernetes pod QoS classes](https://kubernetes.io/docs/concepts/workloads/pods/pod-qos/)
+- [Amazon S3 conditional writes](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html)
+- [Amazon S3 Replication Time Control](https://docs.aws.amazon.com/AmazonS3/latest/userguide/replication-time-control.html)
 - [Kubernetes ResourceQuota](https://kubernetes.io/docs/concepts/policy/resource-quotas/)
 - [Kubernetes pod priority/preemption](https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/)
 - [Ray task fault tolerance](https://docs.ray.io/en/latest/ray-core/fault_tolerance/tasks.html)

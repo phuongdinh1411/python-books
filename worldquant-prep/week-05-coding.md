@@ -181,7 +181,7 @@ assert vwap(ordered, 12, 13) is None
 
 For ordered observations and fixed smoothing, `m_t = alpha*x_t + (1-alpha)*m_(t-1)`. Specify initialization and `0 < alpha <= 1`.
 
-For irregular event times, a time-decay form can use `alpha(dt) = 1 - exp(-dt/tau)`, with positive `tau`. Define same-timestamp behavior. Reordering matters: applying updates in arrival order produces a different sequence. Late corrections may require replay from a checkpoint or a specifically defined approximate policy; a standard EWMA cannot simply subtract an arbitrary old update like a sum.
+For irregular event times, a time-decay form can use `alpha(dt) = 1 - exp(-dt/tau)`, with positive `tau`. Define same-timestamp behavior. Reordering matters: applying updates in arrival order produces a different sequence. A value correction to a known observation i is cheap for a fixed-alpha mean: the mean is linear in its inputs, so add `alpha*(1-alpha)**(t-i)*(x_new - x_old)`. A late *insertion* shifts every later weight, and time-decay alpha or a variance term changes them too, so those need replay from a checkpoint or a specifically defined approximate policy.
 
 **Tests:** exact window boundaries, equal timestamps, idle partitions, extreme future timestamps, zero quantity, trade cancels, late events, and watermark advancement without new events.
 
@@ -593,7 +593,7 @@ assert book.add("t", "B", 105, 3) == [("t", "y", 105, 1), ("t", "x", 105, 1)]
 assert book.best("B") == 105 and book.volume["B"][105] == 1
 ```
 
-**Complexity:** an add costs O(log L) when it creates one of L price levels, plus O(F + S) for F fills and S stale cancelled entries skipped; each stale entry is skipped only once. A cancel is O(1) plus that deferred cleanup. Stale entries stay in a level's queue until they reach the front or the level empties, so heavy cancel churn at a busy price retains memory. Production books typically use an intrusive doubly linked list per level for O(1) removal.
+**Complexity:** an add costs O(F + S) for F fills and S stale cancelled entries skipped, plus O(log L) for each of L price levels it creates and for each level it empties (the lazy `heappop` in `best()`); each heap push is popped at most once, so the pops amortize against level creation, and each stale entry is skipped only once. A cancel is O(1) plus that deferred cleanup. Stale entries stay in a level's queue until they reach the front or the level empties, so heavy cancel churn at a busy price retains memory. Production books typically use an intrusive doubly linked list per level for O(1) removal.
 
 **Follow-ups:** market and immediate-or-cancel orders; amends (reducing quantity usually keeps priority, while a price change or quantity increase usually loses it, so state your rule); self-trade prevention; top-N depth snapshots; a trade/event stream for downstream consumers; and deterministic replay from an event log.
 

@@ -9,7 +9,7 @@ Preparation only pays off if you reach the interview. WorldQuant's [careers page
 - **There are three ways in:** apply on the careers portal, be contacted by a recruiter, or be referred. Make yourself findable and referable, and still apply directly.
 - **Each resume bullet = what you owned + the system and its scale + a measured result.** Every number must survive "tell me more"; never invent one.
 - **Use the job description's words where they are true for you,** because recruiters search for them.
-- **Time the application to your coding readiness.** First technical rounds can follow contact quickly, so apply once the first-round core rows are on schedule.
+- **Time the application to your coding readiness.** Assume the first technical round may come soon after first contact (the gap varies and is not documented, so ask the recruiter), and apply once the first-round core rows are on schedule.
 - **Warm up elsewhere first** if you can: one or two other interviews make the important one less novel.
 - **"Why WorldQuant?" runs company → role → your evidence → curiosity.** A few hours on WorldQuant BRAIN gives you the researcher's vocabulary; never claim to know internal systems.
 
@@ -30,7 +30,8 @@ Preparation only pays off if you reach the interview. WorldQuant's [careers page
 
 - **Read the current openings.** When this kit was written, the portal listed Python and software-engineering roles in locations including Budapest, London, and Hanoi or Ho Chi Minh City. Listings change; apply to the role whose description you can match with real evidence.
 - **Match the route to the job description.** If it stresses backend/API delivery, follow the eight-week foundation route; if it stresses lakehouse or platform infrastructure, the six-week sprint. See the [guide index](README.md#one-curriculum-two-routes).
-- **Apply at about foundation Week 4–5,** once [first-round rows 1–9](first-round-coding.md#5-eight-week-order) are done and you are doing weekly hard problems. Candidate reports on [Glassdoor](https://www.glassdoor.com/Interview/WorldQuant-Software-Engineer-Interview-Questions-EI_IE309841.0,10_KO11,28.htm) describe processes of roughly two to four weeks, which puts the first round in your strongest coding weeks.
+- **Apply at about foundation Week 5–6, or sprint Week 4,** once the [first-round core rows](first-round-coding.md#5-eight-week-order) through foundation Week 4 (or sprint Week 3) are done and you have started weekly hard problems and your first assessment simulation. Candidate reports on [Glassdoor](https://www.glassdoor.com/Interview/WorldQuant-Software-Engineer-Interview-Questions-EI_IE309841.0,10_KO11,28.htm) describe whole processes of roughly two to four weeks, with the coding round early, so applying then puts the first round around foundation Weeks 6–8 (sprint Weeks 5–6), after hard-problem and simulation practice has begun.
+- **The trade-off:** applying earlier gets an answer sooner but risks meeting a hard online test before you have practised hards under time; applying later costs calendar time. If the role may close, apply earlier and ask for a later first-round date.
 - **If a recruiter contacts you earlier,** it is normal to ask for a first-round date one to two weeks out.
 - **Warm up first** with one or two interviews for similar roles, if that is honest for you.
 
@@ -73,7 +74,7 @@ One thoughtful message beats twenty copies. Thank the person afterwards and tell
 
 Use only public information. WorldQuant defines alphas as "mathematical models that seek to predict the future price movements of various financial instruments", and describes [WorldQuant BRAIN](https://worldquantbrain.com/consultant) as a simulation platform for building them. [Third-party reviews](https://www.quantt.co.uk/resources/worldquant-brain) describe writing alphas in BRAIN's Fast Expression language and simulating them on historical data, with statistics such as Sharpe ratio, turnover, and a fitness score.
 
-**Spend two or three hours on BRAIN** before the interview: work through its learning material, simulate a few simple alphas, and note how the simulation settings change the results. Community copies of its documentation describe a *delay* setting, meaning how long after the data becomes available the simulated trade happens. That is the same availability question as [Week 3](week-03-ingestion-correctness.md#2-vocabulary-more-than-two-timestamps). Present this as curiosity about the researcher's side, not as quant expertise.
+**Spend two or three hours on BRAIN** before the interview: work through its learning material, simulate a few simple alphas, and note how the simulation settings change the results. Unofficial community copies of its documentation describe a *delay* setting, meaning how long after the data becomes available the simulated trade happens; this guide has not verified it, so check the settings on the platform itself before mentioning it. That is the same availability question as [Week 3](week-03-ingestion-correctness.md#2-vocabulary-more-than-two-timestamps). Present this as curiosity about the researcher's side, not as quant expertise.
 
 **Answer structure:**
 

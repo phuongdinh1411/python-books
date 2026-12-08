@@ -78,30 +78,30 @@ Prepare truthful STAR+L answers: situation, task, action, result, lesson. State 
 6. How would you balance researcher speed, data correctness, platform cost, and entitlements?
 7. What would change your mind about the architecture you are defending?
 
-Use [Week 6](week-06-leadership.md) for incident roles, mentoring, decision memos, and final mock feedback. Aim for two architecture narratives and five reusable stories.
+Use [Week 6](week-06-leadership.md) for incident roles, mentoring, decision memos, and final mock feedback. Aim for two architecture narratives and at least five reusable stories, always including the wrong-call story and, for a lead role, the people-leadership story.
 
 ## Route checklists
 
-Choose one route and one tracker. The coding items below are the week's deep exercises (about two a week), and the drill items follow the [drill schedule](README.md#hands-on-drills-with-tested-answers); timed pattern reps follow the [first-round eight-week order](first-round-coding.md#5-eight-week-order), and the [application kit](application-kit.md#1-choose-the-role-and-the-timing) says when to apply.
+Choose one route and one tracker. The coding items below are the week's deep exercises (about two a week; one in weeks with Python craft or code-review drills, which take the other deep-exercise hour), and the drill items follow the [drill schedule](README.md#hands-on-drills-with-tested-answers); timed pattern reps follow the [first-round eight-week order](first-round-coding.md#5-eight-week-order), and the [application kit](application-kit.md#1-choose-the-role-and-the-timing) says when to apply.
 
 ### Six-week platform sprint
 
 - [ ] Week 1: explain storage/layout trade-offs; select a measured SQL/layout experiment. Coding: pair counting and keyed frequency summaries. Drills: SQL 1–8.
-- [ ] Week 2: bound queue/state growth and trace ownership/copies. Coding: monotonic windows or rolling rank. Drills: Python craft 1–3, pandas/NumPy 6–7.
+- [ ] Week 2: bound queue/state growth and trace ownership/copies. Coding (one exercise): monotonic windows or rolling rank. Drills: Python craft 1–3, pandas/NumPy 6–7.
 - [ ] Week 3: defend availability/revision/replay contracts and a crash-window test. Coding: DAG path, binary partition, or forbidden-pair sweep. Drills: pandas/NumPy 1–5 and 8.
-- [ ] Week 4: defend fair admission, enforcement, reproducibility, and fenced recovery. Coding: constrained top-k or permutation cycles. Drills: Python craft 4–6.
-- [ ] Week 5: implement/test selected coding contracts and explain numerical error. Coding: rank, EWMA, rolling correlation, or IC. Drills: code review 1–2.
-- [ ] Week 6: finalize two architecture narratives, five stories, and mock feedback. Re-solve failed exercises rather than adding a new tool stack. Drills: code review 3–4.
+- [ ] Week 4: defend fair admission, enforcement, reproducibility, and fenced recovery. Coding (one exercise): constrained top-k or permutation cycles. Drills: Python craft 4–6.
+- [ ] Week 5: implement/test selected coding contracts and explain numerical error. Coding (one exercise): rank, EWMA, rolling correlation, or IC. Drills: code review 1–2.
+- [ ] Week 6: finalize two architecture narratives, at least five stories (including the failure and people stories), and mock feedback. Re-solve failed exercises rather than adding a new tool stack. Drills: code review 3–4.
 
 ### Eight-week foundation route
 
-- [ ] Week 1: Python internals/concurrency; bounded tasks/cleanup; pair counting or frequency summaries. Drills: Python craft 1–3, pandas/NumPy 6–7.
-- [ ] Week 2: API/session ownership and database integration tests; windows or rolling rank. Drills: Python craft 4–6.
+- [ ] Week 1: Python internals/concurrency; bounded tasks/cleanup; one exercise: pair counting or frequency summaries. Drills: Python craft 1–3, pandas/NumPy 6–7.
+- [ ] Week 2: API/session ownership and database integration tests; one exercise: windows or rolling rank. Drills: Python craft 4–6.
 - [ ] Week 3: SQL/MVCC/measured plans plus storage depth; heaps/constrained top-k. Drills: SQL 1–8.
 - [ ] Week 4: Kafka, idempotency, outbox crash windows; DAG dependencies or grid-path DP. Drills: pandas/NumPy 1–4.
 - [ ] Week 5: Airflow intervals, quality/publication gates, backfills; binary partition or constraint sweep. Drills: pandas/NumPy 5 and 8.
-- [ ] Week 6: point-in-time/platform design and numerical contracts; rank/EWMA/correlation/IC. Drills: code review 1–2.
-- [ ] Week 7: network/security, low-level ownership, limiter/cache; permutation cycles or optional Fenwick follow-up. Drills: code review 3–4.
+- [ ] Week 6: point-in-time/platform design and numerical contracts; one exercise: rank/EWMA/correlation/IC. Drills: code review 1–2.
+- [ ] Week 7: network/security, low-level ownership, limiter/cache; one exercise: permutation cycles or optional Fenwick follow-up. Drills: code review 3–4.
 - [ ] Week 8: timed coding/design mocks, truthful leadership stories, and fixes from evidence. Redo every drill marked in the mistake log.
 
 ## Progress tracker

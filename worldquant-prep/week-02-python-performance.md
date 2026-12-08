@@ -10,7 +10,7 @@ For runtime/version assumptions, use the shared [environment and version matrix]
 - **Measure before tuning:** find the expensive stage end to end. Amdahl: speeding 80% of the time up 4× gives only `1 / (0.2 + 0.8/4) = 2.5×` overall.
 - **Objects versus columns:** a list of dicts is pointers, headers, and hash lookups; typed columnar buffers let native loops run. Vectorizing can still allocate large temporaries.
 - **"Zero-copy" must name a boundary:** Arrow slices and memory-mapped IPC can share buffers; decoding Parquet, network transport (Flight), casts, and rechunking allocate. A tiny slice can keep a huge buffer alive.
-- **Match the primitive to the bottleneck:** `asyncio` for many I/O waits, threads for blocking SDKs and GIL-releasing native kernels, processes for pure-Python CPU work, shared memory for large read-only arrays.
+- **Match the primitive to the bottleneck:** `asyncio` for many I/O waits, threads for blocking SDKs and GIL-releasing native kernels, processes (or, from 3.14, subinterpreters) for pure-Python CPU work, shared memory for large read-only arrays.
 - **Bound each resource separately:** tasks, queue items, queue bytes, batch bytes, and state. A semaphore limits concurrent operations, not buffered payloads.
 - **Memory numbers measure different things:** `tracemalloc` sees Python allocations, RSS counts resident pages, PSS apportions shared pages, and the cgroup is what the container is charged. A rising RSS graph alone does not prove a leak.
 - **Streamable versus blocking:** filters, projections, and sums stream in bounded memory; global sorts, high-cardinality group-bys, and large hash joins need partitioning or spill.
@@ -94,6 +94,7 @@ These solve different problems. See [Arrow IPC](https://arrow.apache.org/docs/fo
 | Many HTTP requests with async clients | `asyncio` | Overlap waits; must bound concurrency and response buffers |
 | Blocking SDK calls | Small thread pool | Avoid blocking event loop; cancellation may not stop in-flight calls |
 | Pure-Python CPU transformations on ordinary CPython | Process pool | Parallel bytecode; serialization/startup cost |
+| Same, on Python 3.14+, with isolated workers | `InterpreterPoolExecutor` (subinterpreters) | One GIL per interpreter; cheaper than processes but data is still copied between interpreters, and many C extensions do not support subinterpreters yet |
 | Native numeric kernels releasing the GIL | Thread pool, or the library's own threads | Library thread pools can oversubscribe CPUs |
 | Large local read-only arrays shared by workers | Shared memory / mmap | Ownership, cleanup, layout, and synchronization are explicit |
 | Multi-node task graph | Ray/Dask or other orchestrator | Data movement, retries, scheduler overhead, and resource admission |
@@ -164,6 +165,12 @@ Use importable module-level workers and an `if __name__ == "__main__"` entry poi
 ### Free-threaded CPython
 
 Optional free-threaded builds exist from Python 3.13, where they were experimental; [PEP 779](https://peps.python.org/pep-0779/) made them officially supported, but still optional, in 3.14. The default 3.14 build still has a GIL, so 3.14 is not automatically “nogil” just because it is newer. Build support and runtime GIL state are different questions. Unsupported C extensions may re-enable the GIL. [Source: Python free-threading guide](https://docs.python.org/3/howto/free-threading-python.html).
+
+### Subinterpreters
+
+Python 3.14 adds `concurrent.interpreters` ([PEP 734](https://peps.python.org/pep-0734/)) and `concurrent.futures.InterpreterPoolExecutor`. Each interpreter has its own GIL ([PEP 684](https://peps.python.org/pep-0684/)), so pure-Python work runs in parallel on the default build, with process-like isolation inside one process. Objects are not shared: arguments and results are copied or passed through queues, so the serialization cost resembles a process pool with lower startup. Extension modules must explicitly support multiple interpreters; many scientific libraries do not yet, so verify every import before choosing this over processes.
+
+### Evaluating free-threading
 
 Evaluate extension compatibility, lock contention, single-thread overhead, memory behavior, and actual multicore throughput. Compound business invariants still need locks/ownership even if built-in containers have internal synchronization. “The GIL protected my cache” was never a sufficient transaction protocol.
 

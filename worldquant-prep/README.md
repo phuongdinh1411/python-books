@@ -35,7 +35,7 @@ The last column lists the deep exercises; timed pattern reps follow the [first-r
 | 3 | [Ingestion and point-in-time correctness](week-03-ingestion-correctness.md) | What could a researcher actually have known at this cutoff? | Bitemporal model, ingestion design, failure tests |
 | 4 | [Distributed compute and multi-region](week-04-distributed-global.md) | How do we preserve fairness, reproducibility, and safe failover? | Scheduler and replication design with recovery plan |
 | 5 | [Coding patterns and reference solutions](week-05-coding.md) | Can you implement an invariant and defend its complexity? | Timed solutions, the order book, and edge-case tests |
-| 6 | [Technical leadership and interview loop](week-06-leadership.md) | Can you explain your decisions, impact, and lessons with evidence? | Two architecture narratives, five stories, final mock loop |
+| 6 | [Technical leadership and interview loop](week-06-leadership.md) | Can you explain your decisions, impact, and lessons with evidence? | Two architecture narratives, five or more stories (including a failure story), final mock loop |
 
 ### Supporting knowledge and practice
 
@@ -60,14 +60,14 @@ The last column lists the deep exercises; timed pattern reps follow the [first-r
 | Drill set | Six-week sprint week | Foundation week | Time comes from |
 |---|---:|---:|---|
 | SQL drills 1–8 | 1 | 3 | Lab hours |
-| Python craft 1–3 | 2 | 1 | Deep-exercise hours |
+| Python craft 1–3 | 2 | 1 | One deep-exercise hour |
 | pandas/NumPy 6–7 (vectorizing, memory) | 2 | 1 | Lab hours |
 | pandas/NumPy 1–5 and 8 (groups, time, joins) | 3 | 4–5 | Lab hours |
-| Python craft 4–6 | 4 | 2 | Deep-exercise hours |
-| Code review 1–2 | 5 | 6 | Simulation hour |
-| Code review 3–4 | 6 | 7 | Simulation hour |
+| Python craft 4–6 | 4 | 2 | One deep-exercise hour |
+| Code review 1–2 | 5 | 6 | One deep-exercise hour |
+| Code review 3–4 | 6 | 7 | One deep-exercise hour |
 
-Each drill set fits in one to two hours. Redo any drill you missed three days later, and log it in the [mistake log](interview-practice.md#mistake-and-evidence-log).
+Each drill set fits in one to two hours. A Python craft or code-review set replaces one of that week's two deep exercises, and the [route checklists](interview-practice.md#route-checklists) list only one exercise in those weeks; if a set runs to two hours, it replaces both. The simulation hour stays free for simulations and re-solves. Redo any drill you missed three days later, and log it in the [mistake log](interview-practice.md#mistake-and-evidence-log).
 
 [Sources and technical qualifications](SOURCES.md) map important claims to primary documentation and distinguish historical inputs from current evidence. Each weekly guide also cites its relevant sources next to the material.
 
@@ -104,12 +104,12 @@ The source roadmap's activity table totals 10 hours a week and leaves coding at 
 | Activity | Hours/week | What it covers |
 |---|---:|---|
 | Coding: timed pattern reps | 6.0 | About 10 problems from the [first-round track](first-round-coding.md) |
-| Coding: deep exercises | 2.0 | About 2 [local exercises](coding-exercises.md) with oracles, the Week 5 references, or the scheduled Python craft drills |
+| Coding: deep exercises | 2.0 | About 2 [local exercises](coding-exercises.md) with oracles or the Week 5 references; a scheduled Python craft or code-review drill set replaces one of them |
 | Rapid-fire fundamentals | 1.5 | 10–15 minutes a day from the [fundamentals deck](rapid-fire-fundamentals.md) |
 | Platform or foundation lab | 4.0 | The week's chapter and its smallest falsifying lab, including the scheduled SQL or pandas/NumPy drills |
 | System design | 3.5 | Prompts, capacity math, and failure walkthroughs |
 | Leadership and application | 2.0 | Stories, architecture sheets, and the [application kit](application-kit.md) |
-| Simulations and mistake review | 1.0 | Timed simulations, code-review drills, and re-solves of logged failures |
+| Simulations and mistake review | 1.0 | Timed simulations and re-solves of logged failures |
 | **Total** | **20.0** | |
 
 On the foundation route, the platform/foundation lab hours follow that week's foundation topic. Simulations replace pattern reps in the weeks that schedule them; they do not add hours. If a week shrinks, cut lab scale and optional reading first, never the coding reps or correctness tests.
@@ -142,7 +142,7 @@ Treat code blocks according to their labels:
 | Area | Baseline | Notes |
 |---|---|---|
 | Python runtime for runnable examples | **Python 3.12+** | The documentation harness and code snippets assume standard-library behavior on 3.12+ |
-| pandas/NumPy drills | **pandas 3.1, NumPy 2.5** | Pinned in `pyproject.toml`; pandas 3 enables Copy-on-Write and a default string dtype |
+| pandas/NumPy drills | **pandas 3.1, NumPy 2.5** | Minimum versions in `pyproject.toml`, exact versions pinned in the committed `uv.lock`; pandas 3 enables Copy-on-Write and a default string dtype |
 | SQL drills | **SQLite 3.28+** (window functions and `WINDOW` clause) | The queries also run in PostgreSQL; the harness uses the standard library's `sqlite3` |
 | Free-threading discussion | Optional Python builds from **3.13+** | Experimental in 3.13, officially supported but still optional in 3.14; extension support varies, and the default CPython build keeps the GIL |
 | SQL/Arrow/Iceberg/Kubernetes labs | Pin compatible engine/library versions | Many references use `stable`/`latest` docs; record exact versions used when reproducing experiments |

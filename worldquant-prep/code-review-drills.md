@@ -95,6 +95,7 @@ class LoadResult:
     prices: dict = field(default_factory=dict)  # (instrument, date) -> Decimal
     rejected: list = field(default_factory=list)  # (line number, reason)
     duplicates: int = 0
+    quarantined: set = field(default_factory=set)  # keys with conflicting prices
 
 
 def load_prices(lines):
@@ -113,9 +114,15 @@ def load_prices(lines):
         except (TypeError, ValueError, InvalidOperation) as error:
             result.rejected.append((reader.line_num, repr(error)))
             continue
+        if key in result.quarantined:
+            result.rejected.append((reader.line_num, "conflicting duplicate"))
+            continue
         if key in result.prices:
             result.duplicates += 1
             if result.prices[key] != price:
+                # Neither value is trustworthy until someone resolves the conflict.
+                del result.prices[key]
+                result.quarantined.add(key)
                 result.rejected.append((reader.line_num, "conflicting duplicate"))
             continue
         result.prices[key] = price
@@ -136,10 +143,13 @@ text = ("instrument,date,price\n"
         "B,2026-01-05,abc\n"
         "A,2026-01-06,-1\n"
         "B,2026-01-06\n"  # missing field
-        "A,2026-01-05,102.00\n")  # conflicting duplicate
+        "A,2026-01-05,102.00\n"  # conflicting duplicate
+        "B,2026-01-07,50.00\n")
 first, second = load_prices(io.StringIO(text)), load_prices(io.StringIO(text))
 assert first == second  # no state leaks between calls
-assert first.prices == {("A", date(2026, 1, 5)): Decimal("101.25")}
+# The conflicting key is quarantined, not resolved in favour of the first row.
+assert first.prices == {("B", date(2026, 1, 7)): Decimal("50.00")}
+assert first.quarantined == {("A", date(2026, 1, 5))}
 assert [line for line, _ in first.rejected] == [4, 5, 6, 7] and first.duplicates == 2
 try:
     load_prices(io.StringIO("instrument,day,price\n"))
@@ -314,9 +324,9 @@ class ReferenceDataCache:
 
 <details><summary>Answer key: 7 issues, most severe first</summary>
 
-1. **Blocker: no single-flight on a miss.** When a hot key expires, every thread misses at the same moment and each calls the loader: a thundering herd on the service the cache was meant to protect. *Test:* eight threads request one slow key; count loader calls. *Fix:* the first thread loads while the others wait for its result.
-2. **Major: one lock held during the load.** A slow load of one key blocks the loads of every other key, so throughput collapses to one load at a time. *Fix:* hold the lock only to update the dictionaries, and load outside it.
-3. **Major: the cached object is shared and mutable.** A caller that modifies the returned dictionary changes it for everyone. *Fix:* store immutable values (tuples, `frozenset`, `types.MappingProxyType`, frozen dataclasses) or return copies.
+1. **Blocker: the cached object is shared and mutable.** A caller that modifies the returned dictionary silently changes it for everyone, so other jobs compute on wrong reference data with no error. Under the ranking rule above, silent wrong results outrank availability problems. *Test:* mutate a returned value, then read the key from another caller. *Fix:* store immutable values (tuples, `frozenset`, `types.MappingProxyType`, frozen dataclasses) or return copies.
+2. **Blocker: no single-flight on a miss.** When a hot key expires, every thread misses at the same moment and each calls the loader: a thundering herd on the service the cache was meant to protect. *Test:* eight threads request one slow key; count loader calls. *Fix:* the first thread loads while the others wait for its result.
+3. **Major: one lock held during the load.** A slow load of one key blocks the loads of every other key, so throughput collapses to one load at a time. *Fix:* hold the lock only to update the dictionaries, and load outside it.
 4. **Major: `time.time()` measures a TTL.** The wall clock can jump (NTP corrections, manual changes), so entries expire early or live too long. *Fix:* `time.monotonic()`, injected for tests.
 5. **Major: `self.hits += 1` outside the lock** is a read-modify-write that can lose updates under concurrency, and the dictionary reads before the lock rely on implementation details.
 6. **Minor: unbounded growth.** Every distinct key stays forever, which leaks memory when keys are many or unbounded. *Fix:* a size limit with least-recently-used eviction.
@@ -489,7 +499,7 @@ def record_fills(conn, account, fills):
             if inserted:
                 conn.execute(
                     "INSERT INTO positions (account, qty) VALUES (?, ?) "
-                    "ON CONFLICT (account) DO UPDATE SET qty = qty + excluded.qty",
+                    "ON CONFLICT (account) DO UPDATE SET qty = positions.qty + excluded.qty",
                     (account, fill["qty"]),
                 )
                 applied += 1

@@ -10,6 +10,7 @@
 - **Two architecture sheets:** problem, constraints, baseline, architecture, your role, two rejected alternatives, correctness, reliability, measured result, and retrospective. Present them as an 8-minute overview, then invite a deep dive.
 - **Metrics survive scrutiny only with a baseline and timeframe.** If you did not measure it, say what you observed and what you would instrument now; never invent numbers.
 - **STAR+L:** prepare 90-second and 3–5-minute versions, spend most of the time on actions, and separate "I decided" from "we delivered."
+- **Always have a failure story and, for a lead role, a people story:** a wrong call you owned and what changed afterward; a struggling engineer, a hiring decision, or a stakeholder you said no to.
 - **Incidents:** the commander coordinates while others debug. Bad-but-readable data can be worse than an outage: freeze publication, serve the last approved release, and end with a blameless review.
 - **Defending an RFC:** restate the objection → name the invariant it threatens → separate evidence from assumption → compare an alternative → offer a reversible experiment → record the decision.
 
@@ -23,7 +24,7 @@
 | Blocking objection vs preference | Threatens correctness or an invariant vs a style or taste disagreement |
 | Local lab vs production ownership | A practiced design vs a system you operated; never present one as the other |
 
-**Priority:** Must — Sections 2, 3, 5, 9, 10 · Should — 4, 6, 7, 8, 11 · Final check — Section 12
+**Priority:** Must — Sections 2, 3, 5, 9, 11, 12 · Should — 4, 6, 7, 8, 10, 13 · Final check — Section 14
 
 > **Say this in the interview:** "Here is the problem, the two options we rejected and why, what I personally owned, the measured result against the baseline, and what I would change today."
 
@@ -271,7 +272,81 @@ Specify who owns the data contract, pipeline, catalog, query service, research c
 
 **Learning prompt:** what misunderstandings resulted from asynchronous communication, and how did you reduce them without centralizing every decision?
 
-## 9. Defending an RFC under pressure
+## 9. Story 6 — A wrong call you owned
+
+Senior interviewers nearly always ask for a failure, and they listen for ownership more than for the failure itself. Pick a real decision that you made or strongly influenced and that turned out wrong: an estimate, a design assumption, a dependency, a rollout. A failure caused entirely by someone else is not this story.
+
+### What the story should demonstrate
+
+You noticed the problem from evidence rather than luck, said so early, limited the damage, and changed how you or the team work so it is less likely to recur.
+
+### Preparation questions
+
+- What did you decide, what did you believe at the time, and what evidence did you have?
+- Which signal showed it was wrong, and how long after the decision? Could you have seen it sooner?
+- Who did you tell, when, and what did you recommend: stop, reduce scope, roll back, or continue with a known risk?
+- What did it cost (time, money, trust, a missed date), stated honestly?
+- What concrete practice changed afterward: a check, a review step, how you estimate, when you escalate?
+
+### Scaffold to fill with real experience
+
+```text
+Decision I owned:            [what, when, under which constraints]
+What I believed and why:     [the assumption and its evidence]
+First sign it was wrong:     [signal, date, who noticed]
+What I did in the first day: [told whom, recommended what]
+Cost, stated plainly:        [delay / rework / incident / trust]
+What I changed afterward:    [practice, check, or habit, with evidence it stuck]
+```
+
+**Weak answer:** a disguised strength ("I cared too much about quality"), or a story where the fault belongs to another team.
+
+**Stronger evidence:** you name your own assumption, the date you raised it, and a later decision that went differently because of what you changed.
+
+## 10. Story 7 — Leading people: performance, hiring, or saying no
+
+A lead role adds questions that are about people rather than systems. Prepare one story from whichever of these you have genuinely done, and know which ones you have not:
+
+- **An engineer who was struggling:** how you found out, the specific expectation that was not met, the support and deadline you set, and the outcome, including if they moved on.
+- **Hiring:** a bar you held or changed, a candidate you argued for or against, and how you checked your own bias.
+- **Saying no to a stakeholder:** a researcher or product request you declined or reshaped, the trade-off you made visible, and the relationship afterward.
+
+### Preparation questions
+
+- What did you observe directly, as opposed to hear second-hand?
+- What did you say, and when? Feedback given months late is part of the story.
+- What did you offer: pairing, smaller scope, clearer ownership, an alternative to the request?
+- What was the outcome for the person or stakeholder, and for the team?
+- What would you do earlier next time?
+
+### Scaffold to fill with real experience
+
+```text
+Situation and my role:     [team size, my authority, the person or stakeholder]
+What I observed:           [specific behaviour or request, with dates]
+Conversation(s):           [what I said, what I asked, what was agreed]
+Support or alternative:    [what I offered and the deadline or check-in]
+Outcome:                   [for them, for the team, for the relationship]
+What I would do earlier:   [one concrete change]
+```
+
+Keep other people anonymous and fair. Interviewers judge how you describe someone who is not in the room. If you have not managed performance or hired, say so and describe the nearest real experience, such as mentoring or interview panels, rather than a hypothetical.
+
+## Map the question bank to your stories
+
+Each prompt in the [leadership question bank](interview-practice.md#leadership-question-bank) should point to one prepared story, with a second as backup.
+
+| Question bank prompt | Primary story | Backup |
+|---|---|---|
+| 1. Rejected the more fashionable architecture | Story 3, build versus buy | An architecture sheet's rejected alternatives |
+| 2. An incident and its roles | Story 2, high-severity incident | Story 5, cross-timezone handoff |
+| 3. Resolved a technical disagreement | Story 1, influence without authority | Section 11, defending an RFC |
+| 4. Improved another engineer's ownership | Story 4, mentorship evidence | Story 7, a struggling engineer |
+| 5. A delivery miss or wrong assumption | Story 6, a wrong call you owned | Story 3's learning prompt |
+| 6. Researcher speed vs correctness, cost, entitlements | Story 7, saying no to a stakeholder | Story 3's decision memo |
+| 7. What would change your mind | Section 11, defending an RFC | An architecture sheet's retrospective |
+
+## 11. Defending an RFC under pressure
 
 A technical disagreement drill:
 
@@ -292,7 +367,7 @@ Practice objections such as:
 
 A good response acknowledges the benefit the alternative offers. It does not dismiss colleagues as uninformed or claim a tool eliminates all trade-offs.
 
-## 10. Final mock loop
+## 12. Final mock loop
 
 ### System design — 45 minutes
 
@@ -311,7 +386,7 @@ Use the Week 5 routine, reserving extra time for follow-ups and tests. Score con
 
 After each mock, write three precise observations: one strong point, one failed assumption/gap, and one next exercise. Do not record only a vague confidence score.
 
-## 11. Questions to ask engineering leads
+## 13. Questions to ask engineering leads
 
 Choose 3–4 based on the actual role and conversation:
 
@@ -324,10 +399,10 @@ Choose 3–4 based on the actual role and conversation:
 
 Ask these as open questions. Do not imply the company uses Iceberg, Ray, active-active catalogs, or any specific design from this guide.
 
-## 12. Final deliverables and readiness
+## 14. Final deliverables and readiness
 
 - [ ] Two evidence-backed architecture sheets and eight-minute walkthroughs.
-- [ ] Five real STAR+L stories with short and long versions.
+- [ ] At least five real STAR+L stories with short and long versions, always including the wrong-call story (Story 6), and the people story (Story 7) for a lead role.
 - [ ] One decision memo defending a build/buy or migration choice.
 - [ ] One incident timeline and systemic prevention review.
 - [ ] Three completed mocks with concrete follow-up work.
