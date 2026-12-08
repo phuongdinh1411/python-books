@@ -11,6 +11,8 @@ This standalone guide expands the supplied **WorldQuant Senior/Lead Software Eng
 
 Both routes use the same [first-round coding track](first-round-coding.md), [deep coding exercises](coding-exercises.md), [question bank/design prompts](interview-practice.md), and [progress tracker](interview-practice.md#progress-tracker). Choose one route and keep one mistake/evidence log.
 
+**Short on time, or the role is a general senior/lead SWE position rather than a data-platform one?** Start with [short paths](minimal-path.md): role triage, a 40-hour two-week crunch, a four-week plan, a cut list, and a night-before sheet.
+
 ### Integrated foundation-route checkpoints
 
 | Foundation week | Main work | Platform depth checkpoint | Local coding practice focus |
@@ -43,11 +45,14 @@ The last column lists the deep exercises; timed pattern reps follow the [first-r
 - [Algorithms and quant-research coding](quant-research-coding.md): rolling-window invariants, numerical stability, daily versus pooled IC, rank/EWMA contracts, and simplified portfolio optimization.
 - [Fourteen local coding exercises](coding-exercises.md): complete practice contracts, examples, solution reasoning, complexity, and proposed oracles; implementations are your exercises, not claimed tested code.
 - [Interview practice and tracking](interview-practice.md): recruiter questions, technical/SQL/design/leadership prompts, both route checklists, and one progress/mistake log.
+- [General system design](general-system-design.md): a 45-minute framework, estimation numbers, building blocks (load balancing, caching, replication, sharding, a tested consistent-hashing ring, queues, coordination, overload), and five worked prompts: market-data fan-out, a job scheduler, a rate limiter, a metrics pipeline, and alerting.
+- [Low-level design drills](low-level-design-drills.md): a class-design routine, SOLID in interview terms, and three tested designs (event bus, job scheduler with retry policies, pluggable validation rules), plus prompts to practise without a reference.
 
 ### First round and application
 
 - [First-round coding track](first-round-coding.md): reported assessment and live-coding formats, 75 core problems across 24 patterns with a stretch set, an eight-week order, a Python toolkit for timed rounds, and simulation protocols.
-- [Rapid-fire fundamentals](rapid-fire-fundamentals.md): hidden-answer drills on hashing, heaps, sorting, complexity, Python internals, and concurrency, plus the order for the deeper pillar question banks.
+- [Rapid-fire fundamentals](rapid-fire-fundamentals.md): hidden-answer drills on hashing, heaps, sorting, complexity, Python internals, concurrency, operating systems, networking, databases and distributed systems, and probability/estimation, plus the order for the deeper pillar question banks.
+- [Behavioural starter](behavioral-starter.md): the 90-second "tell me about yourself" pitch, motivation and self-assessment questions, and answer skeletons for common senior/lead prompts.
 - [Application kit](application-kit.md): role and timing, a defensible resume, recruiters and referrals, and a "why WorldQuant" answer built from public facts.
 
 ### Hands-on drills with tested answers
@@ -189,10 +194,10 @@ From the repository root:
 .venv/bin/python -m unittest discover -s tests -p 'test_worldquant_prep_examples.py' -v
 ```
 
-The harness runs 45 checks:
+The harness runs 49 checks:
 
 - the eleven labeled Python examples from the weekly guides, plus seven extended algorithm checks (including a randomized order-book oracle);
-- the ten craft and code-review reference solutions, and the eight pandas/NumPy solutions;
+- the ten craft and code-review reference solutions, the consistent-hashing ring, the three low-level design references, and the eight pandas/NumPy solutions;
 - the eight SQL drills, against their expected tables and against randomized plain-Python oracles;
 - a compile check of the four review snippets, plus six structure/link/inventory/standalone checks.
 

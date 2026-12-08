@@ -2,7 +2,7 @@
 
 [Guide index](README.md) · [Previous: coding](week-05-coding.md)
 
-**Preparation checkpoint:** use the local [question bank and tracker](interview-practice.md) as practice prompts, not verified interview rounds. Keep one [mistake/evidence log](interview-practice.md#mistake-and-evidence-log) in python-books. Role-dependent AI and finance awareness live in the [foundation chapter](backend-data-foundations.md#7-role-dependent-ai-tooling-and-finance-awareness). This chapter closes either route. Turn the evidence sheets into resume bullets and a "why WorldQuant" answer with the [application kit](application-kit.md).
+**Preparation checkpoint:** use the local [question bank and tracker](interview-practice.md) as practice prompts, not verified interview rounds. Keep one [mistake/evidence log](interview-practice.md#mistake-and-evidence-log) in python-books. Role-dependent AI and finance awareness live in the [foundation chapter](backend-data-foundations.md#7-role-dependent-ai-tooling-and-finance-awareness). This chapter closes either route. Turn the evidence sheets into resume bullets and a "why WorldQuant" answer with the [application kit](application-kit.md), and prepare the opening pitch and short lead prompts with the [behavioural starter](behavioral-starter.md).
 
 ## In 60 seconds
 
@@ -406,6 +406,7 @@ Ask these as open questions. Do not imply the company uses Iceberg, Ray, active-
 - [ ] One decision memo defending a build/buy or migration choice.
 - [ ] One incident timeline and systemic prevention review.
 - [ ] Three completed mocks with concrete follow-up work.
+- [ ] A timed 90-second "tell me about yourself" pitch and short answers to the [lead prompts](behavioral-starter.md#4-senior-and-lead-prompts-with-answer-skeletons).
 - [ ] Three or four role-relevant questions for interviewers.
 - [ ] A resume whose every bullet maps to an evidence sheet or story, and a rehearsed "why WorldQuant" answer.
 - [ ] A list of topics you know deeply, know conceptually, and have not operated.

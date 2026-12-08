@@ -9,7 +9,7 @@
 - **Control plane versus data plane:** the control plane authenticates, resolves releases, applies quotas, schedules, and publishes; the data plane reads, computes, and checkpoints. Pass versioned references, never giant datasets, through the scheduler.
 - **A job is not an attempt:** attempts are at-least-once; a fenced, conditional commit lets only one attempt publish. Cancellation is a request, not proof that workers stopped.
 - **Scheduling is three decisions:** admission (may this tenant start more?), ordering (who goes next?), placement (where does it fit?). Dominant-resource fairness: 100 of 400 cores and 1,000 of 2,000 GiB is a 50% dominant share, not 25%.
-- **Requests place, limits enforce:** a Kubernetes CPU limit throttles and a memory limit OOM-kills. Memory request below limit makes a pod Burstable and an early eviction candidate under node pressure; request equal to limit makes it Guaranteed. A Ray `memory=` request is admission accounting, not a cap; hard isolation needs per-job containers or pods.
+- **Requests place, limits enforce:** a Kubernetes CPU limit throttles and a memory limit OOM-kills. Memory request below limit makes a pod Burstable, and an early eviction candidate under node pressure once it uses more than its request; request equal to limit makes it Guaranteed. A Ray `memory=` request is admission accounting, not a cap; hard isolation needs per-job containers or pods.
 - **Cache keys carry version and entitlement:** immutable history is never invalidated in place; a correction gets a new key. Use single-flight for concurrent misses.
 - **Bandwidth math:** 200 jobs × 100 MB/s = 20 GB/s; an 80% byte hit rate still leaves 4 GB/s, and a synchronized cold start needs the full 20 GB/s.
 - **Multi-region order:** copy data → verify → publish the catalog reference. Keep one fenced write authority per dataset; define RPO/RTO and test failback.
@@ -115,13 +115,15 @@ These tools can be combined. For example, Kubernetes manages worker containers w
 
 Kubernetes **requests** influence placement; **limits** govern resource enforcement. CPU limits throttle. Memory-limit violations can cause reactive OOM termination. Node-level pressure and eviction are separate concerns. [Source: Kubernetes resources](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/).
 
-Requests and limits together set the pod's **QoS class**, which decides who goes first when a node runs short of memory:
+Requests and limits together set the pod's **QoS class**, which strongly influences who goes first when a node runs short of memory:
 
 | QoS class | When | Under node memory pressure |
 |---|---|---|
 | Guaranteed | Every container sets CPU and memory requests equal to limits | Evicted last |
-| Burstable | Some request is set, but not all equal to limits | Evicted before Guaranteed, starting with pods furthest above their memory request |
+| Burstable | Some request is set, but not all equal to limits | Evicted before Guaranteed once its usage exceeds its request, starting with pods furthest above it |
 | BestEffort | No requests or limits | Evicted first |
+
+The kubelet's actual ranking is: whether usage exceeds the request, then pod priority, then usage relative to the request. QoS class is the usual consequence of that ranking, not the rule itself, and a high-priority Burstable pod within its request is not an early candidate.
 
 A pod that requests 8 GiB but may grow to 12 GiB lets the scheduler overcommit the node: good for utilisation, but when several such pods burst together, the kubelet evicts the ones above their request. For an isolated high-memory job, set the memory request equal to the limit so the node really reserves it. [Source: Kubernetes pod QoS](https://kubernetes.io/docs/concepts/workloads/pods/pod-qos/).
 

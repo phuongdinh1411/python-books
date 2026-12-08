@@ -106,6 +106,8 @@ Lazy deletion can leave buried stale entries, allowing physical storage to grow 
 
 For a chosen interval, `VWAP = sum(price × quantity) / sum(quantity)`. Empty windows have no VWAP. Define whether cancels/corrections remove or replace prior trades and whether prices use fixed-scale units or decimals.
 
+The reference below uses `(start, end]`: a window labelled by its end time includes a trade exactly at the end and excludes one exactly at the start. That differs from the half-open `[start, end)` convention used for sessions in Section 5; either is fine if you say which one you chose and test the boundary.
+
 ### Ordering and watermarks
 
 A deque supports efficient eviction **after events are in event-time order**. It does not repair arbitrary arrival order.

@@ -23,7 +23,12 @@ from urllib.parse import unquote, urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 PREP = ROOT / "worldquant-prep"
 GUIDES = sorted(PREP.glob("week-*.md"))
-DRILLS = [PREP / "python-craft-drills.md", PREP / "code-review-drills.md"]
+DRILLS = [
+    PREP / "python-craft-drills.md",
+    PREP / "code-review-drills.md",
+    PREP / "general-system-design.md",
+    PREP / "low-level-design-drills.md",
+]
 PANDAS_DRILLS = PREP / "pandas-numpy-drills.md"
 SQL_DRILLS = PREP / "sql-drills.md"
 PYTHON_BLOCK = re.compile(r"^```python\n(.*?)^```", re.MULTILINE | re.DOTALL)
@@ -439,6 +444,8 @@ class WorldQuantPrepExamples(unittest.TestCase):
         self.assertEqual(sum(counts[path.name] for path in GUIDES), 11)
         self.assertEqual(counts["python-craft-drills.md"], 6)
         self.assertEqual(counts["code-review-drills.md"], 4)
+        self.assertEqual(counts["general-system-design.md"], 1)
+        self.assertEqual(counts["low-level-design-drills.md"], 3)
         self.assertEqual((len(PANDAS_SETUP), len(PANDAS_SOLUTIONS)), (1, 8))
 
     def test_review_snippets_compile(self):

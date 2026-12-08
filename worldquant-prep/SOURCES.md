@@ -35,6 +35,8 @@ Retrieved in December 2026 to prioritize preparation, not to define a rubric. On
 | [WorldQuant BRAIN consultant page](https://worldquantbrain.com/consultant) | Official | Definition of alphas; BRAIN as a simulation platform for building them |
 | [Quantt BRAIN review](https://www.quantt.co.uk/resources/worldquant-brain) | Third-party review | Fast Expression, simulated statistics (Sharpe, turnover, fitness) |
 
+The general system-design, low-level design, behavioural, and short-path pages, and the operating-systems, networking, distributed-systems, and probability sections of the rapid-fire deck, were added after a role-fit review for general senior/lead software-engineering loops. They draw on standard references (listed at the end of each file) and are practice material, not reports of WorldQuant interview content. Latency and throughput figures are order-of-magnitude estimates.
+
 The 75 core problems are a breadth plan derived from these reported formats and common interview patterns, not a list of known WorldQuant questions. The same applies to the [SQL](sql-drills.md), [pandas/NumPy](pandas-numpy-drills.md), [Python craft](python-craft-drills.md), and [code-review](code-review-drills.md) drills: they practise skills a Python data-platform role uses, and each file lists its primary documentation sources at the end.
 
 ## Primary sources inspected
@@ -117,7 +119,7 @@ The DuckDB `stable` URL redirected to a versioned documentation page during retr
 
 The documentation harness executes the eleven blocks labeled `# runnable` in the weekly guides in isolated Python subprocesses and adds randomized/edge/concurrency checks for the seven Week 5 reference solutions, including a brute-force oracle comparison for the order book. It also runs the hands-on drills:
 
-- the ten craft and code-review reference solutions;
+- the ten craft and code-review reference solutions, the consistent-hashing ring in the general system-design chapter, and the three low-level design references;
 - the eight pandas/NumPy solutions, on top of their shared setup;
 - the eight SQL drills in SQLite, compared with the expected tables and with independent Python oracles on 100 random datasets;
 - a compile check of the four deliberately buggy review snippets.
@@ -128,10 +130,10 @@ Passing these tests establishes behavior on the tested inputs, not full static-t
 
 ### Standalone validation
 
-The combined documentation suite contains **94 tests**: 49 Fluent Python checks and 45 preparation checks. The preparation checks are:
+The combined documentation suite contains **98 tests**: 49 Fluent Python checks and 49 preparation checks. The preparation checks are:
 
 - eleven runnable examples and seven extended algorithm checks;
-- ten craft and code-review solutions, and eight pandas/NumPy solutions;
+- ten craft and code-review solutions, four system-design and low-level design references, and eight pandas/NumPy solutions;
 - two SQL checks, one review-snippet compile check, and six structure/link/inventory/standalone checks. Preparation checks validate local file targets and heading anchors, ensure fourteen complete exercise specifications and mapped links, and reject CSES dependencies in active study material. Historical provenance is permitted only in this source document.
 
 Recheck entirely within `python-books`:

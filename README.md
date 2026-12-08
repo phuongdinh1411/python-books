@@ -33,7 +33,7 @@ This is the foundation route in the [standalone preparation guide](worldquant-pr
 | 7 | Network/security + low-level design | [Protocols](network-security/01-protocols/README.md), [API design](network-security/02-api-design/README.md), [Secure communication](network-security/03-secure-communication/README.md) | Explain TLS, JWT refresh rotation, OAuth, SSRF defenses; defend module boundaries and invariants |
 | 8 | Mocks + behavioral | Your notes + the "Interview Q&A" sections | Timed design and coding mocks; 4–6 STAR stories about failures, trade-offs, ownership |
 
-For a backend-focused role, lower priority if time is short: metaclasses, Flask, packaging/publishing, Delta vs Iceberg comparison, the data-platform capstone build (know its design instead). For a confirmed lakehouse/data-platform role, storage-format and catalog mechanics move up in priority; use the six-week sprint's ordering. See [WORLDQUANT_CONTENT_REVIEW.md](WORLDQUANT_CONTENT_REVIEW.md) for the review behind this route and what was fixed.
+For a backend-focused role, lower priority if time is short: metaclasses, Flask, packaging/publishing, Delta vs Iceberg comparison, the data-platform capstone build (know its design instead). For a confirmed lakehouse/data-platform role, storage-format and catalog mechanics move up in priority; use the six-week sprint's ordering.
 
 ## Book Summaries
 
@@ -98,5 +98,3 @@ Reading alone builds familiarity; explaining and changing working code builds us
 ### Review Status
 
 All 99 chapter summaries received an editorial/technical pass (75 original + 24 Fluent Python). Clear errors were corrected and book-level reading guides added. The remaining limitation is **source fidelity**: no source books or benchmark artifacts are present here, so completeness, quotations, exact timings, and edition alignment are not certified.
-
-See [SUMMARY_REVIEW.md](SUMMARY_REVIEW.md) for findings, corrections, and follow-up priorities.

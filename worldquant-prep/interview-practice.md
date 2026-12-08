@@ -60,8 +60,11 @@ Use a 40–45-minute practice framework: 5 minutes scope/contracts, 10 architect
 
 The [local DE system-design course](../data-engineering/11-system-design/README.md), [queue guide](../queues/README.md), and Weeks 1–4 provide the design knowledge. Numbers such as input volume and latency are practice assumptions; state them and calculate rather than inventing company scale.
 
+For general (non-data-platform) prompts such as market-data fan-out, a job scheduler, a rate limiter, a metrics pipeline, and alerting, use the [general system-design chapter](general-system-design.md#4-worked-prompts) and its building blocks.
+
 ### Low-level design drills
 
+The [low-level design chapter](low-level-design-drills.md) gives a 40-minute class-design routine and tested references for an event bus, a job scheduler with retry policies, and pluggable validation rules. Practise these three without a reference:
 - **Wallet/transfer service:** model immutable postings, currency/scaling, atomic transfer boundaries, idempotency keys, authorization, concurrency, and auditability. In-memory locks do not prove cross-process money-movement correctness.
 - **Structured logging pipeline:** separate event schema, redaction, sinks, and backpressure/drop policy. Bound buffers, define shutdown behavior, and avoid recursive logging on sink failure.
 - **LRU/TTL cache:** define expiry, eviction, time source, synchronization, ownership of mutable values, and actual per-operation complexity. Extend the [tested TTL reference](week-05-coding.md#7-lru-with-per-entry-ttl) only after writing the new contract.
@@ -78,7 +81,7 @@ Prepare truthful STAR+L answers: situation, task, action, result, lesson. State 
 6. How would you balance researcher speed, data correctness, platform cost, and entitlements?
 7. What would change your mind about the architecture you are defending?
 
-Use [Week 6](week-06-leadership.md) for incident roles, mentoring, decision memos, and final mock feedback. Aim for two architecture narratives and at least five reusable stories, always including the wrong-call story and, for a lead role, the people-leadership story.
+Use [Week 6](week-06-leadership.md) for incident roles, mentoring, decision memos, and final mock feedback, and the [behavioural starter](behavioral-starter.md) for the opening pitch, motivation questions, and short lead prompts (technical debt, delegation, estimation, disagreeing with your manager). Aim for two architecture narratives and at least five reusable stories, always including the wrong-call story and, for a lead role, the people-leadership story.
 
 ## Route checklists
 
