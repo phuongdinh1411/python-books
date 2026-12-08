@@ -273,6 +273,15 @@ class CacheTests(unittest.TestCase):
         self.assertIsNone(c.get("c", 9))
         self.assertEqual(c.get("a", 9), 1)
 
+    def test_ttl_insert_purges_only_when_full(self):
+        c = TTLLRUCache(3)
+        c.put("old", 0, now=0, ttl=1)
+        c.put("x", 1, now=5, ttl=100)            # not full: O(1), no sweep
+        self.assertEqual(len(c), 2)               # expired "old" not yet reclaimed
+        c.put("y", 2, now=5, ttl=100)
+        c.put("z", 3, now=5, ttl=100)            # full: sweep frees "old" instead of evicting x
+        self.assertEqual((len(c), c.get("x", 5)), (3, 1))
+
     def test_ttl_matches_model(self):
         rng = random.Random(6)
         c, model, now = TTLLRUCache(3), OrderedDict(), 0.0

@@ -161,8 +161,9 @@ Regulators require them for anyone with market access (e.g. SEC Rule 15c3-5 in t
 
 Then two behaviors that separate senior answers:
 
-- **Reject storms trip the kill switch** (`max_rejects_before_kill`). A strategy whose orders keep getting rejected is broken; stop it before it finds an order that *isn't* rejected.
+- **Reject storms trip the kill switch** (`max_rejects_before_kill`). A strategy whose orders keep getting rejected is broken; stop it before it finds an order that *isn't* rejected. Rate-limit rejects count too: a strategy that keeps hitting the throttle is treated as runaway. That's a policy choice; some firms count only per-order and position rejects.
 - **Killing returns the ids to cancel.** "Stop sending" and "pull everything resting" are two different actions, and you need both.
+- **A cancel releases the reservation, but not the position.** A fill can cross the cancel on the wire, so `on_fill` still applies fills to a cancelled order, up to the quantity it had left when cancelled (Chapter 7 §5's late-fill rule). That's also why the reference never reuses an order id.
 
 The checks must be **fast and on the hot path** (they're arithmetic on in-memory state), and their limits come from **configuration that is version-controlled, reviewed and audited**, because a wrong limit is as dangerous as a wrong line of code.
 

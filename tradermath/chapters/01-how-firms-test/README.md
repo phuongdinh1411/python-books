@@ -63,7 +63,7 @@ An auto-grader is a list of hidden inputs with expected outputs. Some are the ex
 
 **Exercise: translate the spec into tests.** Before coding, list 6–10 cases straight from the statement's wording. Each "if", "unless", "strictly", "at most" and "ties" usually maps to a hidden test.
 
-**Example of a spec trap:** "Parse `PUSH <int>` commands." Is `PUSH +5` valid? Python's `int("+5")` accepts it, and so does `int(" 5 ")`. If the spec's grammar is "optional `-` followed by digits", you have to check that yourself with a regex like `-?\d+`. **Implement the spec's grammar, not your language's.**
+**Example of a spec trap:** "Parse `PUSH <int>` commands." Is `PUSH +5` valid? Python's `int("+5")` accepts it, and so does `int(" 5 ")`. If the spec's grammar is "optional `-` followed by digits", you have to check that yourself with `re.fullmatch(r"-?[0-9]+", s)`. Note `[0-9]`, not `\d`: on `str` patterns `\d` matches any Unicode digit, so `"٣"` (Arabic-Indic three) passes, and `int("٣")` happily returns 3. And `fullmatch`, not `match` with `$`, because `$` also matches before a trailing newline. **Implement the spec's grammar, not your language's.**
 
 ---
 

@@ -154,6 +154,24 @@ class PreTradeRiskTests(unittest.TestCase):
         r.check(1, "B", 10, 100, 100, 0)
         with self.assertRaises(ValueError):
             r.on_fill(1, 11)
+        r.on_fill(1, 10)
+        with self.assertRaises(ValueError):                      # already fully filled
+            r.on_fill(1, 1)
+
+    def test_late_fill_after_cancel_moves_position(self):
+        r = self.risk()
+        r.check(1, "B", 10, 100, 100, 0)
+        r.on_fill(1, 4, exec_id="e1")
+        r.on_cancelled(1)                                        # cancel ack: 6 leaves released
+        self.assertNotIn(1, r.open_orders)
+        self.assertTrue(r.on_fill(1, 5, exec_id="e2"))           # crossed the cancel on the wire
+        self.assertEqual(r.position, 9)
+        self.assertFalse(r.on_fill(1, 5, exec_id="e2"))          # still idempotent
+        with self.assertRaises(ValueError):                      # only 1 lot was left at cancel
+            r.on_fill(1, 2, exec_id="e3")
+        with self.assertRaises(KeyError):                        # never-seen id is still an error
+            r.on_fill(99, 1)
+        self.assertEqual(r.check(1, "B", 1, 100, 100, 0)[1], "duplicate_id")  # ids never reused
 
     def test_rate_limit(self):
         r = PreTradeRisk(RiskLimits(orders_per_sec=1, order_burst=2))
@@ -187,6 +205,8 @@ class LatencyHistogramTests(unittest.TestCase):
             self.assertAlmostEqual(h.percentile(p), exact, delta=exact / 128 + 1, msg=p)
 
     def test_small_values_exact_and_merge(self):
+        with self.assertRaises(ValueError):
+            LatencyHistogram().percentile(101)
         a, b, both = LatencyHistogram(8), LatencyHistogram(8), LatencyHistogram(8)
         for v in range(8):
             a.record(v)

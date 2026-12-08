@@ -141,6 +141,11 @@ Evict the **least frequently used** key, and among equal frequencies the least r
 
 All operations are O(1). Policies to **state out loud**: does `put` on an existing key count as a use? (Here yes.) Does a miss return `None` or −1? (Here a default.)
 
+Two variants sit next to it, with the same API:
+
+- **`DLLLFUCache`** replaces each `OrderedDict` bucket with a hand-written doubly linked list per frequency, and keeps key, value and frequency in one node object. It's the version to write when `OrderedDict` is banned, or when you'll port it to C++/Java. In CPython it's usually slower, since every pointer swap is bytecode, not C. The module has a comment block comparing the two. It's fuzzed against the same naive LFU as `LFUCache`.
+- **`SimpleLFUCache`** uses a plain `set` per frequency, so ties within the lowest frequency are broken arbitrarily rather than by LRU. Use it only when the spec doesn't define tie-breaking; the test checks that the evicted key always has the minimum frequency.
+
 ### TTL + LRU (the classic extension)
 
 `TTLLRUCache` shows the decisions an extension forces you to make:
@@ -148,7 +153,7 @@ All operations are O(1). Policies to **state out loud**: does `put` on an existi
 - **Clock:** passed in as `now`, so tests are deterministic. Never call `time.time()` inside the data structure.
 - **Boundary:** expired when `now >= put_time + ttl`, and the tests check the exact boundary.
 - **Expired entries:** they're never a hit, never refresh recency, and are treated as absent on `put`.
-- **Reclamation:** lazy on access, plus a purge before eviction. The purge is O(n). Production code would keep a min-heap by expiry, which turns it into O(log n) per expired key.
+- **Reclamation:** lazy. `get` and `put` drop an expired entry when they touch it, and an insert into a *full* cache first sweeps all expired entries, so a live entry is never evicted while a dead one holds a slot. Inserts into a non-full cache stay O(1). The sweep is O(n); production code would keep a min-heap by expiry, which turns it into O(log n) per expired key. One consequence to state: `len()` can count expired entries that haven't been reclaimed yet.
 
 ### What they're really testing
 

@@ -47,6 +47,44 @@ class ReactiveDAGTests(unittest.TestCase):
         self.assertEqual(dag.set_input("x", 5), {})
         self.assertEqual(dag.eval_counts["y"], 1)
 
+    def test_failing_add_node_leaves_no_trace(self):
+        dag = ReactiveDAG()
+        dag.add_input("a", 1)
+        with self.assertRaises(ZeroDivisionError):
+            dag.add_node("b", ["a"], lambda a: 1 / 0)
+        self.assertEqual(dag.set_input("a", 2), {})        # no orphan downstream of a
+        self.assertEqual(dag.add_node("b", ["a"], lambda a: a * 10), 20)  # name is free
+
+    def test_failing_update_rolls_back_atomically(self):
+        dag = ReactiveDAG()
+        dag.add_input("spot", 100)
+        dag.add_node("left", ["spot"], lambda s: s + 1)
+        dag.add_node("right", ["spot"], lambda s: 1 / (s - 50))  # raises at spot == 50
+        dag.add_node("out", ["left", "right"], lambda a, b: a + b)
+        before = {n: dag.get(n) for n in ("spot", "left", "right", "out")}
+        with self.assertRaises(ZeroDivisionError):
+            dag.set_input("spot", 50)
+        self.assertEqual({n: dag.get(n) for n in before}, before)   # nothing half-updated
+        self.assertIn("out", dag.set_input("spot", 60))             # still usable
+
+        old = dag.get("out")
+        with self.assertRaises(ZeroDivisionError):
+            dag.rewire("out", ["left"], lambda a: a / 0)
+        self.assertEqual(dag.get("out"), old)
+        self.assertIn("out", dag.set_input("spot", 70))             # old wiring restored
+        self.assertEqual(dag.get("out"), 71 + 1 / 20)
+
+    def test_numpy_inputs_do_not_crash_change_detection(self):
+        import numpy as np
+        dag = ReactiveDAG()
+        dag.add_input("x", np.array([1.0, 2.0]))
+        dag.add_node("s", ["x"], lambda v: float(v.sum()))
+        self.assertEqual(dag.set_input("x", np.array([1.0, 3.0])), {"s": 4.0})
+        strict = ReactiveDAG(equals=lambda a, b: bool(np.array_equal(a, b)))
+        strict.add_input("x", np.array([1.0]))
+        strict.add_node("s", ["x"], lambda v: float(v.sum()))
+        self.assertEqual(strict.set_input("x", np.array([1.0])), {})  # custom equality skips no-ops
+
     def test_cycle_detection_and_removal_guards(self):
         dag = ReactiveDAG()
         dag.add_input("a", 1)

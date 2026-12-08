@@ -45,6 +45,11 @@ class FramerTests(unittest.TestCase):
 
 
 class FixTests(unittest.TestCase):
+    def test_readme_example_is_exact(self):
+        msg = build_fix([(35, "D"), (55, "XYZ"), (54, "1"), (38, "100"), (44, "50.25")])
+        self.assertEqual(msg.replace(b"\x01", b"|"),
+                         b"8=FIX.4.4|9=33|35=D|55=XYZ|54=1|38=100|44=50.25|10=077|")
+
     def test_roundtrip_and_validation(self):
         msg = build_fix([(35, "D"), (55, "XYZ"), (54, "1"), (38, "100"), (44, "50.25")])
         fields = parse_fix(msg)

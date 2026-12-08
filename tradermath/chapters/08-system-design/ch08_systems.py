@@ -1,6 +1,6 @@
 """Chapter 8 reference: small, testable cores of trading-infrastructure designs.
 
-Original teaching code (see chapters/08-system-design.md). Each class is the
+Original teaching code (see chapters/08-system-design/README.md). Each class is the
 "inner loop" of a component you'd draw on a whiteboard:
 
 * Sequencer + MatchingEngine: the sequenced-log pattern (deterministic core,
@@ -184,7 +184,13 @@ class PreTradeRisk:
     The order of checks matters: the cheapest, most absolute checks first
     (kill switch, rate limit), then per-order, then position-based.
     Returns (accepted, reason). Accepted orders reserve worst-case exposure until
-    they fill or are cancelled.
+    they fill or are cancelled. A cancelled order's leaves are kept in `_closed` so
+    a fill that crosses the cancel on the wire still moves the position (a late
+    fill is a real trade). Ids are therefore never reused; a production system
+    would expire `_closed` at end of day.
+
+    Every non-kill reject counts toward the kill switch, including rate-limit
+    rejects: a strategy that keeps hitting the throttle is treated as runaway.
     """
     limits: RiskLimits = field(default_factory=RiskLimits)
     position: int = 0
@@ -192,6 +198,7 @@ class PreTradeRisk:
     kill_reason: str = ""
     rejects: int = 0
     open_orders: dict[int, _Open] = field(default_factory=dict)
+    _closed: dict[int, _Open] = field(default_factory=dict)  # cancelled/filled: leaves at close
     _seen_exec_ids: set[str] = field(default_factory=set)
     _bucket: TokenBucket = field(init=False, repr=False)
 
@@ -221,7 +228,7 @@ class PreTradeRisk:
             return "killed"
         if not self._bucket.try_take(now):
             return "rate_limit"
-        if oid in self.open_orders:
+        if oid in self.open_orders or oid in self._closed:
             return "duplicate_id"
         if side not in ("B", "S") or qty <= 0 or price <= 0 or reference <= 0:
             return "invalid"
@@ -238,22 +245,27 @@ class PreTradeRisk:
         return None
 
     def on_fill(self, oid: int, qty: int, exec_id: str | None = None) -> bool:
-        """Apply a fill. If `exec_id` is supplied, duplicate reports are ignored (idempotent)."""
+        """Apply a fill. If `exec_id` is supplied, duplicate reports are ignored (idempotent).
+
+        Fills on a cancelled order (up to its leaves at cancel time) are applied to the
+        position: the cancel and the trade crossed on the wire. Unknown ids raise KeyError."""
         if exec_id is not None and exec_id in self._seen_exec_ids:
             return False
-        o = self.open_orders[oid]
+        live = oid in self.open_orders
+        o = self.open_orders[oid] if live else self._closed[oid]
         if qty <= 0 or qty > o.qty:
             raise ValueError("overfill" if qty > o.qty else "invalid fill qty")
         if exec_id is not None:
             self._seen_exec_ids.add(exec_id)
         self.position += qty if o.side == "B" else -qty
         o.qty -= qty
-        if o.qty == 0:
-            del self.open_orders[oid]
+        if live and o.qty == 0:
+            self._closed[oid] = self.open_orders.pop(oid)  # any further fill is an overfill
         return True
 
     def on_cancelled(self, oid: int) -> None:
-        self.open_orders.pop(oid, None)
+        if (o := self.open_orders.pop(oid, None)) is not None:
+            self._closed[oid] = o  # late fills may still arrive against these leaves
 
     def kill(self, reason: str) -> list[int]:
         """Stop new orders and return the ids to cancel. Reset is a manual, human action."""
@@ -309,6 +321,8 @@ class LatencyHistogram:
 
     def percentile(self, p: float) -> int:
         """Value at percentile p in [0, 100]: the bucket midpoint (the exact max for p100)."""
+        if not 0 <= p <= 100:
+            raise ValueError("percentile must be in [0, 100]")
         if not self.total:
             raise ValueError("empty histogram")
         rank = max(1, math.ceil(p / 100 * self.total))

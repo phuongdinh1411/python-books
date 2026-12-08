@@ -1,6 +1,6 @@
 """Chapter 10 reference: Senior/Lead SWE platform patterns at quant firms.
 
-Original teaching code (see chapters/10-lead-swe-quant-platform.md):
+Original teaching code (see chapters/10-lead-swe-quant-platform/README.md):
 
 * ReactiveDAG: glitch-free incremental calculation graph (pricing / risk fan-in).
   Diamond dependencies evaluate once per batch with consistent inputs.
@@ -23,6 +23,18 @@ class CycleError(ValueError):
     pass
 
 
+def _same(a: Any, b: Any) -> bool:
+    """Conservative change detection: True only when `a == b` is a plain truthy bool.
+    NumPy arrays / DataFrames (elementwise ==) and anything whose == raises count as
+    changed, so they always propagate instead of crashing the update."""
+    if a is b:
+        return True
+    try:
+        return bool(a == b)
+    except (TypeError, ValueError):
+        return False
+
+
 class ReactiveDAG:
     """Glitch-free incremental computation graph.
 
@@ -30,9 +42,18 @@ class ReactiveDAG:
     When one or more inputs change via `set_inputs`, only the affected downstream
     subgraph is recomputed, in topological order, so every affected node runs
     at most once (no intermediate "glitches" in diamond graphs).
+
+    Updates are atomic: if any node function raises during `add_node`, `rewire` or
+    `set_inputs`, every value (and, for `rewire`, the wiring) is rolled back before
+    the exception propagates. `eval_counts` still counts the calls that ran.
+
+    `equals(old, new)` decides whether an input really changed; the default treats
+    values with elementwise `==` (NumPy arrays) as changed. Pass e.g. a wrapper
+    around `np.array_equal` to skip no-op array updates.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, equals: Callable[[Any, Any], bool] = _same) -> None:
+        self._equals = equals
         self._deps: dict[str, tuple[str, ...]] = {}
         self._downstream: dict[str, set[str]] = {}
         self._fn: dict[str, Callable[..., Any] | None] = {}
@@ -65,27 +86,39 @@ class ReactiveDAG:
         # A new node has no downstream yet, so it can't close a cycle (and `name`
         # itself is unknown, so a self-dependency fails the unknown-dep check).
         dep_tuple = self._validated_deps(name, deps, check_cycles=False)
+        # Evaluate before registering anything, so a raising fn leaves no half-built node.
+        value = fn(*(self._values[d] for d in dep_tuple))
         self._deps[name] = dep_tuple
         self._downstream[name] = set()
         self._fn[name] = fn
-        self.eval_counts[name] = 0
+        self._values[name] = value
+        self.eval_counts[name] = 1
         for d in dep_tuple:
             self._downstream[d].add(name)
-        return self._eval_one(name)
+        return value
 
     def rewire(self, name: str, deps: Iterable[str], fn: Callable[..., Any]) -> Any:
         """Replace a computed node's dependencies/fn, rejecting cycles atomically."""
         if name not in self._deps or self._fn[name] is None:
             raise KeyError(f"computed node {name!r} not found")
         dep_tuple = self._validated_deps(name, deps, check_cycles=True)
-        for old_d in self._deps[name]:
-            self._downstream[old_d].discard(name)
-        self._deps[name] = dep_tuple
-        self._fn[name] = fn
-        for d in dep_tuple:
-            self._downstream[d].add(name)
-        self._propagate([name], include_roots=True)
+        old_deps, old_fn = self._deps[name], self._fn[name]
+        self._wire(name, old_deps, dep_tuple, fn)
+        try:
+            self._propagate([name], include_roots=True)
+        except BaseException:
+            self._wire(name, dep_tuple, old_deps, old_fn)  # values already rolled back
+            raise
         return self._values[name]
+
+    def _wire(self, name: str, old: tuple[str, ...], new: tuple[str, ...],
+              fn: Callable[..., Any] | None) -> None:
+        for d in old:
+            self._downstream[d].discard(name)
+        self._deps[name] = new
+        self._fn[name] = fn
+        for d in new:
+            self._downstream[d].add(name)
 
     def remove_node(self, name: str) -> None:
         if name not in self._deps:
@@ -111,13 +144,19 @@ class ReactiveDAG:
             if self._fn[name] is not None:
                 raise ValueError(f"{name!r} is a computed node, not an input")
         changed = []
+        old_inputs = {}
         for name, val in updates.items():
-            if self._values[name] != val:
+            if not self._equals(self._values[name], val):
+                old_inputs[name] = self._values[name]
                 self._values[name] = val
                 changed.append(name)
         if not changed:
             return {}
-        return self._propagate(changed, include_roots=False)
+        try:
+            return self._propagate(changed, include_roots=False)
+        except BaseException:
+            self._values.update(old_inputs)  # computed nodes were restored by _propagate
+            raise
 
     def _reaches(self, src: str, target: str) -> bool:
         seen = {src}
@@ -155,18 +194,24 @@ class ReactiveDAG:
         if not affected:
             return {}
 
-        # 2. Kahn topological order restricted to the affected subgraph
+        # 2. Kahn topological order restricted to the affected subgraph.
+        #    Remember the old values so a raising fn can't leave a half-updated graph.
+        before = {n: self._values[n] for n in affected}
         indeg = {n: len(set(self._deps[n]) & affected) for n in affected}
         ready = deque(sorted(n for n, deg in indeg.items() if deg == 0))
         updated: dict[str, Any] = {}
-        while ready:
-            n = ready.popleft()
-            updated[n] = self._eval_one(n)
-            for v in sorted(self._downstream[n]):
-                if v in indeg:
-                    indeg[v] -= 1
-                    if indeg[v] == 0:
-                        ready.append(v)
+        try:
+            while ready:
+                n = ready.popleft()
+                updated[n] = self._eval_one(n)
+                for v in sorted(self._downstream[n]):
+                    if v in indeg:
+                        indeg[v] -= 1
+                        if indeg[v] == 0:
+                            ready.append(v)
+        except BaseException:
+            self._values.update(before)
+            raise
         return updated
 
 

@@ -1,8 +1,8 @@
-# Chapter 10 — Lead & Senior SWE: Quant Platform, LLD & Architecture Leadership
+# Chapter 10 — Lead and Senior SWE: Quant Platform, Low-Level Design and Architecture Leadership
 
-**Not in the course outline.** Added specifically for **Lead / Senior Software Engineer** loops (non-quant roles: Platform, Risk/PnL, Data/Reference Infra, Research Systems, Trading Infrastructure).
+**Not in the course outline.** This chapter was added for **lead/senior software engineer** loops in non-quant roles: platform, risk/P&L, data and reference infrastructure, research systems, and trading infrastructure.
 
-While Chapter 8 focuses on low-latency execution paths (ticker plants, gateways, matching engines), most Python-heavy Senior/Lead SWE rounds at quant funds and prop firms spend just as much time on **risk/PnL aggregation, security masters, incremental computation engines, production Python internals, and leading engineering teams alongside quants.**
+Chapter 8 covers the low-latency execution path (ticker plants, gateways, matching engines). Python-heavy senior/lead rounds at quant funds and prop firms spend just as much time on **risk/P&L aggregation, security masters, incremental computation engines, production Python internals, and leading engineering teams that work alongside quants.**
 
 Reference code is in [`ch10_lead_swe.py`](ch10_lead_swe.py) and tests in [`test_ch10.py`](test_ch10.py).
 
@@ -12,13 +12,13 @@ uv run pytest chapters/10-lead-swe-quant-platform -v
 
 ---
 
-## 1. System Design E: Real-time risk and P&L aggregation at scale
+## 1. System design E: real-time risk and P&L aggregation at scale
 
-Chapter 8 §6 sketched positions and P&L in ten bullets. In a Lead SWE interview, this is often a **full 60-minute design round**.
+Chapter 8 §6 sketched positions and P&L in ten bullets. In a lead SWE interview, this is often a **full 60-minute design round**.
 
 **Prompt:** *"Design the firm-wide intraday Risk & P&L platform serving 150 traders/risk managers across 50 strategies, 20,000 instruments, and 100k fills/day, with live market ticks and options/derivatives Greeks."*
 
-### What interviewers test at Lead level
+### What interviewers test at lead level
 
 1. **Two clocks, two cadences:** fills arrive in bursts (source of truth for positions), market data arrives continuously (millions of ticks/s), and risk/Greeks models are CPU-heavy. You cannot recompute the whole portfolio on every tick.
 2. **Consistency boundaries:** state plainly what is **authoritative** (the fill ledger), what is **strictly real-time** (pre-trade risk inside the gateway), and what is **eventually consistent / conflated** (desk & firm P&L dashboards, 250 ms–1 s refresh).
@@ -48,12 +48,12 @@ market data (L1 / curves) ─► pricing & risk workers (sharded by underlying /
 - **Snapshot + delta protocol for UIs:** when a trader opens the screen, serve a snapshot tagged with `seq = N`, then stream conflated deltas with `seq > N`. If the client falls behind or reconnects, re-snapshot rather than buffering unbounded history.
 - **Conflation (`ConflatingMailbox`):** bound fan-out memory by *dirty keys*, not tick rate. A fast publisher never blocks on a slow browser tab.
 - **Sharding & stragglers:** shard pricing by underlying/instrument so one hot options chain doesn't starve cash equities. Keep a separate pool for slow exotic pricers so fast delta/PnL updates aren't head-of-line blocked.
-- **Start-of-day (SOD) & Corporate Actions:** intraday positions = `SOD official position (from clearing/accounting) + intraday fills`. Never reconstruct today's position by replaying 5 years of history at 9:29 a.m.
+- **Start of day (SOD) and corporate actions:** intraday positions = `SOD official position (from clearing/accounting) + intraday fills`. Never reconstruct today's position by replaying 5 years of history at 9:29 a.m.
 - **Reconciliation loop:** continuously compare gateway fills vs exchange drop copy intraday (alerts within seconds on missing/duplicate fills), and compare EOD positions vs clearing broker before next day's open.
 
 ---
 
-## 2. System Design F: Security master, symbology, and bitemporal data
+## 2. System design F: security master, symbology, and bitemporal data
 
 **Prompt:** *"Design the reference data / security master service used by both live trading and 10 years of historical backtests."*
 
@@ -77,7 +77,7 @@ Every reference fact (ticker mapping, split factor, index membership, sector cla
 Why both are mandatory:
 
 - **Live trading** asks: `valid_at = now, as_of = now`.
-- **Reproducible backtest** asks: `valid_at = t, as_of = t` (strictly what was known on date `t` — zero lookahead).
+- **Reproducible backtest** asks: `valid_at = t, as_of = t` (strictly what was known on date `t`, so zero lookahead).
 - **Research / accounting audit** asks: `valid_at = t, as_of = today` (best current truth about date `t`, including restatements).
 - **Append-only invariant:** never `UPDATE` a historical row in place. Appending a restatement with a newer `known_at` guarantees old backtests remain bit-for-bit reproducible.
 
@@ -90,7 +90,7 @@ Why both are mandatory:
 
 ## 3. Multi-part LLD beyond order books
 
-Order books (Chapter 7) are the #1 quant LLD round. Two other archetypes show up constantly for Senior/Lead SWEs:
+Order books (Chapter 7) are the #1 quant LLD round. Two other archetypes show up constantly for senior/lead SWEs:
 
 ### A. Reactive / incremental dependency DAG (`ReactiveDAG`)
 
@@ -98,10 +98,11 @@ Used in live pricing engines, Greeks/risk trees, and derived market-data calcula
 
 **Core requirements interviewers probe:**
 1. **Incremental propagation:** updating `spot` recomputes only downstream nodes, never unrelated subgraphs.
-2. **Glitch freedom:** in a diamond `A -> B`, `A -> C`, `(B, C) -> D`, changing `A` must evaluate `D` **once** after *both* `B` and `C` have updated — never twice with `(new_B, old_C)`. Solution: discover the affected subgraph, then evaluate in **topological order** (Kahn's algorithm).
+2. **Glitch freedom:** in a diamond `A -> B`, `A -> C`, `(B, C) -> D`, changing `A` must evaluate `D` **once** after *both* `B` and `C` have updated, never twice with `(new_B, old_C)`. Solution: discover the affected subgraph, then evaluate in **topological order** (Kahn's algorithm).
 3. **Batch updates:** `set_inputs({"spot": 110, "vol": 0.25})` triggers a single pass over the union of affected subgraphs.
 4. **Cycle rejection & atomic rewiring:** adding or changing a node's dependencies must check reachability *before* mutating the graph.
-5. **Extensions to expect:**
+5. **Atomic failure:** if a node function raises mid-update, roll back every value (and any rewiring) so the graph is never half-updated. The reference snapshots the affected nodes' values before evaluating. Inputs that are NumPy arrays need explicit change detection (`equals=`), because `old != new` is elementwise and has no single truth value.
+6. **Extensions to expect:**
    - **Cutoff / early stop:** if a node recomputes to the *same* value (e.g., a deep OTM option's intrinsic value stays `0.0`), don't propagate further down that branch.
    - **Error isolation:** if one pricer raises `ZeroDivisionError`, mark downstream nodes stale/errored without crashing sibling branches.
    - **Async / parallel levels:** nodes in the same topological wave with no inter-dependencies can execute concurrently.
@@ -119,11 +120,11 @@ Whenever a system fans out from fast producers to heterogeneous consumers, state
 
 ---
 
-## 4. Production Python & systems depth (Senior/Lead differentiators)
+## 4. Production Python and systems depth (what sets senior/lead candidates apart)
 
-Beyond basic `threading`/`asyncio` (Chapter 6), Lead/Senior SWE loops at Python-heavy quant firms dig into:
+Beyond basic `threading`/`asyncio` (Chapter 6), senior/lead SWE loops at Python-heavy quant firms dig into:
 
-### Serialization & IPC
+### Serialization and IPC
 
 - **`pickle` pitfalls:** slow, unsafe across untrusted boundaries, fragile across code versions, copies memory on every IPC hop.
 - **Zero-copy IPC on one host:** `multiprocessing.shared_memory.SharedMemory` + `memoryview` / NumPy `frombuffer` / Apache Arrow IPC lets 32 worker processes read a 10 GB feature matrix with zero serialization and one copy in RAM.
@@ -142,7 +143,7 @@ Beyond basic `threading`/`asyncio` (Chapter 6), Lead/Senior SWE loops at Python-
 | Hot-path logging overhead | Never format strings eagerly; pass structured fields to an async/ring-buffer writer off the critical path |
 | Dependency & numeric reproducibility | Pin exact wheel hashes (`uv.lock`), record `git_sha` + `data_version` + `numpy/blas` version on every backtest/prod artifact |
 
-### Storage & transactional correctness in OMS / post-trade ledgers
+### Storage and transactional correctness in OMS / post-trade ledgers
 
 - **Idempotency keys in SQL:** enforce `UNIQUE (venue, exec_id)` at the database layer so retries and reconnects cannot double-book fills even across process restarts.
 - **Transactional outbox:** when updating an order/position table *and* publishing an event to Kafka/NATS, write both in one DB transaction (state row + outbox row) and relay the outbox asynchronously. Eliminates the "DB committed, publish failed" split-brain.
@@ -154,7 +155,7 @@ Beyond basic `threading`/`asyncio` (Chapter 6), Lead/Senior SWE loops at Python-
 
 ### A. Zero-downtime migration of a live trading or risk system
 
-A classic Lead question: *"We have a 10-year-old monolith calculating firm risk. How do you migrate it to your new service without halting trading?"*
+A classic lead question: *"We have a 10-year-old monolith calculating firm risk. How do you migrate it to your new service without halting trading?"*
 
 1. **Freeze & characterize the contract:** capture real inputs and outputs from production first (don't trust documentation over live behavior).
 2. **Shadow / dark-launch:** feed the exact same production fills and ticks to the new service in read-only mode (no alerts/orders acted upon).
@@ -162,20 +163,20 @@ A classic Lead question: *"We have a 10-year-old monolith calculating firm risk.
 4. **Strangler cutover by blast radius:** migrate one low-risk desk/strategy/asset class first, keep instant rollback to the old path, expand only after N clean trading days.
 5. **Decommission:** delete the old path and feature flags promptly (Knight Capital lesson).
 
-### B. The Quant–SWE interface: building paved roads
+### B. The quant–SWE interface: building paved roads
 
-At quant firms, researchers write exploratory Python/notebooks fast; SWEs own production reliability. Poor Leads become either **ticket-takers** (rewriting every notebook by hand) or **gatekeepers** (saying "no" with heavy process). Strong Leads build **paved roads**:
+At quant firms, researchers write exploratory Python/notebooks fast; SWEs own production reliability. Weak leads become either **ticket-takers** (rewriting every notebook by hand) or **gatekeepers** (saying "no" with heavy process). Strong leads build **paved roads**:
 
 - **Shared typed SDKs** where point-in-time joins, universe filtering, and corporate-action adjustments are the default, so lookahead bias is *hard* to introduce accidentally.
 - **Backtest-to-prod parity:** the same feature/signal code runs in historical simulation and live trading via an identical event/data interface.
 - **Self-serve guardrails:** automated CI checks for causality (perturbing future inputs), determinism, memory/latency budgets, and shadow-mode dry runs before any alpha goes live.
-- **Speak the desk's language:** frame tech debt in terms of *research iteration speed*, *execution slippage*, or *operational risk*—not abstract cleanliness.
+- **Speak the desk's language:** frame tech debt in terms of *research iteration speed*, *execution slippage*, or *operational risk*, not abstract cleanliness.
 
 ---
 
 ## 6. RFC critique drill (30 min timed practice)
 
-Lead loops often hand you a flawed 1-page design doc and ask: *"What's wrong with this, ranked by severity?"* Read the proposal below and list the bugs **before** checking the answer key.
+Lead-level loops often hand you a flawed 1-page design doc and ask: *"What's wrong with this, ranked by severity?"* Read the proposal below and list the bugs **before** checking the answer key.
 
 > **RFC: Intraday Position & Risk Service v2**
 > 1. Each strategy publishes its own fills to Kafka topic `fills` partitioned randomly across 16 partitions.
@@ -201,14 +202,14 @@ Ranked highest-impact first:
 ## 7. Exercises
 
 1. **Value-cutoff optimization:** extend `ReactiveDAG` so if a computed node evaluates to the same value as before (`==`), its downstream children are *not* scheduled unless another parent changed. Test on `max(spot - 100, 0)` moving `spot` from `80` to `85`.
-2. **Error isolation in `ReactiveDAG`:** if a node raises during propagation, record a sentinel `ErrorValue(exc)` on it and its descendants without aborting unrelated branches.
+2. **Error isolation in `ReactiveDAG`:** instead of rolling back the whole update, record a sentinel `ErrorValue(exc)` on the failing node and its descendants without aborting unrelated branches.
 3. **Fast `BitemporalStore`:** replace the linear scan in `get()` with `bisect` over `known_at` (or an index by `valid_from`) and benchmark 100k restatements.
 4. **Zero-copy IPC benchmark:** pass a 100 MB NumPy array to 4 worker processes via `ProcessPoolExecutor` (pickled) vs `multiprocessing.shared_memory.SharedMemory`, and measure wall time and peak RSS.
 5. **Write an RFC:** draft a 1-page migration plan for replacing a legacy EOD P&L batch job with an intraday streaming P&L service (shadow diffing, tolerance rules, cutover criteria, rollback).
 
 ---
 
-## 8. Mock interview (60 min, Lead SWE bar)
+## 8. Mock interview (60 min, lead SWE bar)
 
 - **0–30 min (System Design):** *"Design the firm's intraday Risk & P&L platform (Design E)."* Expect push-backs on: stale market data during an exchange halt, slow options pricers blocking cash equity PnL, drop-copy mismatch mid-day, and reconciling SOD positions.
 - **30–50 min (Live LLD):** *"Implement the core incremental dependency graph that recalculates portfolio Greeks when one underlying spot moves, without redundant evaluations in a diamond graph. Now extend it to support batch updates of 50 spots at once."*

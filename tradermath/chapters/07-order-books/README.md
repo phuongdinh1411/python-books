@@ -135,15 +135,16 @@ The order book above is the **exchange's** view. A trading firm also runs an **o
    REJECTED ◄──┘   │  on_reject()            │ on_fill()  │ request_cancel()
                    └──────► REJECTED         ▼            ▼
                                      PARTIALLY_FILLED ─► PENDING_CANCEL
-                                          │  on_fill (all)      │ on_cancelled()
-                                          ▼                     ▼
-                                        FILLED              CANCELLED
+                                          │  on_fill (all)      │ on_cancelled()   │ on_cancel_reject()
+                                          ▼                     ▼                  ▼
+                                        FILLED              CANCELLED    back to NEW / PARTIALLY_FILLED
 ```
 
 Things that go wrong in real life, all handled and tested in `OMS`:
 
 - **Duplicate execution reports** (after a reconnect or replay). Store `exec_id`s and ignore repeats. Applying a fill must be **idempotent**.
 - **Late fill after a cancel request.** The cancel and a trade can cross on the wire. That fill is real: apply it and update position. Only a *cancelled ack* makes the order terminal.
+- **Cancel reject.** The exchange can refuse a cancel ("too late", unknown order). The order is still working, so `on_cancel_reject` puts it back to `NEW` or `PARTIALLY_FILLED`. Forgetting this leaves orders stuck in `PENDING_CANCEL`. If the order filled while the cancel was in flight, the reject changes nothing.
 - **Overfill.** The cumulative fill would exceed the order quantity. It's never legitimate, so raise loudly; it means a bug or a corrupted feed.
 - **Pre-trade risk:** max order size, plus a worst-case position check (current position + this order + every other live order on the same side all filling). Rejected orders never leave the building.
 - **Separation of concerns:** order state answers "what's the status of order X?", while the position ledger answers "what do we hold?". Only fills move the position. In bigger systems these are separate components fed by the same fill events.
@@ -180,7 +181,7 @@ The naive loop is O(P·N). Exercise 6 asks you to bring it to O(N log N) with so
 
 ## 7. Exercises
 
-Do these in your own file. Reuse `tests/test_orderbook.py`'s `NaiveBook` oracle trick: **for any matching change, extend the oracle too, then fuzz-compare.**
+Do these in your own file. Reuse the `NaiveBook` oracle trick from `test_orderbook.py`: **for any matching change, extend the oracle too, then fuzz-compare.**
 
 1. **Build it blind.** Implement `OrderBook.submit/cancel/amend/depth` from §1–§4 without reading `orderbook.py`. Point the tests at your module. *Target: 45 min.*
 2. **Self-trade prevention.** Add an `owner` field. An incoming order must not trade with a resting order from the same owner. Implement "cancel resting" mode (remove the resting order and keep matching). Then discuss "cancel incoming" and "cancel both".

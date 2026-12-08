@@ -143,7 +143,7 @@ class RingBuffer:
         self.size -= 1
         return x
 ```
-- **Know:** dynamic array amortized O(1) append (capacity doubling); Python lists hold *references*, not inline values.
+- **Know:** dynamic array amortized O(1) append (geometric growth; CPython grows lists by about 1.125× plus a constant, not 2×); Python lists hold *references*, not inline values.
 
 ### L9. Hash Maps From the Inside
 - **Idea:** hash → bucket index. Collisions are handled by **chaining** (a list per bucket) or **open addressing** (probe to the next slot; deletions need **tombstones**). Resize when the **load factor** (n / buckets) passes a threshold, giving amortized O(1).
@@ -227,16 +227,16 @@ class Framer:
 **Big idea:** the input constraints tell you which algorithm is intended. Then a handful of patterns cover most problems.
 
 ### L15. Reading the Constraints
-Rough guide for Python, assuming about 10⁷ simple operations per second:
+Rough guide for Python, assuming about 10⁷ simple operations per second (same as [Chapter 5 §1](../chapters/05-algorithms/README.md#1-reading-the-constraints-lesson-15)):
 
 | n up to | Target complexity | Typical technique |
 |---|---|---|
-| 10–12 | O(n!) | permutations |
-| 20–25 | O(2ⁿ) | subsets, bitmask DP |
-| 500 | O(n³) | triple loops, Floyd–Warshall |
-| 5·10³ | O(n²) | pairwise DP |
+| 10 | O(n!) | permutations, backtracking |
+| 20–25 | O(2ⁿ · n) | subsets, bitmask DP |
+| 300–500 | O(n³) | interval DP, Floyd–Warshall |
+| 3·10³–10⁴ | O(n²) | pairwise DP |
 | 10⁵–10⁶ | O(n log n) / O(n) | sort, heap, two pointers, prefix sums, hashing |
-| 10⁹+ | O(log n) / O(1) | binary search, math |
+| 10⁹+ (values) | O(log n) / O(√n) | binary search on the answer, math |
 
 ### L16. Windows, Prefixes and Monotonic Stacks
 - **Sliding window / two pointers:** longest or shortest subarray meeting a condition (works when the elements are non-negative). Rolling sums and means over prices.
@@ -452,7 +452,9 @@ class Book:
 
 ```python
 def clearing_price(bids, asks):
-    """bids/asks: list of (price, qty). Return (price, volume) maximizing volume."""
+    """bids/asks: list of (price, qty). Return (price, volume) maximizing volume.
+    Simplified: on a volume tie it keeps the lowest price. The tie-breaks above
+    (imbalance, then reference price) are in chapters/07-order-books/orderbook.py."""
     best = (None, 0)
     for p in sorted({p for p, _ in bids + asks}):
         demand = sum(q for bp, q in bids if bp >= p)

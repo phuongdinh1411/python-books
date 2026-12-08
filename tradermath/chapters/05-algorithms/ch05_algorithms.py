@@ -248,7 +248,11 @@ def lis_length(nums: list[int]) -> int:
 
 def count_compositions(n_parts: int, allowed: list[int], target: int) -> int:
     """Number of ordered sequences of exactly n_parts values from `allowed`
-    (repeats ok) summing to target. dp over (parts used, sum). O(n * target * |allowed|)."""
+    (repeats ok) summing to target. dp over (parts used, sum). O(n * target * |allowed|).
+    Values must be non-negative: the table only spans sums 0..target, which is only
+    safe when partial sums can never go above target and come back down."""
+    if n_parts < 0 or target < 0 or any(a < 0 for a in allowed):
+        raise ValueError("n_parts, target and allowed values must be non-negative")
     dp = [0] * (target + 1)
     dp[0] = 1
     for _ in range(n_parts):

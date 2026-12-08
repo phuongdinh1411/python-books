@@ -4,7 +4,7 @@ Each function or class follows the public statement at its URL (read
 2026-04-12): same name, signature, tie rules and return shapes. Only the
 standard library and numpy are used, matching the site's judge (CPython 3.12,
 numpy 2, pandas 2). These are independent solutions checked against the
-published examples and local oracles in tests/test_free.py, not the site's
+published examples and local oracles in practice/test_free.py, not the site's
 editorial code or hidden tests.
 
 Two problems both call their class ``RingBuffer`` on the site. Here the
@@ -517,7 +517,7 @@ class Position:
 def realized_pnl(trades: list[dict]) -> list[tuple[str, float]]:
     """https://www.tradermath.org/coding/problems/pnl-from-trade-blotter
 
-    Average-cost accounting via Position (below), which applies the
+    Average-cost accounting via Position (above), which applies the
     statement's weighted-average formula in the same operand order.
     """
     positions: dict[str, Position] = {}

@@ -22,7 +22,7 @@ Before you start, if the domain is new: **Part 0 of [guides/course-overview.md](
 |---|---|
 | [guides/course-overview.md](guides/course-overview.md) | One-file summary of all 33 lessons, glossary, 4-week plan and further reading. Good for revision the week before. |
 | [practice/README.md](practice/README.md) + [practice/tradermath_free.py](practice/tradermath_free.py) | The 34 free practice problems and tested solutions. Use the Order Books, Data Structures, Parsing, and Intervals sections for daily timed practice. |
-| [guides/sync-primitives.md](guides/sync-primitives.md), [guides/max-subarray-variants.md](guides/max-subarray-variants.md) | Cheatsheets referenced from Chapters 3, 5 and 6. |
+| [guides/sync-primitives.md](guides/sync-primitives.md), [guides/max-subarray-variants.md](guides/max-subarray-variants.md) | Cheatsheets referenced from Chapters 3, 5 and 6. Every max-subarray snippet is run against brute force by [`guides/test_max_subarray_variants.py`](guides/test_max_subarray_variants.py). |
 | [guides/tradermath-course.md](guides/tradermath-course.md) | Public course outline and access notes. |
 
 ## Related

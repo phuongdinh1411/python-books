@@ -205,6 +205,22 @@ class OMSTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             oms.on_fill("c1", "e3", 1, 50)
 
+    def test_cancel_reject_restores_working_state(self):
+        oms = OMS()
+        a = oms.new_order("a", "XYZ", B, 10, 50)
+        oms.on_ack("a")
+        oms.request_cancel("a")
+        oms.on_cancel_reject("a")                     # nothing filled: back to NEW
+        self.assertEqual((a.state, a.leaves), (State.NEW, 10))
+        oms.on_fill("a", "e1", 4, 50)
+        oms.request_cancel("a")
+        oms.on_cancel_reject("a")
+        self.assertEqual((a.state, a.leaves), (State.PARTIALLY_FILLED, 6))
+        self.assertTrue(oms.request_cancel("a"))      # can try again
+        oms.on_fill("a", "e2", 6, 50)                 # filled while the cancel was in flight
+        oms.on_cancel_reject("a")                     # "too late to cancel" must not revive it
+        self.assertEqual(a.state, State.FILLED)
+
     def test_overfill_and_full_fill(self):
         oms = OMS()
         oms.new_order("c1", "XYZ", S, 10, 50)

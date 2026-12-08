@@ -50,8 +50,10 @@ Points that separate good answers from great ones:
 FIX is the industry's text protocol for orders (and some market data): `tag=value` pairs separated by SOH (`\x01`).
 
 ```
-8=FIX.4.4|9=45|35=D|55=XYZ|54=1|38=100|44=50.25|10=123|     (| shown for SOH)
+8=FIX.4.4|9=33|35=D|55=XYZ|54=1|38=100|44=50.25|10=077|     (| shown for SOH)
 ```
+
+Those numbers are real: `build_fix([(35, "D"), (55, "XYZ"), (54, "1"), (38, "100"), (44, "50.25")])` produces exactly this message. BodyLength 33 counts the body bytes from `35=` through the SOH before `10=`, and CheckSum 077 is the byte sum of everything before `10=`, mod 256. Recomputing both by hand once is a good way to learn the rules.
 
 | Tag | Meaning | | Tag | Meaning |
 |---|---|---|---|---|

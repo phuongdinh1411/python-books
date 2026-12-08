@@ -111,7 +111,7 @@ def test_pnl_conservation(fs, mark):
     assert abs(b.total_pnl({"X": mark}) - (cash + b.positions["X"].qty * mark)) < 1e-6
 ```
 
-This is the same property as `test_pnl_conservation` in `tests/test_ch06.py`, which hand-rolls the random inputs. When the `hypothesis` version fails, it reports the *smallest* fill list that breaks the property, which is usually two or three fills.
+This is the same property as `test_pnl_conservation` in [`../06-quant-python/test_ch06.py`](../06-quant-python/test_ch06.py), which hand-rolls the random inputs. When the `hypothesis` version fails, it reports the *smallest* fill list that breaks the property, which is usually two or three fills.
 
 **What to say in an interview:** "The core is a pure, deterministic function of its inputs, so I test it with model-based random sequences and replay production logs before every release. Around it, I use deterministic simulation for the failure modes that are hard to reproduce: disconnects, duplicate fills, gaps."
 

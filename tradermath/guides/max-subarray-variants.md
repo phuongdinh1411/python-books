@@ -1,5 +1,7 @@
 # Maximum Subarray Sum — Problem Variants
 
+Every code block below is executed and checked against brute force by [`test_max_subarray_variants.py`](test_max_subarray_variants.py) (`uv run pytest guides`). §8–9 need `sortedcontainers` and are skipped without it.
+
 ---
 
 ## 1. Classic — Maximum Subarray Sum
@@ -24,13 +26,19 @@ def max_subarray(nums):
 > Array wraps around: subarray can span the end and the beginning.
 
 ```python
+def min_subarray(nums):
+    worst = cur = nums[0]
+    for x in nums[1:]:
+        cur   = min(x, cur + x)
+        worst = min(worst, cur)
+    return worst
+
 def max_circular(nums):
     total    = sum(nums)
     max_norm = max_subarray(nums)              # normal Kadane
-    min_sub  = min_subarray(nums)              # min middle = max wrap-around
-    max_wrap = total - min_sub
-    if max_wrap == 0:                          # all numbers negative
+    if max_norm < 0:                           # all negative: the wrap would be empty
         return max_norm
+    max_wrap = total - min_subarray(nums)      # removing the min middle = best wrap-around
     return max(max_norm, max_wrap)
 ```
 
@@ -159,8 +167,8 @@ def max_sum_mod_m(nums, m):
     best = cur = 0
     for x in nums:
         cur = (cur + x) % m
-        # want largest prefix[j] s.t. j < i and prefix[j] > cur
-        # then (cur - prefix[j]) % m = cur - prefix[j] + m
+        # want the smallest earlier prefix[j] with prefix[j] > cur;
+        # then (cur - prefix[j]) % m = cur - prefix[j] + m is as large as possible
         idx = prefix.bisect_right(cur)
         if idx < len(prefix):
             best = max(best, (cur - prefix[idx]) % m)
@@ -198,12 +206,15 @@ def max_sum_2d(matrix):
 
 ```python
 def count_max_subarrays(nums):
+    # cur = best sum of a subarray ending here; cur_count = how many achieve it
     best = cur = nums[0]
     count = cur_count = 1
     for x in nums[1:]:
-        if cur + x > x:
+        if cur > 0:                # extending is strictly better: same count
             cur += x
-        else:
+        elif cur == 0:             # extending ties with restarting: both count
+            cur = x;  cur_count += 1
+        else:                      # restarting is strictly better
             cur = x;  cur_count = 1
 
         if cur > best:

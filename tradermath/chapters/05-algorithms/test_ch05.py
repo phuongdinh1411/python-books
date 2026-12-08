@@ -173,6 +173,8 @@ class DP(unittest.TestCase):
             for t in range(8):
                 brute = sum(sum(c) == t for c in itertools.product([1, 2, 3], repeat=n))
                 self.assertEqual(count_compositions(n, [1, 2, 3], t), brute)
+        with self.assertRaises(ValueError):  # negatives would need sums outside 0..target
+            count_compositions(2, [-1, 2], 1)
 
 
 if __name__ == "__main__":

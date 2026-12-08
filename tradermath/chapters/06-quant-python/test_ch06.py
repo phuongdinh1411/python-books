@@ -11,7 +11,7 @@ import pandas as pd
 from ch06_quant import (
     EWMA,
     Blotter,
-    Counter,
+    LockedCounter,
     RollingMedian,
     RollingStats,
     Welford,
@@ -40,6 +40,11 @@ class Vectorising(unittest.TestCase):
             np.testing.assert_array_equal(np.isnan(cross_sectional_rank(x)), np.isnan(cross_sectional_rank_loop(x)))
             np.testing.assert_allclose(cross_sectional_rank(x), cross_sectional_rank_loop(x), equal_nan=True)
         np.testing.assert_allclose(cross_sectional_rank(np.array([[1.0, 1.0, 2.0]])), [[0, 0, 1]])
+        nan = np.nan
+        edge = np.array([[nan, nan, nan], [np.inf, -np.inf, 0.0], [5.0, nan, 5.0]])
+        np.testing.assert_allclose(cross_sectional_rank(edge), cross_sectional_rank_loop(edge), equal_nan=True)
+        np.testing.assert_allclose(cross_sectional_rank(np.array([[3.0], [nan]])), [[0.0], [nan]])
+        self.assertEqual(cross_sectional_rank(np.empty((0, 4))).shape, (0, 4))
 
     def test_zscore_is_causal(self):
         s = pd.Series([1.0, 2, 3, 4, 5, 6, 7, 8])
@@ -82,7 +87,9 @@ class BlotterTests(unittest.TestCase):
         b = Blotter()
         b.fill("e1", "X", 10, 100)
         b.fill("e2", "X", 10, 110)            # avg 105
-        b.fill("e2", "X", 10, 110)            # duplicate ignored
+        self.assertFalse(b.fill("e2", "X", 10, 110))   # exact resend ignored
+        with self.assertRaisesRegex(ValueError, "conflicting duplicate"):
+            b.fill("e2", "X", 10, 111)        # same id, different content: corruption
         b.fill("e3", "X", -5, 120, fee=1)     # realize 75, keep avg
         p = b.positions["X"]
         self.assertEqual((p.qty, p.avg_price, p.realized), (15, 105, 75))
@@ -108,6 +115,10 @@ class BlotterTests(unittest.TestCase):
 
 class MonteCarlo(unittest.TestCase):
     def test_estimators_cover_black_scholes(self):
+        self.assertAlmostEqual(bs_call(100, 90, 0.0, 0.25, 0.0), 10.0)   # expiry: intrinsic
+        self.assertAlmostEqual(bs_call(100, 105, 0.05, 0.0, 1.0), max(100 - 105 * math.exp(-0.05), 0))
+        with self.assertRaises(ValueError):
+            bs_call(100, 100, 0.0, 0.2, -1.0)
         args = {"S": 100, "K": 105, "r": 0.03, "sigma": 0.25, "T": 0.5}
         exact = bs_call(**args)
         ses = {}
@@ -174,6 +185,10 @@ class Streaming(unittest.TestCase):
                 self.assertAlmostEqual(rs.variance / exact, 1, places=6)
             self.assertEqual(med, float(np.median(xs[max(0, i - 6): i + 1])))
 
+    def test_rolling_median_rejects_bad_window(self):
+        with self.assertRaises(ValueError):
+            RollingMedian(0)
+
     def test_ewma_halflife(self):
         e = EWMA(halflife=10)
         e.update(0)
@@ -215,7 +230,7 @@ class Concurrency(unittest.TestCase):
         self.assertEqual(threading.active_count(), before)
 
     def test_locked_counter(self):
-        c = Counter()
+        c = LockedCounter()
 
         def hammer():
             for _ in range(10_000):

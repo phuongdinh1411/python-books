@@ -97,7 +97,7 @@ A **blotter** is the record of fills. From it you compute positions and P&L. `Bl
 
 Things to mention:
 
-- **Duplicates:** dedupe by `exec_id` (fills get resent).
+- **Duplicates:** dedupe by `exec_id` (fills get resent). An exact resend is ignored, but the same id with *different* content raises, because that's corruption, not a resend (the same rule as Chapter 4's `replay_positions`).
 - **Ordering:** process fills in *execution order per symbol*. Reordering changes realized P&L.
 - **FIFO lots** (tax/regulatory) give different realized P&L than average cost but the same total. Implement it with a deque of lots (an exercise).
 - **Rounding:** store exact values and round only for display.
@@ -193,7 +193,7 @@ In standard CPython, a Global Interpreter Lock lets only one thread execute Pyth
 
 The GIL protects the *interpreter's* internals, not *your* invariants:
 
-- `self.n += 1` is load, add, store. A thread switch can happen between them and lose updates. `Counter` uses a `Lock` (`test_locked_counter`).
+- `self.n += 1` is load, add, store. A thread switch can happen between them and lose updates. `LockedCounter` uses a `Lock` (`test_locked_counter`).
 - Check-then-act (`if k not in d: d[k] = make()`) races.
 - Updating two structures (e.g. a book's level and its id index) needs one lock around both.
 

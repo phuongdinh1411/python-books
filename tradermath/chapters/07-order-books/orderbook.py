@@ -1,6 +1,6 @@
 """Chapter 7 reference: a single-symbol limit order book, an OMS, and an auction.
 
-Original teaching code (see chapters/07-order-books.md). Conventions:
+Original teaching code (see chapters/07-order-books/README.md). Conventions:
 
 * Prices are positive integer ticks; quantities are positive integer lots.
 * Price-time priority: better price first, then earlier arrival.
@@ -307,6 +307,14 @@ class OMS:
         o = self.orders[client_id]
         if o.state not in TERMINAL:
             o.state = State.CANCELLED
+
+    def on_cancel_reject(self, client_id: str) -> None:
+        """The exchange refused our cancel (e.g. too late): the order is still working.
+        Restore the state it would have without the request. A reject that arrives after
+        the order went terminal (filled while the cancel was in flight) changes nothing."""
+        o = self.orders[client_id]
+        if o.state is State.PENDING_CANCEL:
+            o.state = State.PARTIALLY_FILLED if o.filled else State.NEW
 
     def on_fill(self, client_id: str, exec_id: str, qty: int, price: int) -> bool:
         """Apply a fill. Returns False for a duplicate report. Late fills after a cancel
