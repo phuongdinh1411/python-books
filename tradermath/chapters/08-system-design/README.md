@@ -2,13 +2,13 @@
 
 **Not in the course outline.** This chapter was added for **senior/lead software engineer** loops, where the design round often decides the level you're offered. It's original material written from general industry knowledge.
 
-Reference code is in [`../ch08_systems.py`](../ch08_systems.py) and tests in [`../tests/test_ch08.py`](../tests/test_ch08.py). The code is the testable *core* of each design: the part an interviewer asks you to write after the whiteboard.
+Reference code is in [`ch08_systems.py`](ch08_systems.py) and tests in [`test_ch08.py`](test_ch08.py). The code is the testable *core* of each design: the part an interviewer asks you to write after the whiteboard.
 
 ```bash
-uv run python -m unittest tests.test_ch08 -v
+uv run pytest chapters/08-system-design -v
 ```
 
-Related material in the sibling folder: [`../../worldquant-prep/week-03-ingestion-correctness.md`](../../worldquant-prep/week-03-ingestion-correctness.md) (bitemporal data, vendor ingestion) and [`../../worldquant-prep/week-04-distributed-global.md`](../../worldquant-prep/week-04-distributed-global.md) (research compute, multi-region). This chapter doesn't repeat them. It covers the *real-time* side: market data, orders, risk, positions.
+Related material in the sibling folder: [`../../../worldquant-prep/week-03-ingestion-correctness.md`](../../../worldquant-prep/week-03-ingestion-correctness.md) (bitemporal data, vendor ingestion) and [`../../../worldquant-prep/week-04-distributed-global.md`](../../../worldquant-prep/week-04-distributed-global.md) (research compute, multi-region). This chapter doesn't repeat them. It covers the *real-time* side: market data, orders, risk, positions.
 
 ---
 
@@ -180,7 +180,7 @@ The checks must be **fast and on the hot path** (they're arithmetic on in-memory
 
 **Prompt:** "Researchers need to query five years of tick data across all symbols. Design storage and access."
 
-The point-in-time and correction details are in [`week-03-ingestion-correctness.md`](../../worldquant-prep/week-03-ingestion-correctness.md). The core shape:
+The point-in-time and correction details are in [`week-03-ingestion-correctness.md`](../../../worldquant-prep/week-03-ingestion-correctness.md). The core shape:
 
 ```
 raw capture (immutable, never edited) ─► normalize (versioned code) ─► columnar files ─► query layer

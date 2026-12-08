@@ -95,7 +95,7 @@ What changed:
 
 - **A narrow public interface:** a few methods with clear contracts (e.g. `submit`, `cancel`, `best_bid`).
 - **One source of truth per fact.** If an order's quantity is stored in two places, one of them will become wrong. If you must index it twice (by id and by price level), share the *same object* and remove it through *one* code path.
-- **Explicit invariants**, checked in a debug method (`check_invariants()` in [`../orderbook.py`](../orderbook.py)).
+- **Explicit invariants**, checked in a debug method (`check_invariants()` in [`../07-order-books/orderbook.py`](../07-order-books/orderbook.py)).
 - **Separation of I/O from logic:** parse → pure core → format. The core is then trivial to test.
 - **Honest complexity:** include the output size (returning m results is Ω(m)), sorting, and copies (slicing makes a copy).
 

@@ -7,8 +7,8 @@ How to use this file:
 1. Read **Part 0** (domain primer) first. Everything else assumes those words.
 2. Skim each section's "Big idea" lines to see the whole shape in ~20 minutes.
 3. Then go lesson by lesson: understand the idea, type the mini example, try the "Practice" prompt.
-4. **The main path is [`chapters/`](chapters/README.md)**: full chapters per section, plus Chapters 8 (system design) and 9 (production and leadership), which were added for senior/lead software engineer loops and aren't in the course outline. This file is a summary and revision sheet.
-5. Detailed exercises and tested solutions also live in this folder: [`tradermath-reconstructed.md`](tradermath-reconstructed.md), [`tradermath-additions.md`](tradermath-additions.md), [`tradermath-coding-problems.md`](tradermath-coding-problems.md), [`tradermath_free.py`](tradermath_free.py).
+4. **The main path is [`../chapters/`](../chapters/README.md)**: full chapters per section, plus Chapters 8 (system design), 9 (production and leadership), and 10 (lead/senior SWE platform & LLD), which were added for senior/lead software engineer loops and aren't in the course outline. This file is a summary and revision sheet.
+5. Detailed exercises and tested solutions also live in this repo: [`../practice/README.md`](../practice/README.md), [`../practice/tradermath_free.py`](../practice/tradermath_free.py), [`../archive/tradermath-reconstructed.md`](../archive/tradermath-reconstructed.md), [`../archive/tradermath-additions.md`](../archive/tradermath-additions.md).
 
 ---
 
@@ -405,7 +405,7 @@ class RollingMean:
 
 **Big idea:** the signature quant-dev problem. If you can build a correct, efficient limit order book with cancels and amends, and explain it, you've covered the most commonly asked domain question.
 
-> **Deep dive:** [chapters/07-order-books.md](chapters/07-order-books.md)
+> **Deep dive:** [chapters/07-order-books/README.md](../chapters/07-order-books/README.md)
 
 ### L30. What an Order Book Really Is
 - Two sides: **bids** (buy orders, best = highest price) and **asks** (sell orders, best = lowest). Each **price level** holds a FIFO queue of orders.
@@ -518,7 +518,7 @@ def clearing_price(bids, asks):
 
 **Interview algorithms**
 - NeetCode 150 / LeetCode "Top Interview" lists; *Elements of Programming Interviews in Python*.
-- Tradermath's own free problems: summarized in [`tradermath-coding-problems.md`](tradermath-coding-problems.md), solved in [`tradermath_free.py`](tradermath_free.py).
+- Tradermath's own free problems: summarized in [`../practice/README.md`](../practice/README.md), solved in [`../practice/tradermath_free.py`](../practice/tradermath_free.py).
 
 **Python depth**
 - Luciano Ramalho, *Fluent Python* (2nd ed.): data model, iterators, concurrency.

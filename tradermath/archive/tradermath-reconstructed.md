@@ -1,26 +1,26 @@
 # SWE-first Python learning with quant applications
 
-This is an **independent learning guide**, organized around the 33 public lesson titles listed in [`tradermath-course.md`](tradermath-course.md). It is not recovered premium content, and none of its prose is advertised as actual Tradermath course text. Hiring formats, performance targets, APIs, and financial conventions below are local teaching choices.
+This is an **independent learning guide**, organized around the 33 public lesson titles listed in [`../guides/tradermath-course.md`](../guides/tradermath-course.md). It is not recovered premium content, and none of its prose is advertised as actual Tradermath course text. Hiring formats, performance targets, APIs, and financial conventions below are local teaching choices.
 
 The goal is dependable software engineering: contracts, invariants, tests, ownership, cancellation, numerical assumptions, and point-in-time evaluation. Market data and trading make useful application domains; they do not excuse unclear specifications.
 
 ## Files and status
 
-- [`tradermath-coding-problems.md`](tradermath-coding-problems.md): summaries of all 34 free Python problem statements, plus a title-only index of the 132 premium ones. A title is not a specification.
-- [`tradermath_free.py`](tradermath_free.py): solutions following those 34 published statements exactly (standard library + numpy, like the site's judge).
+- [`../practice/README.md`](../practice/README.md): summaries of all 34 free Python problem statements, plus a title-only index of the 132 premium ones. A title is not a specification.
+- [`../practice/tradermath_free.py`](../practice/tradermath_free.py): solutions following those 34 published statements exactly (standard library + numpy, like the site's judge).
 - [`tradermath-additions.md`](tradermath-additions.md): independent, explicitly specified projects and numerical examples, including seven previously missing Python-supported topics.
 - [`learning_examples.py`](learning_examples.py): executable standard-library reference implementations for local contracts.
 - [`systems_examples.py`](systems_examples.py): executable OS/OOP teaching simulations.
 - [`quant_examples.py`](quant_examples.py): executable numerical references with NumPy/pandas/SciPy and optional statsmodels.
-- [`printer.py`](printer.py), [`sync-primitives.md`](sync-primitives.md): the Condition handshake and synchronization guide.
-- [`tests/`](tests/): positive regressions, exhaustive small-case comparisons, and lifecycle tests. Passing these does not certify every catalogue problem or production performance.
+- [`printer.py`](printer.py), [`../guides/sync-primitives.md`](../guides/sync-primitives.md): the Condition handshake and synchronization guide.
+- [`test_learning.py`](test_learning.py), [`test_quant.py`](test_quant.py): positive regressions, exhaustive small-case comparisons, and lifecycle tests. Passing these does not certify every catalogue problem or production performance.
 
 **Status vocabulary:** a *prompt* leaves implementation to you; a *sketch* omits integration/policies; a *reference* is runnable and tested for specified cases. A deliberate bug is labelled as such and must not be copied as a reference. There is one reference implementation per topic, in the Python modules, rather than incompatible partial classes scattered across Markdown.
 
-Run from this directory:
+Run from the `tradermath/` directory:
 
 ```bash
-uv run python -m unittest discover -s tests -v
+uv run pytest archive -v
 ```
 
 Python 3.12+ is required; `pyproject.toml` declares numpy, pandas, scipy and statsmodels. `test_free.py` and `test_learning.py` need only numpy. Do not execute arbitrary Markdown with `exec()`; the tests import normal modules.
@@ -232,7 +232,7 @@ Ordinary iteration calls `iter(obj)` once per loop, then `next()` repeatedly unt
 
 ## 27. Threads, Processes and the GIL
 
-Read [`sync-primitives.md`](sync-primitives.md). In normal GIL-enabled CPython, ordinary built-in list operations do not imply corrupt internal list memory. A check-then-act sequence can still violate your application invariant. Free-threaded CPython and native extensions require their own guarantees.
+Read [`../guides/sync-primitives.md`](../guides/sync-primitives.md). In normal GIL-enabled CPython, ordinary built-in list operations do not imply corrupt internal list memory. A check-then-act sequence can still violate your application invariant. Free-threaded CPython and native extensions require their own guarantees.
 
 Use threads for suitable blocking I/O; processes can help Python CPU work but incur serialization/startup and memory costs. No unconditional speedup follows. A semaphore limits concurrent access but uses synchronization internally; it is not a Python-native lock-free atomic counter. A volatile-like flag is not a safe-publication protocol.
 

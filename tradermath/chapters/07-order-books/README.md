@@ -1,9 +1,9 @@
 # Chapter 7 — Order Books and Matching (deep dive)
 
-Original teaching material for the topics in Section 7 of the course outline (lessons 30–33). It isn't the course's text. The reference code is [`../orderbook.py`](../orderbook.py) and the tests are [`../tests/test_orderbook.py`](../tests/test_orderbook.py).
+Original teaching material for the topics in Section 7 of the course outline (lessons 30–33). It isn't the course's text. The reference code is [`orderbook.py`](orderbook.py) and the tests are [`test_orderbook.py`](test_orderbook.py).
 
 ```bash
-uv run python -m unittest tests.test_orderbook -v
+uv run pytest chapters/07-order-books -v
 ```
 
 **Plan for working through this chapter**

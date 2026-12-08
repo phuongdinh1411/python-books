@@ -2,9 +2,9 @@
 
 **Not in the course outline.** This chapter was added for **senior/lead software engineer** loops. Original material written from general industry knowledge.
 
-The general structure for leadership stories (STAR+L, evidence sheets, five story templates, RFC defense) is already in [`../../worldquant-prep/week-06-leadership.md`](../../worldquant-prep/week-06-leadership.md), and review drills are in [`../../worldquant-prep/code-review-drills.md`](../../worldquant-prep/code-review-drills.md). This chapter adds what's **specific to trading**: how production works when bugs cost money by the second, how the work is tested, and how leadership questions are framed at these firms.
+The general structure for leadership stories (STAR+L, evidence sheets, five story templates, RFC defense) is already in [`../../../worldquant-prep/week-06-leadership.md`](../../../worldquant-prep/week-06-leadership.md), and review drills are in [`../../../worldquant-prep/code-review-drills.md`](../../../worldquant-prep/code-review-drills.md). This chapter adds what's **specific to trading**: how production works when bugs cost money by the second, how the work is tested, and how leadership questions are framed at these firms.
 
-The small reference function for §2 is `reconcile` in [`../ch08_systems.py`](../ch08_systems.py).
+The small reference function for §2 is `reconcile` in [`../08-system-design/ch08_systems.py`](../08-system-design/ch08_systems.py).
 
 ---
 
@@ -119,7 +119,7 @@ This is the same property as `test_pnl_conservation` in `tests/test_ch06.py`, wh
 
 ## 4. The code-review round
 
-You get 150–300 lines and 30–45 minutes. Find the problems, **rank them by impact**, and propose fixes. Practice with [`../../worldquant-prep/code-review-drills.md`](../../worldquant-prep/code-review-drills.md).
+You get 150–300 lines and 30–45 minutes. Find the problems, **rank them by impact**, and propose fixes. Practice with [`../../../worldquant-prep/code-review-drills.md`](../../../worldquant-prep/code-review-drills.md).
 
 Ranking order, highest first:
 
@@ -136,7 +136,7 @@ How to present: *"The most serious issue is at line 42: a resent fill is applied
 
 ## 5. Leadership and behavioral questions, trading edition
 
-Use the STAR+L structure and story templates from [`week-06-leadership.md`](../../worldquant-prep/week-06-leadership.md). Prepare **5–6 stories** that between them cover the questions below. One story can answer several questions from different angles.
+Use the STAR+L structure and story templates from [`week-06-leadership.md`](../../../worldquant-prep/week-06-leadership.md). Prepare **5–6 stories** that between them cover the questions below. One story can answer several questions from different angles.
 
 ### Questions you should expect
 

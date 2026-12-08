@@ -1,13 +1,13 @@
 # Independent SWE/quant projects and corrected references
 
-This supplement contains **local teaching specifications**, not recovered Tradermath statements. Public title/URL metadata inspired the topics; premium contracts were unavailable. The complete Python-supported topic index is [`tradermath-coding-problems.md`](tradermath-coding-problems.md).
+This supplement contains **local teaching specifications**, not recovered Tradermath statements. Public title/URL metadata inspired the topics; premium contracts were unavailable. The complete Python-supported topic index is [`../practice/README.md`](../practice/README.md).
 
 The earlier duplicate, contradictory, and C++-only exercises have been replaced rather than retained as supposed solutions. Python cache/MMU simulations are included; C++ object layout, small-string storage, buddy allocator internals, stable native partition, and C++ syscall/lookup exercises are outside this learner path.
 
 **Reference** below means executable code in the named module with positive tests. **Prompt/sketch** means you must implement it and define the remaining policies. No claim is made that every indexed topic has a complete reference. See [`tradermath-reconstructed.md`](tradermath-reconstructed.md) for prerequisites and the 33-lesson sequence.
 
 ```bash
-uv run python -m unittest discover -s tests -v
+uv run pytest archive -v
 ```
 
 ## Seven previously missing Python-supported topics

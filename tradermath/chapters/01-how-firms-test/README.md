@@ -6,7 +6,7 @@ Original teaching material for the topics in Section 1 of the course outline (le
 
 ## 1. The online assessment funnel (lesson 1)
 
-> **Senior/lead track: skim §1–2.** Experienced hires often skip the online assessment or get it as a formality. The quirks list and hidden-test categories are still worth 10 minutes. Spend the saved time on §3–5 and Chapters 8–9. The senior loop is described in [Chapter 9 §1](09-production-and-leadership.md#1-what-a-seniorlead-loop-looks-like).
+> **Senior/lead track: skim §1–2.** Experienced hires often skip the online assessment or get it as a formality. The quirks list and hidden-test categories are still worth 10 minutes. Spend the saved time on §3–5 and Chapters 8–10. The senior loop is described in [Chapter 9 §1](../09-production-and-leadership/README.md#1-what-a-seniorlead-loop-looks-like).
 
 ### The typical pipeline
 
@@ -145,7 +145,7 @@ The interviewer takes your working solution and adds a requirement, live. It tes
 4. **Add tests** for the new behavior's boundaries.
 5. **State the new complexity.**
 
-The reference for a worked example is `TTLLRUCache` in [`../ch03_structures.py`](../ch03_structures.py). The explicit `now` argument is the design choice that makes it testable.
+The reference for a worked example is `TTLLRUCache` in [`../03-data-structures/ch03_structures.py`](../03-data-structures/ch03_structures.py). The explicit `now` argument is the design choice that makes it testable.
 
 ---
 

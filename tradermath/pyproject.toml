@@ -17,5 +17,15 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-pythonpath = ["."]
-testpaths = ["tests"]
+pythonpath = [
+    "chapters/03-data-structures",
+    "chapters/04-parsing-and-data-hygiene",
+    "chapters/05-algorithms",
+    "chapters/06-quant-python",
+    "chapters/07-order-books",
+    "chapters/08-system-design",
+    "chapters/10-lead-swe-quant-platform",
+    "practice",
+    "archive",
+]
+testpaths = ["chapters", "practice", "archive"]

@@ -4,10 +4,10 @@
 
 While Chapter 8 focuses on low-latency execution paths (ticker plants, gateways, matching engines), most Python-heavy Senior/Lead SWE rounds at quant funds and prop firms spend just as much time on **risk/PnL aggregation, security masters, incremental computation engines, production Python internals, and leading engineering teams alongside quants.**
 
-Reference code is in [`../ch10_lead_swe.py`](../ch10_lead_swe.py) and tests in [`../tests/test_ch10.py`](../tests/test_ch10.py).
+Reference code is in [`ch10_lead_swe.py`](ch10_lead_swe.py) and tests in [`test_ch10.py`](test_ch10.py).
 
 ```bash
-uv run pytest tests/test_ch10.py -v
+uv run pytest chapters/10-lead-swe-quant-platform -v
 ```
 
 ---

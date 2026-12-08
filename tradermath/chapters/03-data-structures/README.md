@@ -2,10 +2,10 @@
 
 Original teaching material for the topics in Section 3 of the course outline (lessons 8–11). It isn't the course's text.
 
-Reference code is in [`../ch03_structures.py`](../ch03_structures.py) and tests in [`../tests/test_ch03.py`](../tests/test_ch03.py). Every structure is fuzz-tested against a trivially correct model: a `deque`, a `dict`, or a brute-force LFU.
+Reference code is in [`ch03_structures.py`](ch03_structures.py) and tests in [`test_ch03.py`](test_ch03.py). Every structure is fuzz-tested against a trivially correct model: a `deque`, a `dict`, or a brute-force LFU.
 
 ```bash
-uv run python -m unittest tests.test_ch03 -v
+uv run pytest chapters/03-data-structures -v
 ```
 
 **Why "implement, not import"?** These structures are the inside of trading systems: ring buffers carry messages between threads, hash maps index orders by id, heaps track the best price and the next timer to fire, and caches hold reference data. Interviewers ask you to build them so they can see whether you understand **invariants** and **costs**, and so they can extend them live.
@@ -165,7 +165,7 @@ All operations are O(1). Policies to **state out loud**: does `put` on an existi
 3. **`OpenAddressMap` with quadratic probing.** Explain why a power-of-two capacity needs the triangular-number sequence (i(i+1)/2) to visit every slot.
 4. **Top-k most traded symbols** over a stream of (symbol, qty), with updates. Use `IndexedMinHeap` of size k plus a dict of totals. What happens when a symbol outside the heap overtakes one inside?
 5. **Timer wheel:** `schedule(id, fire_at)`, `cancel(id)`, `advance(now) -> fired ids`, using an indexed heap. Then implement a hashed timing wheel and compare.
-6. **Thread-safe ring buffer** with `threading.Condition`: `put` blocks when full, `get` blocks when empty, plus `close()`, which wakes everyone. (See [`../sync-primitives.md`](../sync-primitives.md).)
+6. **Thread-safe ring buffer** with `threading.Condition`: `put` blocks when full, `get` blocks when empty, plus `close()`, which wakes everyone. (See [`../../guides/sync-primitives.md`](../../guides/sync-primitives.md).)
 7. **LFU extension:** add `get_stale()`, which returns the key that would be evicted next without changing any state.
 
 ## Mock interview (45 min)

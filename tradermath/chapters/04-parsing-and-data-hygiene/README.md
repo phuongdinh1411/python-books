@@ -2,10 +2,10 @@
 
 Original teaching material for the topics in Section 4 of the course outline (lessons 12–14). It isn't the course's text.
 
-Reference code is in [`../ch04_feeds.py`](../ch04_feeds.py) and tests in [`../tests/test_ch04.py`](../tests/test_ch04.py).
+Reference code is in [`ch04_feeds.py`](ch04_feeds.py) and tests in [`test_ch04.py`](test_ch04.py).
 
 ```bash
-uv run python -m unittest tests.test_ch04 -v
+uv run pytest chapters/04-parsing-and-data-hygiene -v
 ```
 
 Market data arrives over the network as bytes: split arbitrarily, sometimes duplicated, sometimes reordered, sometimes lost, occasionally garbage. Strategies trust whatever the feed handler gives them. A bug here produces wrong trades *with confidence*, and that's why interviewers love these problems.

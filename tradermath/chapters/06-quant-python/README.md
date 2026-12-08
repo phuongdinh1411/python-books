@@ -2,10 +2,10 @@
 
 Original teaching material for the topics in Section 6 of the course outline (lessons 21–29). It isn't the course's text.
 
-Reference code is in [`../ch06_quant.py`](../ch06_quant.py) and tests in [`../tests/test_ch06.py`](../tests/test_ch06.py).
+Reference code is in [`ch06_quant.py`](ch06_quant.py) and tests in [`test_ch06.py`](test_ch06.py).
 
 ```bash
-uv run python -m unittest tests.test_ch06 -v
+uv run pytest chapters/06-quant-python -v
 ```
 
 This is the longest section because it covers two areas: **numerical/research Python** (lessons 21–25, 29) and **CPython runtime knowledge** (lessons 26–28).
@@ -204,7 +204,7 @@ The GIL protects the *interpreter's* internals, not *your* invariants:
 - **Exceptions:** capture them in the worker, signal the others, join, then **re-raise in the caller**. A thread that dies silently is a classic production incident.
 - Results keyed by input index restore the order.
 - **Deadlock avoidance:** acquire locks in a single global order, hold them briefly, and never call unknown code (callbacks) while holding a lock.
-- Primitives: `Lock`, `RLock`, `Condition`, `Semaphore`, `Event`, `Barrier`. See [`../sync-primitives.md`](../sync-primitives.md).
+- Primitives: `Lock`, `RLock`, `Condition`, `Semaphore`, `Event`, `Barrier`. See [`../../guides/sync-primitives.md`](../../guides/sync-primitives.md).
 
 ---
 

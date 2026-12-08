@@ -2,10 +2,10 @@
 
 Original teaching material for the topics in Section 5 of the course outline (lessons 15–20). It isn't the course's text.
 
-Reference code is in [`../ch05_algorithms.py`](../ch05_algorithms.py) and tests in [`../tests/test_ch05.py`](../tests/test_ch05.py). Every function is checked against brute force on hundreds of random small inputs.
+Reference code is in [`ch05_algorithms.py`](ch05_algorithms.py) and tests in [`test_ch05.py`](test_ch05.py). Every function is checked against brute force on hundreds of random small inputs.
 
 ```bash
-uv run python -m unittest tests.test_ch05 -v
+uv run pytest chapters/05-algorithms -v
 ```
 
 ---
