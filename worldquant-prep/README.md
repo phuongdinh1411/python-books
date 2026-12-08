@@ -4,6 +4,8 @@ This standalone guide expands the supplied **WorldQuant Senior/Lead Software Eng
 
 **Scope:** preparation for a Python/data-platform role in quantitative research. The source roadmap is a planning input, **not evidence of WorldQuant's internal architecture, scale, interview questions, or hiring criteria**. Confirm the actual job description and interview format with the recruiter. The workloads, SLAs, and budgets below are explicit practice assumptions, not company facts.
 
+> **Start here: [Senior plan](senior-plan.md).** If you work full-time and are preparing for the Senior Software Engineer (data/ETL platform) role in Hanoi or Ho Chi Minh City, follow the five-week, 10–12-hour-a-week plan. It is built from this guide's material, adds the [senior loop drills](senior-loop-drills.md) and [platform breadth](platform-breadth.md) that the job description calls for, and maps every JD line to practice. The routes below are for candidates with 20 hours a week. [`tradermath/`](../tradermath/README.md) is an optional appendix focused on trading technology.
+
 ## One curriculum, two routes
 
 - **Six-week platform sprint:** use the weekly chapters below if Python/backend/SQL fundamentals are already comfortable. Its [local checklist](interview-practice.md#six-week-platform-sprint) supplies matched coding and design practice.
@@ -47,6 +49,8 @@ The last column lists the deep exercises; timed pattern reps follow the [first-r
 - [Interview practice and tracking](interview-practice.md): recruiter questions, technical/SQL/design/leadership prompts, both route checklists, and one progress/mistake log.
 - [General system design](general-system-design.md): a 45-minute framework, estimation numbers, building blocks (load balancing, caching, replication, sharding, a tested consistent-hashing ring, queues, coordination, overload), and five worked prompts: market-data fan-out, a job scheduler, a rate limiter, a metrics pipeline, and alerting.
 - [Low-level design drills](low-level-design-drills.md): a class-design routine, SOLID in interview terms, and three tested designs (event bus, job scheduler with retry policies, pluggable validation rules), plus prompts to practise without a reference.
+- [Senior loop drills](senior-loop-drills.md): four timed rounds the job description implies, each with a rubric and reference answer: data modeling from a brief (tested SQLite schema), API design with versioning (tested signed keyset cursor), incident root cause from logs and metrics (tested publication gate), and turning an ambiguous request into a delivery plan.
+- [Platform breadth](platform-breadth.md): columnar/analytical stores and ClickHouse, Spark batch and streaming, CI/CD, Docker and infrastructure as code, observability and OpenTelemetry for pipelines, and a working method for AI coding agents.
 
 ### First round and application
 
@@ -61,6 +65,7 @@ The last column lists the deep exercises; timed pattern reps follow the [first-r
 - [pandas and NumPy drills](pandas-numpy-drills.md): grouped returns, rows-versus-time windows, cross-sectional ranks, `merge_asof`, bars, vectorizing loops, memory, and silent-correctness traps.
 - [Python craft drills](python-craft-drills.md): a retry decorator, an atomic-write context manager, a streaming generator pipeline, a validating descriptor, a `Money` value object, and a sequence-protocol `TimeSeries`.
 - [Code-review drills](code-review-drills.md): four realistic pull requests with planted bugs, answer keys ranked by severity, and tested fixes.
+- [Debugging labs](debugging-labs/README.md): four broken programs with production-style tickets (a slow query, a blocked event loop, memory growth, duplicate rows after retries). Each check fails until you fix the root cause and also rejects the common half-fix; reference fixes explain the diagnosis.
 
 | Drill set | Six-week sprint week | Foundation week | Time comes from |
 |---|---:|---:|---|
@@ -194,14 +199,20 @@ From the repository root:
 .venv/bin/python -m unittest discover -s tests -p 'test_worldquant_prep_examples.py' -v
 ```
 
-The harness runs 49 checks:
+The harness runs 52 checks:
 
 - the eleven labeled Python examples from the weekly guides, plus seven extended algorithm checks (including a randomized order-book oracle);
-- the ten craft and code-review reference solutions, the consistent-hashing ring, the three low-level design references, and the eight pandas/NumPy solutions;
+- the ten craft and code-review reference solutions, the consistent-hashing ring, the three low-level design references, the three senior-loop drill references, and the eight pandas/NumPy solutions;
 - the eight SQL drills, against their expected tables and against randomized plain-Python oracles;
 - a compile check of the four review snippets, plus six structure/link/inventory/standalone checks.
 
 Only the pandas/NumPy drills need more than the standard library. They use the project's pinned dependencies and are skipped if those are absent. The storage, 10 GB/2 GiB, and distributed deployment labs are separate, unexecuted exercises, not results established by this harness.
+
+A second harness checks the [debugging labs](debugging-labs/README.md): every broken lab must fail its checks and every reference solution must pass.
+
+```bash
+.venv/bin/python -m unittest discover -s tests -p 'test_debugging_labs.py' -v
+```
 
 ## Existing deep-dive material in this repository
 

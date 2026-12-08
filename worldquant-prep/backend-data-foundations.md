@@ -26,7 +26,7 @@ Backend/API delivery, PostgreSQL, Airflow, network/security, Linux, and role-dep
 | `catchup=False` vs "no backfills" | Stops automatic historical scheduling vs manual or explicit backfills remain possible |
 | TLS vs mTLS | The server is authenticated vs both peers are authenticated; neither grants dataset access |
 
-**Priority:** Must — Sections 2, 3, 4 · Should — 1, 5, 6 · Later — 7, unless the role asks for AI tooling
+**Priority:** Must — Sections 2, 3, 4 · Should — 1, 5, 6, 7 (Section 7's AI material is a JD requirement for the Senior SWE role; see [platform breadth](platform-breadth.md#5-working-with-ai-coding-agents))
 
 > **Say this in the interview:** "Delivery is at-least-once, so I make the effect idempotent: the outbox row commits with the business row, and consumers deduplicate by a stable event ID."
 
@@ -196,7 +196,7 @@ Track request latency/error rates and pool pressure, but also publication freshn
 
 ## 7. Role-dependent AI tooling and finance awareness
 
-Only allocate substantial AI/LLM preparation if the current role asks for it. Be able to explain a safe workflow: permitted synthetic inputs, least-privilege tools, human review for deployment/destructive actions, deterministic tests, secret/vendor-data boundaries, dependency verification, and an evaluation set for correctness. Model output is untrusted; generated code and retrieved instructions must not bypass those boundaries.
+Only allocate substantial AI/LLM *systems* preparation (building LLM features, evaluation pipelines) if the role asks for it. Working *alongside* AI coding agents is different: the Senior SWE job description lists it explicitly, so prepare the workflow and two true stories in [platform breadth, Section 5](platform-breadth.md#5-working-with-ai-coding-agents). Be able to explain a safe workflow: permitted synthetic inputs, least-privilege tools, human review for deployment/destructive actions, deterministic tests, secret/vendor-data boundaries, dependency verification, and an evaluation set for correctness. Model output is untrusted; generated code and retrieved instructions must not bypass those boundaries.
 
 For finance-aware engineering, explain alpha as a proposed signal, OHLCV and session calendars, look-ahead/survivorship bias, revisions, transaction costs, and the difference between research simulation and trade execution. Sharpe ratio and drawdown need return frequency, annualization, risk-free/cost assumptions, and an observation window. VaR is a model/quantile estimate, not a guaranteed maximum loss. You do not need to invent trading experience or profitable alphas. Use the [quant-coding companion](quant-research-coding.md) for concrete statistical contracts.
 

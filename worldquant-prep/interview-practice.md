@@ -56,7 +56,10 @@ Use a 40–45-minute practice framework: 5 minutes scope/contracts, 10 architect
 | Bounded research-job platform | Admission, hard isolation, fair share, skew, cancellation, retry fencing | Capacity arithmetic; one tenant must not starve all others |
 | Multi-region research-data access | Object/table/catalog boundaries, dependency order, readable paths, write authority | Failover sequence with lag, missing objects, and split-brain cases |
 | Reliable queue-backed API | Session/transaction ownership, idempotency key scope, duplicate attempts, deadlines | Crash-window table; distinguish delivery from business effect |
-| Freshness/quality observability | Source completeness, publication lag, quarantine/correction rates, ownership | Investigate a stale release while tasks remain green |
+| Freshness/quality observability | Source completeness, publication lag, quarantine/correction rates, ownership | Investigate a stale release while tasks remain green ([worked incident drill](senior-loop-drills.md#3-incident-root-cause-from-evidence)) |
+| Data model for vendor fundamentals | Internal identity, time-ranged identifiers, append-only revisions, cancels, DB-enforced constraints | [Drill 1](senior-loop-drills.md#1-data-modeling-from-a-brief): PIT query under ticker recycling and a cancel |
+| Dataset access API | Resources, release pinning, keyset cursors, async exports, versioning and deprecation, gRPC evolution | [Drill 2](senior-loop-drills.md#2-api-design-with-versioning): pages stay consistent while a new release lands |
+| "Make dataset onboarding faster" | Baseline, metric, thin slices, non-goals, team split, stakeholder updates | [Drill 4](senior-loop-drills.md#4-ambiguous-requirements-to-a-delivery-plan): one-page quarter plan |
 
 The [local DE system-design course](../data-engineering/11-system-design/README.md), [queue guide](../queues/README.md), and Weeks 1–4 provide the design knowledge. Numbers such as input volume and latency are practice assumptions; state them and calculate rather than inventing company scale.
 

@@ -28,6 +28,7 @@ DRILLS = [
     PREP / "code-review-drills.md",
     PREP / "general-system-design.md",
     PREP / "low-level-design-drills.md",
+    PREP / "senior-loop-drills.md",
 ]
 PANDAS_DRILLS = PREP / "pandas-numpy-drills.md"
 SQL_DRILLS = PREP / "sql-drills.md"
@@ -446,6 +447,7 @@ class WorldQuantPrepExamples(unittest.TestCase):
         self.assertEqual(counts["code-review-drills.md"], 4)
         self.assertEqual(counts["general-system-design.md"], 1)
         self.assertEqual(counts["low-level-design-drills.md"], 3)
+        self.assertEqual(counts["senior-loop-drills.md"], 3)
         self.assertEqual((len(PANDAS_SETUP), len(PANDAS_SOLUTIONS)), (1, 8))
 
     def test_review_snippets_compile(self):

@@ -2,7 +2,7 @@
 
 [Guide index](README.md) · [First-round coding](first-round-coding.md) · [General system design](general-system-design.md) · [Behavioural starter](behavioral-starter.md) · [Practice log](interview-practice.md#progress-tracker)
 
-The six- and eight-week routes assume 20 hours a week and contain far more material than anyone finishes. Use this page when the interview is close, when you can spare only a few hours a week, or when the role turns out to be a general senior/lead software-engineering position rather than a data-platform one. It reorders existing material; it adds no new curriculum.
+The six- and eight-week routes assume 20 hours a week and contain far more material than anyone finishes. Use this page when the interview is close, when you can spare only a few hours a week, or when the role turns out to be a general senior/lead software-engineering position rather than a data-platform one. It reorders existing material; it adds no new curriculum. With five weeks or more and 10–12 hours a week for the data-platform role, use the [senior plan](senior-plan.md) instead.
 
 ## In 60 seconds
 
@@ -23,7 +23,7 @@ Confirm these with the job description and the [recruiter questions](interview-p
 | Signal in the job description | Likely focus | Raise priority | Lower priority |
 |---|---|---|---|
 | APIs, services, web, React/Django/FastAPI, "platform for researchers" (for example BRAIN) | Backend / product engineering | [General system design](general-system-design.md), [backend chapter](backend-data-foundations.md), [low-level design](low-level-design-drills.md), networking fundamentals | Weeks 1 and 4 internals, quant statistics |
-| Data pipelines, Spark, Kafka, Airflow, Parquet, data quality | Data platform | Weeks 1 and 3, [SQL drills](sql-drills.md), [pandas/NumPy drills](pandas-numpy-drills.md) | Front-end and web topics |
+| Data pipelines, Spark, Kafka, Airflow, Parquet, data quality | Data platform | [Senior plan](senior-plan.md), Weeks 1 and 3, [SQL drills](sql-drills.md), [senior loop drills](senior-loop-drills.md) 1 and 3, [platform breadth](platform-breadth.md) | Front-end and web topics, trading-infrastructure chapters |
 | Distributed compute, Kubernetes, scheduling, HPC | Infrastructure | Week 4, [general prompt B](general-system-design.md#b-distributed-job-scheduler), OS fundamentals | pandas drills, quant statistics |
 | Low latency, C++, market data, trading systems | Trading technology | [General prompt A](general-system-design.md#a-real-time-market-data-distribution), the [order book](week-05-coding.md#9-limit-order-book-price-time-priority), OS and networking fundamentals; **check whether C++ is required**, which this guide does not cover | Lakehouse internals |
 | "Lead", "manage", "mentor", "hire" | Leadership scope | [Week 6](week-06-leadership.md) Stories 6 and 7, [behavioural starter](behavioral-starter.md) Section 4 | — |
@@ -41,7 +41,7 @@ About 20 hours a week. Each day has one coding block; the other blocks rotate.
 | 5–6 | Rows 7, 11, 12: trees, graphs, topological sort | Rapid-fire Sections 4–5; [design prompt B](general-system-design.md#b-distributed-job-scheduler) on paper, 45 minutes |
 | 7 | [Order book](week-05-coding.md#9-limit-order-book-price-time-priority) from a blank editor, then [LRU with TTL](week-05-coding.md#7-lru-with-per-entry-ttl) | Two Week 6 stories: the wrong call (Story 6) and an incident (Story 2) |
 | 8–9 | Rows 10, 16, 17: intervals, DP | Rapid-fire Section 6; [design prompt A or C](general-system-design.md#4-worked-prompts) |
-| 10 | [Code-review drills](code-review-drills.md) 1 and 2 | Three more stories, including the people story (Story 7); [lead prompts](behavioral-starter.md#4-senior-and-lead-prompts-with-answer-skeletons) |
+| 10 | [Code-review drills](code-review-drills.md) 1 and 2 | Three more stories, including the people story (Story 7); [lead prompts](behavioral-starter.md#4-senior-and-lead-prompts-with-answer-skeletons); for a data-platform role, [incident drill](senior-loop-drills.md#3-incident-root-cause-from-evidence) |
 | 11 | Re-solve every logged failure | [Low-level design drill 2](low-level-design-drills.md#2-job-scheduler-with-priorities-and-retry-policies) in 40 minutes |
 | 12 | Mock: two unseen mediums in 45 minutes | Mock: 45-minute system design with a friend, recorded |
 | 13 | Rows 6, 13 if time remains; otherwise more re-solves | Mock: behavioural, pitch plus four prompts; "why WorldQuant" |
