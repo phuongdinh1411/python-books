@@ -3,7 +3,15 @@ import random
 import unittest
 from collections import OrderedDict, deque
 
-from ch03_structures import IndexedMinHeap, LFUCache, OpenAddressMap, RingBuffer, TTLLRUCache
+from ch03_structures import (
+    IndexedMinHeap,
+    LFUCache,
+    LRUCache,
+    OpenAddressMap,
+    OrderedDictLRU,
+    RingBuffer,
+    TTLLRUCache,
+)
 
 
 class RingBufferTests(unittest.TestCase):
@@ -148,6 +156,52 @@ class NaiveLFU:
             del self.d[ev]
         self.d[k] = [v, 1, self.t]
         return ev
+
+
+class LRUTests(unittest.TestCase):
+    IMPLS = (LRUCache, OrderedDictLRU)
+
+    def test_against_ordereddict_model(self):
+        rng = random.Random(4)
+        for cls in self.IMPLS:
+            for cap in (1, 2, 5, 16):
+                c, model = cls(cap), OrderedDict()
+                for i in range(3000):
+                    k = rng.randrange(cap * 3)
+                    if rng.random() < 0.5:
+                        exp = model.get(k)
+                        if k in model:
+                            model.move_to_end(k)
+                        self.assertEqual(c.get(k), exp)
+                    else:
+                        model[k] = i
+                        model.move_to_end(k)
+                        if len(model) > cap:
+                            model.popitem(last=False)
+                        c.put(k, i)
+                    self.assertEqual(c.keys(), list(reversed(model)), cls.__name__)
+                    self.assertEqual(len(c), len(model))
+
+    def test_policies(self):
+        for cls in self.IMPLS:
+            with self.subTest(cls=cls.__name__):
+                c = cls(2)
+                c.put("a", 1)
+                c.put("b", 2)
+                c.put("a", 10)                 # update refreshes a, no eviction
+                self.assertEqual(len(c), 2)
+                self.assertIn("b", c)          # `in` must not refresh b
+                c.put("c", 3)                  # evicts b
+                self.assertNotIn("b", c)
+                self.assertEqual(c.get("a"), 10)
+                c.put("z", 0)
+                self.assertEqual(c.get("z", -1), 0)   # falsy value is a hit
+                self.assertEqual(c.get("b", -1), -1)  # miss returns default
+
+    def test_bad_capacity(self):
+        for cls in self.IMPLS:
+            with self.assertRaises(ValueError):
+                cls(0)
 
 
 class CacheTests(unittest.TestCase):

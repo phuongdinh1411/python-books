@@ -1,6 +1,7 @@
 """Chapter 3 reference: hand-built data structures (original teaching code).
 
-RingBuffer, OpenAddressMap, IndexedMinHeap, LFUCache, TTLLRUCache.
+RingBuffer, OpenAddressMap, IndexedMinHeap, LRUCache, OrderedDictLRU, LFUCache,
+TTLLRUCache.
 """
 from __future__ import annotations
 
@@ -242,6 +243,122 @@ class IndexedMinHeap:
 
 
 # --------------------------------------------------------------------------- caches
+
+_MISSING = object()
+
+
+class _Node:
+    __slots__ = ("key", "value", "prev", "next")
+
+    def __init__(self, key: Any, value: Any):
+        self.key = key
+        self.value = value
+        self.prev: _Node | None = None
+        self.next: _Node | None = None
+
+
+class LRUCache:
+    """Hash map key -> node, plus a doubly linked list ordered by recency. All ops O(1).
+
+    Layout:  head <-> [most recent] <-> ... <-> [least recent] <-> tail
+
+    head and tail are sentinels: every real node always has a non-None prev and
+    next, so unlink/push_front never special-case an empty list or the ends, and
+    the eviction victim is always tail.prev. get() and put() both count as a use;
+    `in` does not.
+    """
+
+    def __init__(self, capacity: int):
+        if capacity <= 0:
+            raise ValueError("capacity must be positive")
+        self.capacity = capacity
+        self._map: dict[Hashable, _Node] = {}
+        self._head = _Node(None, None)
+        self._tail = _Node(None, None)
+        self._head.next = self._tail
+        self._tail.prev = self._head
+
+    def _unlink(self, node: _Node) -> None:
+        node.prev.next = node.next
+        node.next.prev = node.prev
+
+    def _push_front(self, node: _Node) -> None:
+        node.prev = self._head
+        node.next = self._head.next
+        self._head.next.prev = node
+        self._head.next = node
+
+    def get(self, key: Hashable, default: Any = None) -> Any:
+        node = self._map.get(key)
+        if node is None:
+            return default
+        self._unlink(node)
+        self._push_front(node)
+        return node.value
+
+    def put(self, key: Hashable, value: Any) -> None:
+        node = self._map.get(key)
+        if node is not None:  # update: refresh recency, no eviction
+            node.value = value
+            self._unlink(node)
+            self._push_front(node)
+            return
+        if len(self._map) >= self.capacity:
+            lru = self._tail.prev
+            self._unlink(lru)
+            del self._map[lru.key]  # why each node stores its key
+        node = _Node(key, value)
+        self._map[key] = node
+        self._push_front(node)
+
+    def __contains__(self, key: Hashable) -> bool:
+        return key in self._map
+
+    def __len__(self) -> int:
+        return len(self._map)
+
+    def keys(self) -> list[Any]:
+        """Keys from most to least recently used."""
+        out, node = [], self._head.next
+        while node is not self._tail:
+            out.append(node.key)
+            node = node.next
+        return out
+
+
+class OrderedDictLRU:
+    """Same policy as LRUCache on OrderedDict (a dict + linked list in C).
+    OrderedDict order is least -> most recent: the end is the newest entry."""
+
+    def __init__(self, capacity: int):
+        if capacity <= 0:
+            raise ValueError("capacity must be positive")
+        self.capacity = capacity
+        self._d: OrderedDict[Hashable, Any] = OrderedDict()
+
+    def get(self, key: Hashable, default: Any = None) -> Any:
+        value = self._d.get(key, _MISSING)
+        if value is _MISSING:
+            return default
+        self._d.move_to_end(key)
+        return value
+
+    def put(self, key: Hashable, value: Any) -> None:
+        if key in self._d:
+            self._d.move_to_end(key)
+        self._d[key] = value
+        if len(self._d) > self.capacity:
+            self._d.popitem(last=False)
+
+    def __contains__(self, key: Hashable) -> bool:
+        return key in self._d
+
+    def __len__(self) -> int:
+        return len(self._d)
+
+    def keys(self) -> list[Any]:
+        """Keys from most to least recently used (matches LRUCache.keys)."""
+        return list(reversed(self._d))
 
 class LFUCache:
     """Evict the least frequently used key; ties -> least recently used.

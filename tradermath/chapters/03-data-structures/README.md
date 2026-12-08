@@ -129,7 +129,7 @@ The most common bug is forgetting to update `pos` in one swap path. The fuzz tes
 
 Evict the **least recently used** key. You need O(1) lookup (a hash map) and O(1) "move to most recent" and "remove the oldest" (a doubly linked list). `OrderedDict` is exactly that pairing: `move_to_end(key)` and `popitem(last=False)`.
 
-Be able to write the linked-list version by hand too. Some interviewers ban `OrderedDict`. Use sentinel head and tail nodes so you never special-case an empty list.
+Be able to write the linked-list version by hand too. Some interviewers ban `OrderedDict`. `LRUCache` is that version, and `OrderedDictLRU` is the stdlib one; both are fuzzed against the same `OrderedDict` model. Use sentinel head and tail nodes so every real node always has a non-`None` `prev` and `next`: unlink and push-front become unconditional, and the eviction victim is always `tail.prev`. (One sentinel in a circular list works too; CPython's `lru_cache` does that.)
 
 ### LFU
 
@@ -160,7 +160,7 @@ All operations are O(1). Policies to **state out loud**: does `put` on an existi
 
 ## Exercises
 
-1. **Linked-list LRU** with sentinel nodes, no `OrderedDict`. Fuzz it against `OrderedDict`.
+1. **Linked-list LRU** with sentinel nodes, no `OrderedDict`. Fuzz it against `OrderedDict`. Write it from scratch before reading `LRUCache`, then redo it with a single circular sentinel.
 2. **Chained hash map** with resize. Then measure the average chain length at load factors 0.5, 1 and 2, against the theory (≈ 1 + α/2 probes for a successful search).
 3. **`OpenAddressMap` with quadratic probing.** Explain why a power-of-two capacity needs the triangular-number sequence (i(i+1)/2) to visit every slot.
 4. **Top-k most traded symbols** over a stream of (symbol, qty), with updates. Use `IndexedMinHeap` of size k plus a dict of totals. What happens when a symbol outside the heap overtakes one inside?
