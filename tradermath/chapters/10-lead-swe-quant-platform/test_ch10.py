@@ -159,6 +159,67 @@ class BitemporalStoreTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             store.put("A", valid_from=2, known_at=9, value="v2")
 
+    def test_retraction_is_not_a_delisting(self):
+        store = BitemporalStore()
+        store.put("XYZ", valid_from=1, known_at=1, value="Tech")
+        store.put("XYZ", valid_from=5, known_at=5, value="Comm")   # bogus reclassification
+        store.retract("XYZ", valid_from=5, known_at=8)             # vendor cancels it
+
+        # Backtest as of day 6 still reproduces what was known then.
+        self.assertEqual(store.get("XYZ", valid_at=6, as_of=6), "Comm")
+        # After the cancel, day 6 falls back to the previous fact, not to "nothing".
+        self.assertEqual(store.get("XYZ", valid_at=6, as_of=8), "Tech")
+        self.assertEqual(store.history("XYZ", as_of=8), [(1, "Tech")])
+
+        # A delisting is a new fact with its own effective date.
+        store.put("XYZ", valid_from=9, known_at=9, value="DELISTED")
+        self.assertEqual(store.get("XYZ", valid_at=10, as_of=10), "DELISTED")
+        self.assertEqual(store.get("XYZ", valid_at=7, as_of=10), "Tech")
+
+        # Re-asserting after a retraction revives the point.
+        store.put("XYZ", valid_from=5, known_at=11, value="Comm")
+        self.assertEqual(store.get("XYZ", valid_at=6, as_of=11), "Comm")
+
+    def test_retracting_nothing_is_an_error(self):
+        store = BitemporalStore()
+        store.put("A", valid_from=1, known_at=1, value="v1")
+        with self.assertRaises(KeyError):
+            store.retract("A", valid_from=2, known_at=2)   # wrong valid_from
+        store.retract("A", valid_from=1, known_at=3)
+        with self.assertRaises(KeyError):
+            store.retract("A", valid_from=1, known_at=4)   # already retracted
+        self.assertIsNone(store.get("A", valid_at=5, as_of=5))
+
+    def test_random_against_brute_force(self):
+        rng = random.Random(7)
+        for _ in range(200):
+            store = BitemporalStore()
+            log = []  # (known_at, seq, valid_from, value or None for retraction)
+            known = 0
+            for seq in range(rng.randint(1, 25)):
+                known += rng.randint(0, 2)
+                vf = rng.randint(0, 6)
+                live = {}
+                for k, _, v, val in log:
+                    if k <= known:
+                        live[v] = val
+                if live.get(vf) is not None and rng.random() < 0.3:
+                    store.retract("K", vf, known)
+                    log.append((known, seq, vf, None))
+                else:
+                    val = rng.randint(0, 99)
+                    store.put("K", vf, known, val)
+                    log.append((known, seq, vf, val))
+            for as_of in range(known + 2):
+                latest = {}
+                for k, _, v, val in sorted(log):
+                    if k <= as_of:
+                        latest[v] = val
+                for valid_at in range(8):
+                    points = [v for v, val in latest.items() if val is not None and v <= valid_at]
+                    expected = latest[max(points)] if points else None
+                    self.assertEqual(store.get("K", valid_at, as_of), expected)
+
 
 class ConflatingMailboxTests(unittest.TestCase):
     def test_conflates_updates_and_preserves_fifo_key_order(self):

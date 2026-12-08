@@ -12,6 +12,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pytest>=8.0",
+    "sortedcontainers>=2.4",
 ]
 
 [tool.pytest.ini_options]

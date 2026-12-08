@@ -1,5 +1,7 @@
 # Chapter 8 — System Design for Trading Infrastructure
 
+> **Scope:** trading-technology roles only (ticker plants, gateways, low latency). For a data-platform/ETL role, use [`worldquant-prep/week-03-ingestion-correctness.md`](../../../worldquant-prep/week-03-ingestion-correctness.md) and [`worldquant-prep/general-system-design.md`](../../../worldquant-prep/general-system-design.md) instead; from this chapter only §2 (the sequenced log) and §5 (tick data store) transfer.
+
 **Not in the course outline.** This chapter was added for **senior/lead software engineer** loops, where the design round often decides the level you're offered. It's original material written from general industry knowledge.
 
 Reference code is in [`ch08_systems.py`](ch08_systems.py) and tests in [`test_ch08.py`](test_ch08.py). The code is the testable *core* of each design: the part an interviewer asks you to write after the whiteboard.

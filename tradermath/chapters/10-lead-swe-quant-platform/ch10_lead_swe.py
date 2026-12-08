@@ -218,6 +218,9 @@ class ReactiveDAG:
 # ------------------------------------------------------------------ bitemporal reference store
 
 
+_RETRACTED = object()  # tombstone: "the assertion at this valid_from was wrong"
+
+
 @dataclass(frozen=True, slots=True)
 class _BitemporalRecord:
     valid_from: Any
@@ -235,6 +238,14 @@ class BitemporalStore:
 
     `get(key, valid_at, as_of)` returns the value effective at `valid_at` using
     only records with `known_at <= as_of` — never leaking future restatements.
+
+    Two different "it's gone" events, which vendors send and pipelines often confuse:
+    * a *new fact* (delisting, sector removed): `put(key, valid_from=d, ..., value=DELISTED)`.
+      The key had a real value before `d` and a different one from `d` on.
+    * a *retraction* (vendor cancels a record that should never have existed):
+      `retract(key, valid_from, known_at)`. As of `known_at` and later, the fact at
+      `valid_from` is treated as never asserted, so the previous fact stays in effect.
+      Queries with `as_of < known_at` still see the original, so old backtests reproduce.
     """
 
     def __init__(self) -> None:
@@ -242,40 +253,46 @@ class BitemporalStore:
         self._last_known: dict[str, Any] = {}
         self._seq = 0
 
-    def put(self, key: str, valid_from: Any, known_at: Any, value: Any) -> None:
-        """Append a fact or restatement. `known_at` must be non-decreasing per key."""
+    def _append(self, key: str, valid_from: Any, known_at: Any, value: Any) -> None:
         if key in self._last_known and known_at < self._last_known[key]:
             raise ValueError(f"known_at went backwards for {key!r}: {known_at} < {self._last_known[key]}")
         self._seq += 1
         self._last_known[key] = known_at
         self._records.setdefault(key, []).append(_BitemporalRecord(valid_from, known_at, self._seq, value))
 
-    def get(self, key: str, valid_at: Any, as_of: Any, default: Any = None) -> Any:
-        """Return value effective at `valid_at`, as known at `as_of`."""
-        recs = self._records.get(key)
-        if not recs:
-            return default
-        best: _BitemporalRecord | None = None
-        for r in recs:
+    def put(self, key: str, valid_from: Any, known_at: Any, value: Any) -> None:
+        """Append a fact or restatement. `known_at` must be non-decreasing per key."""
+        self._append(key, valid_from, known_at, value)
+
+    def retract(self, key: str, valid_from: Any, known_at: Any) -> None:
+        """Append a tombstone cancelling the fact asserted at `valid_from`.
+
+        Raises KeyError if no live fact exists at `valid_from` as of `known_at`:
+        retracting nothing usually means the cancel references the wrong record."""
+        live = self._latest_per_valid_from(key, as_of=known_at)
+        if valid_from not in live:
+            raise KeyError(f"no live fact for {key!r} at valid_from={valid_from!r}")
+        self._append(key, valid_from, known_at, _RETRACTED)
+
+    def _latest_per_valid_from(self, key: str, as_of: Any) -> dict[Any, Any]:
+        """{valid_from: latest value known at `as_of`}, with retracted points removed."""
+        latest: dict[Any, Any] = {}
+        for r in self._records.get(key, ()):
             if r.known_at > as_of:
                 break  # records are appended in non-decreasing known_at order
-            if r.valid_from <= valid_at and (
-                best is None or (r.valid_from, r.known_at, r.seq) > (best.valid_from, best.known_at, best.seq)
-            ):
-                best = r
-        return default if best is None else best.value
+            latest[r.valid_from] = r.value  # later known_at (then later seq) wins
+        return {vf: v for vf, v in latest.items() if v is not _RETRACTED}
+
+    def get(self, key: str, valid_at: Any, as_of: Any, default: Any = None) -> Any:
+        """Return value effective at `valid_at`, as known at `as_of`."""
+        live = self._latest_per_valid_from(key, as_of)
+        best = max((vf for vf in live if vf <= valid_at), default=None)
+        return default if best is None else live[best]
 
     def history(self, key: str, as_of: Any) -> list[tuple[Any, Any]]:
         """Effective timeline [(valid_from, value), ...] as known at `as_of`."""
-        recs = self._records.get(key, [])
-        by_valid: dict[Any, _BitemporalRecord] = {}
-        for r in recs:
-            if r.known_at > as_of:
-                break
-            prev = by_valid.get(r.valid_from)
-            if prev is None or (r.known_at, r.seq) > (prev.known_at, prev.seq):
-                by_valid[r.valid_from] = r
-        return [(vf, by_valid[vf].value) for vf in sorted(by_valid)]
+        live = self._latest_per_valid_from(key, as_of)
+        return [(vf, live[vf]) for vf in sorted(live)]
 
 
 # ------------------------------------------------------------------ conflating slow-consumer mailbox

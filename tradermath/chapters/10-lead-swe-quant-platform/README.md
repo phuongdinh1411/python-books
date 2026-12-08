@@ -80,6 +80,7 @@ Why both are mandatory:
 - **Reproducible backtest** asks: `valid_at = t, as_of = t` (strictly what was known on date `t`, so zero lookahead).
 - **Research / accounting audit** asks: `valid_at = t, as_of = today` (best current truth about date `t`, including restatements).
 - **Append-only invariant:** never `UPDATE` a historical row in place. Appending a restatement with a newer `known_at` guarantees old backtests remain bit-for-bit reproducible.
+- **Retraction vs delisting:** vendors send both, and pipelines often treat them alike. A *delisting* is a new fact with its own effective date (`put(..., valid_from=d, value="DELISTED")`). A *retraction* (vendor cancel) says an earlier assertion never should have existed: `retract(key, valid_from, known_at)` appends a tombstone, so later queries fall back to the previous fact while `as_of < known_at` queries still see the original. Turning a cancel into `value = None` or a hard `DELETE` breaks one of those two guarantees.
 
 ### Operational controls
 

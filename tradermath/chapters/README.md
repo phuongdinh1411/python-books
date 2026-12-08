@@ -19,7 +19,18 @@ Each chapter from 3 on has: explanations → reference code → tests against br
 
 ## Which order to study in
 
-**Senior/lead software engineer (not quant):** the system design, platform LLD, production and behavioral rounds usually decide the level, so they come early.
+**Data-platform / ETL senior SWE (for example WorldQuant, Hanoi/HCMC): use [`../../worldquant-prep/senior-plan.md`](../../worldquant-prep/senior-plan.md) as the main plan.** Treat this folder as an appendix and take only:
+
+| Chapter | Take | Why |
+|---|---|---|
+| 3 Data structures | full | Coding-round fluency (heaps, LRU, intervals) |
+| 4 Parsing and data hygiene | full | Messy vendor input is the job |
+| 10 Lead/senior SWE | §2 security master, §4 storage/outbox, §5A shadow-diff migration, §6 RFC critique | Bitemporal reference data and migration are data-platform design topics |
+| 7 Order books | build once as a live-coding warm-up | A reported live-coding prompt; not a design topic for this role |
+| 5 Algorithms, `practice/` | timed problems | Extra reps beside the first-round core 75 |
+| 1, 2, 6, 8, 9 | skip unless the recruiter says the team is trading-facing | Trading-infrastructure scope |
+
+**Senior/lead software engineer for a trading-technology team:** the system design, platform LLD, production and behavioral rounds usually decide the level, so they come early.
 
 | Order | Chapter | Depth |
 |---|---|---|
