@@ -4,15 +4,17 @@ Two things live here: **interview-prep courses** (Python, data engineering, netw
 
 ## Interview Preparation Track (Senior SWE: Python + data engineering)
 
+**Preparing for an interview? Go to [quant-prep/README.md](quant-prep/README.md) first.** It picks one plan for your role and time; the courses below are the depth that plan links into.
+
 | Course | What it covers | Use it for |
 |---|---|---|
 | [Python Mastery](python-mastery/README.md) | Internals, concurrency, profiling, FastAPI, SQLAlchemy, pytest, mypy | Python depth questions and the API coding round |
 | [Data Engineering](data-engineering/README.md) | SQL, PostgreSQL, ETL/Airflow, Spark, Kafka, Delta, data system design | SQL rounds, pipeline design, financial data design |
 | [Network & Security](network-security/README.md) | TCP/HTTP/TLS, API design, auth (JWT/OAuth/mTLS), SSRF, webhooks | "How does it work underneath?" and security follow-ups |
 | [Queues](queues/README.md) | asyncio.Queue, Redis reliable queue, PostgreSQL `SKIP LOCKED` queue | Delivery guarantees, crash windows, idempotency |
-| [Senior/Lead Preparation — Integrated Guide](worldquant-prep/README.md) | Lakehouse, bounded-memory Python, point-in-time data, backend/SQL, distributed compute, quant coding, leadership | **Working senior engineer: start with the [five-week senior plan](worldquant-prep/senior-plan.md)** (10–12 h/week, mapped to the Senior SWE data-platform JD). With 20 h/week: the six-week platform sprint or the eight-week foundation route below. Not an employer interview rubric |
+| [Quant interview prep — start here](quant-prep/README.md) | Lakehouse, bounded-memory Python, point-in-time data, backend/SQL, distributed compute, quant coding, leadership; company-neutral [core](quant-prep/core/guide.md) plus per-company [overlays](quant-prep/overlays/README.md) | **Start with its [decision tree](quant-prep/README.md#2-pick-one-plan):** role × time available → exactly one plan (for a working senior engineer on a data-platform role, the [five-week senior plan](quant-prep/core/senior-plan.md)). Not an employer interview rubric |
 | [Trader math appendix](tradermath/README.md) | Order books, trading-system design, quant Python, practice problems | Trading-technology roles; for data-platform roles take only the chapters its [study order](tradermath/chapters/README.md#which-order-to-study-in) lists |
-| [AlgoMonster Quant SWE course, in Python](worldquant-prep/algomonster-quant-course/README.md) | Hot-path cost models, memory safety, data structures, threads, CPU/OS, networking, latency, trading systems, numerics and time; 66 lessons and 48 tested problem sets | Trading-technology and HFT-adjacent roles; for data-platform roles take only the modules its [study guide](worldquant-prep/algomonster-quant-course/README.md#how-to-study-it) prioritizes |
+| [AlgoMonster Quant SWE course, in Python](quant-prep/algomonster-quant-course/README.md) | Hot-path cost models, memory safety, data structures, threads, CPU/OS, networking, latency, trading systems, numerics and time; 66 lessons and 48 tested problem sets | Trading-technology and HFT-adjacent roles; for data-platform roles take only the modules its [study guide](quant-prep/algomonster-quant-course/README.md#how-to-study-it) prioritizes |
 
 **How to read the code.** Blocks starting with `# sketch` illustrate an idea and are not runnable alone. The queue guides and both capstones start with a **Status** note saying what was actually executed (e.g. against PostgreSQL 16, fakeredis, or PySpark + Delta) and what was not. Do not quote a guarantee from a sketch in an interview unless you can defend it.
 
@@ -22,7 +24,7 @@ Two things live here: **interview-prep courses** (Python, data engineering, netw
 
 The full courses add up to ~33 weeks. This route picks what matters for the interview. Adjust it to your interview date and confirmed format.
 
-This is the foundation route in the [standalone preparation guide](worldquant-prep/README.md#one-curriculum-two-routes). Its [local coding exercises](worldquant-prep/coding-exercises.md) and [practice/checklist/tracker hub](worldquant-prep/interview-practice.md) supply matched coding, design, and leadership work; the guide maps each week to deeper platform knowledge. If your foundations are already strong, choose the six-week platform sprint instead. Everything needed is in python-books, including the [first-round coding track](worldquant-prep/first-round-coding.md), [tested SQL, pandas, Python-craft, and code-review drills](worldquant-prep/README.md#hands-on-drills-with-tested-answers), and the [application kit](worldquant-prep/application-kit.md). Do not stack both schedules; the guide's 20-hour/week plan already includes timed coding reps.
+This is the foundation route in the [core preparation guide](quant-prep/core/guide.md#one-curriculum-two-routes); the [decision tree](quant-prep/README.md#2-pick-one-plan) tells you whether it is the right plan for you. Its [local coding exercises](quant-prep/core/coding-exercises.md) and [practice/checklist/tracker hub](quant-prep/core/interview-practice.md) supply matched coding, design, and leadership work; the guide maps each week to deeper platform knowledge. If your foundations are already strong, choose the six-week platform sprint instead. Everything needed is in python-books, including the [first-round coding track](quant-prep/core/first-round-coding.md), [tested SQL, pandas, Python-craft, and code-review drills](quant-prep/core/guide.md#hands-on-drills-with-tested-answers), and the [application kit](quant-prep/core/application-kit.md). Do not stack both schedules; the guide's 20-hour/week plan already includes timed coding reps.
 
 | Week | Focus | Read | You are ready when you can… |
 |---|---|---|---|

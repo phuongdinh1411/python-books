@@ -14,7 +14,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-LABS = ROOT / "worldquant-prep" / "debugging-labs"
+LABS = ROOT / "quant-prep" / "core" / "debugging-labs"
 LAB_DIRS = sorted(p for p in LABS.iterdir() if p.is_dir() and p.name[:2].isdigit())
 
 

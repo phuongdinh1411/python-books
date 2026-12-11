@@ -1,5 +1,7 @@
 # Quant firm interview prep (Python)
 
+> **Start page for all interview prep:** [`../quant-prep/README.md`](../quant-prep/README.md) picks one plan for your role and time, and says where this folder fits.
+
 > **Preparing for a data-platform / ETL role?** For that role this folder is an **appendix**. Take only the chapters listed under "Data-platform" in [chapters/README.md](chapters/README.md#which-order-to-study-in): 3, 4, selected sections of 10, the order book as a live-coding warm-up, and timed practice problems.
 >
 > This folder's main path targets **trading-technology** and quant-developer loops: order books, ticker plants, gateways, and real-time risk.
@@ -31,7 +33,7 @@ Before you start, if the domain is new: **Part 0 of [guides/course-overview.md](
 
 ## Running the tests
 
-From `tradermath/`:
+From the repository root, `make test-prep` runs these together with the other prep suites. From `tradermath/`:
 
 ```bash
 uv sync                                          # includes the dev group (pytest, sortedcontainers)
