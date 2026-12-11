@@ -1,172 +1,135 @@
-# Example Python Quant Interview Questions (20)
+# Python Quant Interview Question Bank (20)
 
-Source: Quantt, [Python Quant Interview Questions: 20 Real Examples 2026](https://www.quantt.co.uk/resources/python-quant-interview-questions) (1 June 2026). Copied here as example Python questions for practice. The source attributes the questions to recent Two Sigma, Citadel, XTX, AQR, and DE Shaw interviews. That claim comes from the source and has not been verified, and these are not known WorldQuant questions. Where the source answer is outdated or imprecise, a **Note** follows it.
+[Guide index](README.md) · [Coding question bank](quant-coding-interview-questions.md) · [pandas/NumPy drills](pandas-numpy-drills.md) · [Week 2 Python performance](week-02-python-performance.md)
 
-Companion set: [quant coding interview questions](quant-coding-interview-questions.md).
+Twenty Python-depth questions of the kind that public prep sites and candidate reports list for quant research and quant-developer roles: language semantics, NumPy and pandas internals, and concurrency/performance. The topics are standard; the wording and answers are original to this repository and written against **Python 3.12+, NumPy 2.5 and pandas 3.1** (see the [version matrix](README.md#environment-and-version-matrix)). None of them is a known question from any particular firm.
 
-## Why Python depth matters
+Every claim here is cheap to check. Run it (`timeit`, `np.shares_memory`, `sys.getsizeof`, `df.memory_usage(deep=True)`) rather than memorizing it.
 
-At banks and most hedge funds, Python interviews stop at "can you write clean Python and use pandas". At top quant firms the questions go deeper: NumPy broadcasting, pandas memory layout, vectorisation, the GIL, and writing Python that will not be the bottleneck in production research workflows.
+## What separates answers
 
-Short version:
-- **List vs tuple is a filter question.** Cover mutability, hashing, and intent. Tuples can be dict keys and lists cannot.
-- **NumPy is the real interview.** Broadcasting, views versus copies, and vectorisation separate people who use pandas from people who understand memory.
-- **GIL caveat.** CPU-bound threads do not parallelise well in CPython. Know process pools and native extensions.
+- **Semantics, not trivia.** "Tuples are immutable" is the start; hashability, intent and what immutability does *not* protect (a tuple holding a list) are the answer.
+- **Memory is the real NumPy/pandas topic.** Views versus copies, dtypes, contiguity and when a temporary array is allocated.
+- **Concurrency means choosing the primitive.** Threads, processes, asyncio, native code that releases the GIL, and what changes on free-threaded builds.
 
 ---
 
-## Section 1: Language fundamentals (1–7)
+## Section 1: Language (1–7)
 
-### 1. List vs tuple
+### 1. list or tuple?
 
-What's the difference between a list and a tuple? When would you choose each?
+**Answer:** a list is a mutable sequence; a tuple is immutable. Consequences: a tuple is hashable when all its elements are, so it can be a dict key or set member; it's slightly smaller and cheap to create; and it signals "fixed record" to the reader (`(symbol, price, qty)`), while a list signals "collection that grows". Immutability is shallow: `t = ([],)` can't be rebound element-wise, but `t[0].append(1)` works, and `hash(t)` then raises `TypeError`. For named records, prefer `NamedTuple` or a frozen `dataclass`.
 
-**Answer:** lists are mutable and tuples are immutable. Tuples have lower memory overhead and faster creation, and they can be dict keys if all their elements are hashable. Use tuples for fixed-structure, record-like data and lists for sequences you will modify.
-
-### 2. Mutable default arguments
+### 2. A mutable default argument
 
 ```python
-def f(x, lst=[]):
-    lst.append(x)
-    return lst
+def append_to(x, acc=[]):
+    acc.append(x)
+    return acc
 ```
 
-What's wrong with this? What do `f(1)` and then `f(2)` return?
+What do `append_to(1)` and then `append_to(2)` return?
 
-**Answer:** default values are evaluated once, when the function is defined, so both calls share one list. `f(1)` returns `[1]` and `f(2)` returns `[1, 2]`. Fix: default to `lst=None` and add `if lst is None: lst = []` in the body.
+**Answer:** `[1]` and then `[1, 2]`: defaults are evaluated once, when `def` runs, so every call that omits `acc` shares one list (it lives in `append_to.__defaults__`). Use `acc=None` and create the list inside. The same trap applies to `dict`, `set` and any mutable object, including dataclass fields, which is why `dataclasses.field(default_factory=list)` exists.
 
-### 3. List comprehension vs map
+### 3. Comprehension or `map`?
 
-Compare `[x**2 for x in range(1000)]` with `list(map(lambda x: x**2, range(1000)))`. Which is faster, and why?
+**Answer:** `[x * x for x in xs]` is usually faster than `list(map(lambda x: x * x, xs))`, because the lambda costs a Python function call per element while the comprehension evaluates the expression inline (and since 3.12 comprehensions are inlined into the enclosing function, PEP 709). With a built-in callable and no lambda, `map(int, strings)` is about even or slightly faster. If the difference matters, the loop belongs in NumPy or compiled code anyway. Measure with `timeit` on your interpreter.
 
-**Answer:** the comprehension is usually faster.
-1. The lambda adds a function call per element, while the comprehension's expression runs inline.
-2. Comprehensions have specialised bytecode (`LIST_APPEND`).
-3. With a built-in function and no lambda, `map` can be slightly faster (e.g. `map(int, strings)` vs `[int(x) for x in strings]`).
+### 4. How CPython frees memory
 
-### 4. Garbage collection
+**Answer:** reference counting frees most objects the moment their count hits zero. Objects that refer to each other (parent/child links, a closure referencing itself, exception tracebacks) keep each other's counts positive after the program drops them; the cyclic garbage collector finds and frees those unreachable groups. Collection passes cost time proportional to the tracked objects they examine, so programs that allocate many container objects can see pauses; `gc.freeze()` after start-up, fewer cycles (weak references, `__slots__`) or tuning thresholds are the usual remedies. Freed memory often stays in the allocator, so RSS need not fall.
 
-Python uses reference counting plus a cycle collector. What is a cycle here, and why is it special?
-
-**Answer:** a cycle is a group of objects that reference each other but are no longer reachable from the program. Reference counting alone cannot free them, because each object still has a positive count from the others. The cycle collector scans for them periodically and frees them. Detection is expensive, so code that creates many cycles (e.g. custom data structures with parent and child references) can see latency spikes from garbage collection.
-
-### 5. Decorators
-
-Write a decorator that times function execution.
+### 5. A timing decorator
 
 ```python
-import time
 import functools
+import time
 
-def timed(func):
-    @functools.wraps(func)
+def timed(fn):
+    @functools.wraps(fn)  # keep __name__, __doc__, __wrapped__
     def wrapper(*args, **kwargs):
         start = time.perf_counter()
-        result = func(*args, **kwargs)
-        elapsed = time.perf_counter() - start
-        print(f"{func.__name__} took {elapsed:.4f}s")
-        return result
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            print(f"{fn.__qualname__}: {time.perf_counter() - start:.6f}s")
     return wrapper
-
-@timed
-def slow_op():
-    time.sleep(0.5)
 ```
 
-`@functools.wraps` preserves the wrapped function's metadata (name, docstring, etc.).
+**Points to make:** `perf_counter`, not `time.time` (monotonic, high resolution); `try`/`finally` so failures are timed too; `functools.wraps` for introspection and stacking. In production, record to a metric or logger instead of printing. A decorator with arguments adds one more level (`def timed(label): def decorate(fn): ...`). For `async def` functions, the wrapper must itself be `async` and `await` the call.
 
-### 6. Context managers
+### 6. A context manager that restores state
 
-Write a context manager that temporarily changes the working directory.
+**Answer:** use `contextlib.contextmanager` with `try`/`finally` around the `yield`, so the old state is restored even when the body raises:
 
 ```python
 import os
 from contextlib import contextmanager
 
 @contextmanager
-def cwd(path):
-    old = os.getcwd()
+def working_directory(path):
+    previous = os.getcwd()
     os.chdir(path)
     try:
         yield
     finally:
-        os.chdir(old)
+        os.chdir(previous)
 ```
 
-`try`/`finally` restores the directory even when an exception is raised.
-
-**Note:** Python 3.11+ ships this as `contextlib.chdir`. The working directory is process-wide, so this is not thread-safe.
+Python 3.11+ ships this as `contextlib.chdir`. The working directory is process-wide state, so neither version is safe when other threads depend on it. A class-based manager (`__enter__`/`__exit__`) can inspect or suppress the exception through `__exit__`'s arguments; returning a true value suppresses it.
 
 ### 7. `*args` and `**kwargs`
 
-What's the difference?
-
-**Answer:** `*args` collects positional arguments into a tuple and `**kwargs` collects keyword arguments into a dict. Together they let a wrapper forward arguments: `def wrapper(*args, **kwargs): return inner(*args, **kwargs)`.
+**Answer:** in a definition, `*args` gathers extra positional arguments into a tuple and `**kwargs` gathers extra keyword arguments into a dict; at a call site, `*` and `**` unpack them again. Together they let wrappers forward any signature. Related syntax worth knowing: a bare `*` makes the following parameters keyword-only (`def order(*, qty, price)`), and `/` makes the preceding ones positional-only. Use them to keep public APIs unambiguous.
 
 ---
 
 ## Section 2: NumPy and pandas (8–14)
 
-### 8. Why is NumPy faster than pure Python for arithmetic?
+### 8. Why NumPy arithmetic beats a Python loop
 
-**Answer:**
-1. Vectorised operations run as C loops, not in the Python interpreter loop.
-2. Contiguous memory makes good use of the CPU cache.
-3. SIMD instructions (AVX, etc.) process several values per instruction.
-4. Elements are primitive C types (`int64`, `float64`) with no per-element Python object overhead.
+**Answer:** a Python loop pays interpreter dispatch, a type check and a boxed object per element. A NumPy ufunc runs one compiled loop over a contiguous buffer of raw `float64`/`int64` values: no per-element objects, good cache and prefetcher behaviour, and SIMD where the CPU supports it. The win shrinks or disappears when the array is tiny (call overhead dominates), when the data is `object` dtype, or when chained expressions allocate many large temporaries (use `out=` or in-place operators, or `numexpr`).
 
 ### 9. Broadcasting
 
-`a` has shape `(3, 1)` and `b` has shape `(1, 4)`. What is the shape of `a + b`?
+`a.shape == (3, 1)` and `b.shape == (1, 4)`. What is `(a + b).shape`?
 
-**Answer:** `(3, 4)`. NumPy compares dimensions from the right, and two dimensions are compatible if they are equal or one of them is 1. Size-1 dimensions are stretched virtually, without copying the inputs. The output is a new `(3, 4)` array.
+**Answer:** `(3, 4)`. Align shapes from the right; two dimensions are compatible if they're equal or one of them is 1, and a missing leading dimension counts as 1. Size-1 dimensions are repeated with stride 0, so the inputs aren't copied, but the result is a new full-size array. The common bug is the silent one: a `(n,)` array minus an `(n, 1)` array gives an `(n, n)` matrix, not an error.
 
-### 10. View vs copy
+### 10. View or copy?
 
-After `b = a[2:5]`, does modifying `b` modify `a`?
+**Answer (NumPy):** basic slicing (`a[2:5]`, `a[:, 0]`) returns a view sharing memory, so writes through it change `a`. Fancy indexing (`a[[2, 3, 4]]`) and boolean masks (`a[a > 0]`) return copies. `np.shares_memory(a, b)` settles it; `.copy()` makes independence explicit. A small view keeps the whole parent buffer alive.
 
-**Answer:** yes for NumPy arrays: basic slicing returns a view. Use `a[2:5].copy()` or `np.array(a[2:5])` to get a copy. Fancy and boolean indexing (`a[[2, 3, 4]]`, `a[a > 0]`) return copies. For pandas the behaviour is more complicated, which is why `SettingWithCopyWarning` exists.
+**Answer (pandas 3):** Copy-on-Write is the only mode. Every object derived from another (a column, a slice, a filtered frame) *behaves* as a copy; data is shared lazily and copied on the first write. Chained assignment such as `df[df.x > 0]["y"] = 1` never modifies `df`, and `SettingWithCopyWarning` no longer exists. Write `df.loc[df.x > 0, "y"] = 1`.
 
-**Note:** pandas 3.0 makes Copy-on-Write the default. Any object derived by indexing behaves like a copy, chained assignment never updates the original, and `SettingWithCopyWarning` is removed. Check `np.shares_memory(a, b)` when unsure.
+### 11. `.loc`, `.iloc` and `[]`
 
-### 11. Pandas indexing
+**Answer:** `.loc` selects by label (slices include the end label); `.iloc` selects by integer position (slices exclude the end, like Python). Plain `[]` is overloaded: a string or list of strings selects columns, a slice or boolean mask selects rows. Use `.loc`/`.iloc` in code that others read, especially with an integer index, where label and position are easy to confuse.
 
-What is the difference between `.loc`, `.iloc`, and bracket notation?
-
-**Answer:** `.loc[]` is label-based and `.iloc[]` is integer-position-based. Bracket notation depends on what you pass: a string selects a column and a slice selects rows. Use `.loc` and `.iloc` explicitly, and avoid brackets where the meaning is ambiguous.
-
-### 12. Vectorising a calculation
-
-Convert this loop to vectorised NumPy:
+### 12. Vectorize a loop
 
 ```python
-result = []
+notional = []
 for i in range(len(prices)):
-    result.append(prices[i] * volumes[i] / 100)
+    notional.append(prices[i] * qty[i] / 100)
 ```
 
-**Answer:** `result = prices * volumes / 100`. The multiply is element-wise and the scalar division broadcasts. For a million elements this is typically 50–100x faster than the loop.
+**Answer:** `notional = prices * qty / 100` on NumPy arrays (or Series aligned on the same index). Points to make: check the dtypes first (an `object` array makes the vectorized version slow as well); integer inputs multiply in `int64` and can overflow silently before the division; and in pandas, arithmetic aligns on the index, so two Series with different indexes produce NaNs rather than an error. Expect one to two orders of magnitude speed-up on large arrays; measure it.
 
-### 13. Memory layout
+### 13. Memory of a mixed-dtype DataFrame
 
-A DataFrame has 1M rows and 10 columns: 5 `float64` and 5 `object` (strings). What is the memory layout, and what does it mean for performance?
+1M rows: 5 `float64` columns and 5 string columns.
 
-**Answer:** pandas stores data in blocks grouped by dtype. The float columns share one contiguous 2-D block. Object columns hold pointers to separate Python objects, so every access goes through an extra indirection. Operations that span dtypes are slower. Use homogeneous dtypes where possible, such as `category` for strings with few unique values.
+**Answer:** the float columns hold 8 bytes per value (40 MB together), stored in contiguous NumPy blocks, typically one consolidated 2-D block per dtype. In pandas 3, string columns default to the dedicated `str` dtype, backed by PyArrow when it is installed: one contiguous buffer of characters plus offsets, far smaller and faster than the old `object` dtype, which held a pointer per value to a separate Python `str` object (~50+ bytes each). Low-cardinality strings (symbols, venues) are smaller still as `category`. Always check with `df.memory_usage(deep=True)`; without `deep=True`, object columns report only their pointers.
 
-**Note:** the source said each object column gets its own block. After consolidation, same-dtype object columns usually share one block. The real cost is the per-element Python objects. Check with `df.memory_usage(deep=True)`. pandas 3.0 also defaults string columns to a dedicated `str` dtype (PyArrow-backed when installed) instead of `object`.
+### 14. A slow `groupby` on 100M rows
 
-### 14. Group-by performance
-
-`df.groupby('symbol')['price'].mean()` is slow on a 100M-row DataFrame. How do you speed it up?
-
-**Answer:**
-1. Pre-sort by `symbol`, because grouping sorted keys is faster.
-2. Convert `symbol` to `category`, which reduces hashing cost.
-3. Use polars, which is much faster for large group-bys.
-4. Compute several aggregations in one pass (`.agg([...])`).
-5. Precompute and cache results for repeated queries.
-
-**Note:** passing `sort=False` skips sorting the output keys. With a categorical key, pass `observed=True` so unused categories do not appear in the result.
+**Answer:** measure first, then, in rough order of payoff:
+1. **Key dtype:** `category` (or integer codes) instead of strings, with `observed=True` so unused categories don't appear.
+2. **Do less:** select only the needed columns before grouping; `sort=False` if output order doesn't matter; compute several aggregations in one `.agg(...)` call; avoid `apply` with a Python function, which runs per group.
+3. **Engine:** Polars or DuckDB run multi-threaded, columnar group-bys and are often much faster at this size; out-of-core engines help when the data doesn't fit in memory.
+4. **Don't recompute:** cache or materialize aggregates that are queried repeatedly.
 
 ---
 
@@ -174,60 +137,46 @@ A DataFrame has 1M rows and 10 columns: 5 `float64` and 5 `object` (strings). Wh
 
 ### 15. The GIL
 
-What is the Global Interpreter Lock, and why does it matter?
+**Answer:** on the default CPython build, the global interpreter lock lets only one thread execute Python bytecode at a time. Threads still help I/O-bound work and native code that releases the GIL (many NumPy operations, compression, hashing); CPU-bound pure Python needs processes, or compiled code that releases the GIL (Numba with `nogil=True`, Cython `with nogil`, C extensions). The GIL makes single bytecodes atomic, not your invariants: `counter += 1` is a read-modify-write and can lose updates. Free-threaded builds (experimental in 3.13, officially supported but optional since 3.14) remove the GIL; extensions must opt in, and single-threaded code runs somewhat slower.
 
-**Answer:** in CPython the GIL lets only one thread execute Python bytecode at a time. CPU-bound code does not speed up with threads. I/O-bound code does, because blocking I/O releases the GIL. For CPU-bound parallelism, use `multiprocessing`, or Cython, Numba, or C extensions that release the GIL. NumPy releases it in many operations.
+### 16. asyncio or threads?
 
-**Note:** CPython 3.13+ has an optional free-threaded build (PEP 703). The default build still has the GIL.
+**Answer:** both suit I/O-bound work. asyncio scales to thousands of concurrent connections cheaply (a task is a small object, not an OS thread with its own stack), and cancellation and timeouts are structured (`TaskGroup`, `asyncio.timeout`). The price is that every call on the path must be non-blocking: one synchronous call (a blocking SDK, `time.sleep`, heavy CPU work) stalls every task on the loop. Wrap unavoidable blocking calls with `asyncio.to_thread`, and bound concurrency with a shared semaphore. Threads are simpler when you have tens of blocking calls and libraries that are only synchronous. See [debugging lab 2](debugging-labs/README.md).
 
-### 16. asyncio
+### 17. Numba for a hot numerical loop
 
-When should you use asyncio over threading?
+**Answer:** `@numba.njit` compiles a function to machine code through LLVM on first call, specialized to the argument types. Explicit loops over NumPy arrays and scalars can then run at C speed, often far faster than the Python loop. Limits: only a subset of Python and NumPy is supported (no pandas, limited object use); the first call pays compilation (`cache=True` stores it on disk); `parallel=True` with `prange` adds multi-core loops; `nogil=True` lets threads run it concurrently. Check whether plain vectorized NumPy already solves it before adding a compiler dependency.
 
-**Answer:** asyncio suits I/O-bound work with very high concurrency, such as thousands of connections. Threads are fine for tens of concurrent I/O operations. A coroutine costs about a kilobyte, while each thread reserves its own stack. The catch is that the whole code path must be async-aware. You can push sync code into an executor with `run_in_executor`, but heavy use of it defeats the purpose. Never block the event loop.
+### 18. When Cython
 
-### 17. Numba
+**Answer:** when you need compiled speed for code that Numba can't handle well (complex classes, string-heavy logic), when you are wrapping an existing C or C++ library, or when you want to type-annotate an existing Python module incrementally. It compiles to a C extension, so you take on a build step and per-platform wheels. For new bindings to C++, pybind11 or nanobind are common alternatives; for new compiled code, Rust with PyO3 is increasingly used.
 
-A numerical loop is the bottleneck. How does Numba help?
+### 19. A script uses 5 GB instead of 1 GB
 
-**Answer:** Numba JIT-compiles Python functions to machine code via LLVM, and numerical loops often speed up 100x or more. You add `@numba.njit` (equivalent to `@numba.jit(nopython=True)`). Trade-offs: only a subset of Python and NumPy is supported, and the first call pays the compile time (`cache=True` stores the compiled code on disk).
+**Answer:** reproduce on a smaller input and measure, separating *what Python allocates* from *what the process holds*:
+1. `tracemalloc` snapshots compared before and after the suspect phase show the allocation sites that grew.
+2. `memray` also records native allocations (NumPy, Arrow buffers) and draws flame graphs.
+3. Look for retention: an unbounded cache or dict keyed by something unique, lists accumulating results, a small view or slice pinning a large buffer, exceptions holding frames.
+4. In pandas, check `memory_usage(deep=True)`, `object` columns and intermediate copies; read in chunks or columns.
 
-### 18. Cython
+If RSS stays high after objects are freed, that may be allocator fragmentation rather than a leak. Practice: [debugging lab 3](debugging-labs/README.md).
 
-When is Cython useful?
+### 20. A pandas step takes minutes, not seconds
 
-**Answer:** when you need C-level speed for code too complex for Numba, and you want to migrate from Python gradually. Cython compiles Python with added type annotations to C. It is common in pricing libraries that need both Python integration and C performance, and for wrapping existing C and C++ libraries.
+**Answer:** profile it (`line_profiler`, or `py-spy` against a running process), then look for the usual causes:
+1. Row-wise Python: `iterrows`, `apply(axis=1)`, loops with `.loc` inside.
+2. `object` dtypes where numbers or `category` were intended.
+3. Growing a DataFrame in a loop (`concat` or `append` each iteration is quadratic); collect pieces in a list and `pd.concat` once.
+4. Unintended many-to-many merges that multiply rows; check row counts after every join (`validate="one_to_one"`).
+5. Repeated work that could be one vectorized or grouped operation, or a step that belongs in Polars/DuckDB/SQL.
 
-### 19. Memory profiling
-
-Your script uses 5 GB of RAM when you expected 1 GB. How do you investigate?
-
-**Answer:**
-1. `memory_profiler` for per-line memory usage.
-2. `pympler` for object size breakdowns.
-3. Look for unintended retention: circular references, caches that never evict, large default arguments.
-4. In pandas, check whether chained operations keep several copies of the same data alive.
-
-**Note:** `tracemalloc` (standard library) compares snapshots and points to allocation sites. `memray` also tracks native allocations, such as NumPy buffers.
-
-### 20. Why is my pandas operation slow?
-
-An operation that should take seconds takes minutes. How do you investigate?
-
-**Answer:**
-1. Check dtypes. A number stored as `object` is a common cause.
-2. Check for new DataFrames created in a loop. Concatenating in a loop is O(n²), so collect the parts in a list and call `pd.concat` once.
-3. Drop to NumPy where possible to avoid index overhead.
-4. Profile with `line_profiler` (`%lprun`) to see where the time goes.
-5. Consider polars or dask for very large data.
-
-**Note:** prefer `.to_numpy()` over `.values`. Also look for `.apply(axis=1)` and `iterrows()`, which run Python per row.
+Use `.to_numpy()` rather than `.values` when dropping to NumPy.
 
 ---
 
-## How to use these for this prep
+## How to use this bank
 
-- For top-tier quant research tracks, all 20 are fair game. For sell-side and most hedge funds, the source suggests focusing on Sections 1 and 2.
-- For this data-platform role, Sections 2 and 3 matter most: dtypes, views and copies, group-by cost, the GIL, and memory profiling.
-- Run each code snippet and check the claims yourself, e.g. time question 3 with `timeit` and verify question 10 with `np.shares_memory`.
+- **Data-platform roles:** Sections 2 and 3 carry the most weight (dtypes, views and copies, group-by cost, the GIL, memory diagnosis).
+- **Quant-research roles:** all three sections, with Section 2 at depth.
+- Answer aloud first, then verify one claim per question by running code.
 - Related local material: [pandas/NumPy drills](pandas-numpy-drills.md), [Python craft drills](python-craft-drills.md), [Week 2 Python performance](week-02-python-performance.md), and [rapid-fire fundamentals](rapid-fire-fundamentals.md).

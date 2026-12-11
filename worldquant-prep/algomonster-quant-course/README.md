@@ -27,7 +27,7 @@ algomonster-quant-course/
 |---|---:|---|
 | Lessons, free on the site | 11 | **Ported**: the lesson's model in my own words, with its C++ code translated to Python models and demos. |
 | Lessons, paywalled | 55 | **Reconstructed from the lesson title only.** The site serves these pages empty, so each file is my own principal-engineer write-up of what that interview topic should cover. These are not AlgoMonster's text, and their numbers are indicative, so check them against your hardware and toolchain. Every one starts with `Status: RECONSTRUCTED`. |
-| Problem sets | 48 | The course's end-of-module problems, the same statements as [algo.monster/quant-practice](https://algo.monster/quant-practice) (checked byte-for-byte). They were solved earlier in `algomonster-quant-practice/`, and that folder has been merged into this one. They're renumbered in course order, and *FX Rates and Arbitrage* moved from Module 9 to Module 10, where the course puts it. |
+| Problem sets | 48 | The course's end-of-module problems, which are the same set as [algo.monster/quant-practice](https://algo.monster/quant-practice). Each file links to its problem page and **restates the contract in condensed form in my own words** (input format, rules, output), enough to define `solve()`; the problem page is authoritative and holds the full statement. The solutions, approach notes and extra tests are original. They're renumbered in course order, and *FX Rates and Arbitrage* moved from Module 9 to Module 10, where the course puts it. |
 
 ## What each file contains
 
