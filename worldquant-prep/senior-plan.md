@@ -4,7 +4,7 @@
 
 **Start here** if you are preparing for a senior data-platform/ETL role such as WorldQuant's *Senior Software Engineer* (Hanoi or Ho Chi Minh City), you have a full-time job, and you have 8+ years of experience. This is the default plan. The six- and eight-week routes in the [guide index](README.md#one-curriculum-two-routes) remain available if you have 20 hours a week. The [short paths](minimal-path.md) are for when the interview is under three weeks away.
 
-The plan follows the job description's emphasis: data and ETL systems, schema design and SQL, APIs, system design, production debugging, engineering practice, and leadership with AI tooling. Trading-infrastructure material in [`tradermath/`](../tradermath/README.md) is optional for this role; take only what the [tradermath data-platform order](../tradermath/chapters/README.md#which-order-to-study-in) lists.
+The plan follows the job description's emphasis: data and ETL systems, schema design and SQL, APIs, system design, production debugging, engineering practice, and leadership with AI tooling. Trading-infrastructure material in [`algomonster-quant-course/`](algomonster-quant-course/README.md) is optional for this role; take only what its [data-platform priorities](algomonster-quant-course/README.md#how-to-study-it) list.
 
 ## In 60 seconds
 
