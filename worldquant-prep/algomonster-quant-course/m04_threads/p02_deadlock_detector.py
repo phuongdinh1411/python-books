@@ -7,8 +7,8 @@ Problem
 Build a lock-order graph from a finished trace and find *potential* deadlocks.
 
     T ACQUIRE m     add the edge h -> m for EVERY mutex h that T holds now
-                    (reading chosen here: re-acquiring a held m adds no
-                    self-edge, so CHECK and ORDER agree)
+                    (the trace never re-acquires a held mutex; if it did,
+                    the code adds no self-edge, so CHECK and ORDER agree)
     T RELEASE m     drop m from T's held set (edges are never removed)
     CHECK           the shortest cycle, ties broken by the lexicographically
                     smallest list, written from its smallest name:

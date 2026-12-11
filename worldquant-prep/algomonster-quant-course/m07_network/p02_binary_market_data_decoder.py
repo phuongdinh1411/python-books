@@ -13,9 +13,10 @@ seq u32. Then `count` messages, each type u8, length u16, body[length]:
     other types:    SKIP type (step over 3 + length bytes)
 
 Prints `PACKET seq count` and one line per message. A message that doesn't
-fit in the remaining bytes prints TRUNCATED and stops the packet (reading
-chosen here: so does a known type whose length is below its fixed body size,
-instead of decoding the next message's bytes); a packet
+fit in the remaining bytes prints TRUNCATED and stops the packet (the
+statement guarantees a known type's length is never below its body size; the
+code still treats that as TRUNCATED defensively, instead of decoding the next
+message's bytes); a packet
 under 6 bytes prints only TRUNCATED. Sequence tracking: `GAP expected seq-1`
 when seq jumps ahead, STALE (and nothing decoded) when it goes backwards;
 otherwise expected = seq + count.
