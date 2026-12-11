@@ -34,25 +34,24 @@ def top_of_book(events):
     live = {}
     counts = {"B": Counter(), "S": Counter()}
     bids, asks = [], []  # lazy-deletion heaps; bids store negated prices
+    in_heap = {"B": set(), "S": set()}  # prices with an entry (live or stale) in the heap
     out = []
     for event in events:
         if event[0] == "add":
             _, order_id, side, price, _qty = event
             live[order_id] = (side, price)
-            if counts[side][price] == 0:  # a new level needs a heap entry
-                if side == "B":
-                    heapq.heappush(bids, -price)
-                else:
-                    heapq.heappush(asks, price)
+            if price not in in_heap[side]:  # push once; a stale entry is reused
+                heapq.heappush(bids if side == "B" else asks, -price if side == "B" else price)
+                in_heap[side].add(price)
             counts[side][price] += 1
         else:
             if (entry := live.pop(event[1], None)) is not None:
                 side, price = entry
                 counts[side][price] -= 1
         while bids and counts["B"][-bids[0]] == 0:
-            heapq.heappop(bids)
+            in_heap["B"].discard(-heapq.heappop(bids))
         while asks and counts["S"][asks[0]] == 0:
-            heapq.heappop(asks)
+            in_heap["S"].discard(heapq.heappop(asks))
         out.append((-bids[0] if bids else None, asks[0] if asks else None))
     return out
 

@@ -153,6 +153,32 @@ class OrderBookUnit(unittest.TestCase):
         b.check_invariants()
 
 
+class OrderBookHeapBound(unittest.TestCase):
+    def test_level_churn_behind_best_does_not_grow_heap(self):
+        # Regression: a level created and emptied behind the best price used to push a
+        # fresh heap entry each time, so the heap grew with churn, not with live levels.
+        b = OrderBook()
+        b.submit(1, Side.BUY, 1, 100)
+        b.submit(2, Side.SELL, 1, 200)
+        for i in range(3, 20_003):
+            side, price = (Side.BUY, 90) if i % 2 else (Side.SELL, 210)
+            b.submit(i, side, 1, price)
+            b.cancel(i)
+        b.check_invariants()
+        self.assertLessEqual(len(b.bids._heap), 2)
+        self.assertLessEqual(len(b.asks._heap), 2)
+        self.assertEqual((b.best_bid(), b.best_ask()), (100, 200))
+
+    def test_reused_stale_price_still_found_as_best(self):
+        b = OrderBook()
+        b.submit(1, Side.BUY, 1, 100)
+        b.cancel(1)                      # 100 is now a stale heap entry
+        b.submit(2, Side.BUY, 1, 100)    # reuses it instead of pushing a duplicate
+        self.assertEqual(b.best_bid(), 100)
+        self.assertEqual(len(b.bids._heap), 1)
+        b.check_invariants()
+
+
 class OrderBookRandomized(unittest.TestCase):
     def test_matches_naive_oracle(self):
         rng = random.Random(7)

@@ -53,12 +53,19 @@ class Result:
 
 
 class _BookSide:
-    """price -> FIFO level, plus a heap of prices with lazy deletion for O(log L) best."""
+    """price -> FIFO level, plus a heap of prices with lazy deletion for O(log L) best.
+
+    `_in_heap` holds every price that currently has an entry in `_heap` (live or stale).
+    A price is pushed only if it isn't already there, so the heap never holds duplicates
+    and its size stays at most (live levels + stale prices not yet popped), each distinct.
+    Without it, creating and emptying a level behind the best price over and over would
+    push a new copy each time and grow the heap without bound."""
 
     def __init__(self, is_bid: bool):
         self.is_bid = is_bid
         self.levels: dict[int, OrderedDict[int, Order]] = {}
         self._heap: list[int] = []  # -price for bids so the heap top is the best price
+        self._in_heap: set[int] = set()
 
     def best(self) -> int | None:
         while self._heap:
@@ -66,13 +73,16 @@ class _BookSide:
             if price in self.levels:
                 return price
             heapq.heappop(self._heap)  # level emptied earlier: discard stale entry
+            self._in_heap.discard(price)
         return None
 
     def add(self, order: Order) -> None:
         level = self.levels.get(order.price)
         if level is None:
             level = self.levels[order.price] = OrderedDict()
-            heapq.heappush(self._heap, -order.price if self.is_bid else order.price)
+            if order.price not in self._in_heap:  # a stale entry for this price is reused
+                heapq.heappush(self._heap, -order.price if self.is_bid else order.price)
+                self._in_heap.add(order.price)
         level[order.id] = order  # appended at the back: time priority
 
     def remove(self, order: Order) -> None:
@@ -220,6 +230,10 @@ class OrderBook:
         assert bb == max(self.bids.levels, default=None)
         assert ba == min(self.asks.levels, default=None)
         assert bb is None or ba is None or bb < ba, "book is crossed"
+        for side in (self.bids, self.asks):
+            heap_prices = [-p if side.is_bid else p for p in side._heap]
+            assert len(heap_prices) == len(side._in_heap) == len(set(heap_prices))
+            assert set(heap_prices) == side._in_heap >= side.levels.keys()
 
 
 # --------------------------------------------------------------------------- OMS

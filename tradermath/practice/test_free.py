@@ -61,6 +61,26 @@ def _brute_force_crossing(costs: list[int]) -> int:
     return cheapest(-1)
 
 
+class TopOfBookOracle(unittest.TestCase):
+    def test_random_add_cancel_against_brute_force(self):
+        # Few prices and heavy cancel churn: exercises stale heap entries being reused.
+        rng = random.Random(7)
+        for _ in range(200):
+            events, live, expected = [], {}, []
+            for oid in range(60):
+                if live and rng.random() < 0.5:
+                    events.append(("cancel", rng.choice([*live, 999])))
+                    live.pop(events[-1][1], None)
+                else:
+                    side, price = rng.choice("BS"), rng.randint(95, 105)
+                    events.append(("add", oid, side, price, 1))
+                    live[oid] = (side, price)
+                bids = [p for s_, p in live.values() if s_ == "B"]
+                asks = [p for s_, p in live.values() if s_ == "S"]
+                expected.append((max(bids, default=None), min(asks, default=None)))
+            self.assertEqual(top_of_book(events), expected)
+
+
 class PublishedExamples(unittest.TestCase):
     def test_order_books(self):
         events = [("add", 1, "B", 100, 5), ("add", 2, "S", 102, 3), ("add", 3, "B", 101, 2), ("cancel", 3)]
