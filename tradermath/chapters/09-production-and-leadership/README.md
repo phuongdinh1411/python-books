@@ -1,10 +1,10 @@
 # Chapter 9 — Production Engineering and Leadership at a Trading Firm
 
-> **Scope:** trading-technology roles. For a data-platform role, use [`worldquant-prep/week-06-leadership.md`](../../../worldquant-prep/week-06-leadership.md) for stories and [`worldquant-prep/senior-loop-drills.md`](../../../worldquant-prep/senior-loop-drills.md#3-incident-root-cause-from-evidence) for the incident round; §3 (testing at scale) and §4 (code-review round) here still transfer.
+> **Scope:** trading-technology roles. For a data-platform role, §3 (testing at scale) and §4 (code-review round) here still transfer.
 
 **Not in the course outline.** This chapter was added for **senior/lead software engineer** loops. Original material written from general industry knowledge.
 
-The general structure for leadership stories (STAR+L, evidence sheets, five story templates, RFC defense) is already in [`../../../worldquant-prep/week-06-leadership.md`](../../../worldquant-prep/week-06-leadership.md), and review drills are in [`../../../worldquant-prep/code-review-drills.md`](../../../worldquant-prep/code-review-drills.md). This chapter adds what's **specific to trading**: how production works when bugs cost money by the second, how the work is tested, and how leadership questions are framed at these firms.
+This chapter covers what's **specific to trading**: how production works when bugs cost money by the second, how the work is tested, and how leadership questions are framed at these firms.
 
 The small reference function for §2 is `reconcile` in [`../08-system-design/ch08_systems.py`](../08-system-design/ch08_systems.py).
 
@@ -22,7 +22,7 @@ The small reference function for §2 is `reconcile` in [`../08-system-design/ch0
 | Domain (sometimes) | Order books, market data, P&L, how trading works | Chapters 4, 6, 7 |
 | Team match / senior leader | Fit with a specific desk or platform team | §6 |
 
-Whether experienced hires get an online assessment depends on the firm, and you can't assume they don't. Some trading firms skip it or treat it as a formality for senior candidates. WorldQuant's careers page lists a role-dependent assessment after the application, and candidate reports describe a timed coding round early in the process ([`worldquant-prep/first-round-coding.md`](../../../worldquant-prep/first-round-coding.md#1-what-the-first-round-is-reported-to-look-like)). **Ask the recruiter. Until they confirm there's no coding screen, keep timed coding practice in your plan:** a failed first round ends the loop before anyone sees your design or leadership skills.
+Whether experienced hires get an online assessment depends on the firm, and you can't assume they don't. Some trading firms skip it or treat it as a formality for senior candidates. Others list a role-dependent assessment after the application, and candidate reports often describe a timed coding round early in the process. **Ask the recruiter. Until they confirm there's no coding screen, keep timed coding practice in your plan:** a failed first round ends the loop before anyone sees your design or leadership skills.
 
 **What "senior" vs "lead" means to them:**
 
@@ -121,7 +121,7 @@ This is the same property as `test_pnl_conservation` in [`../06-quant-python/tes
 
 ## 4. The code-review round
 
-You get 150–300 lines and 30–45 minutes. Find the problems, **rank them by impact**, and propose fixes. Practice with [`../../../worldquant-prep/code-review-drills.md`](../../../worldquant-prep/code-review-drills.md).
+You get 150–300 lines and 30–45 minutes. Find the problems, **rank them by impact**, and propose fixes.
 
 Ranking order, highest first:
 
@@ -138,7 +138,7 @@ How to present: *"The most serious issue is at line 42: a resent fill is applied
 
 ## 5. Leadership and behavioral questions, trading edition
 
-Use the STAR+L structure and story templates from [`week-06-leadership.md`](../../../worldquant-prep/week-06-leadership.md). Prepare **5–6 stories** that between them cover the questions below. One story can answer several questions from different angles.
+Use the STAR+L structure: situation, task, action, result, and what you learned. Prepare **5–6 stories** that between them cover the questions below. One story can answer several questions from different angles.
 
 ### Questions you should expect
 

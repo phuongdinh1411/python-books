@@ -6,7 +6,7 @@ Original teaching material for the topics in Section 1 of the course outline (le
 
 ## 1. The online assessment funnel (lesson 1)
 
-> **Senior/lead track: don't skip the coding screen.** Some firms waive the online assessment for experienced hires; others, including WorldQuant per its careers page and candidate reports, put a timed coding round first. Ask the recruiter. Until they confirm there's no screen, read §1–2 in full and keep a daily timed problem in your plan. The senior loop is described in [Chapter 9 §1](../09-production-and-leadership/README.md#1-what-a-seniorlead-loop-looks-like).
+> **Senior/lead track: don't skip the coding screen.** Some firms waive the online assessment for experienced hires; others put a timed coding round first. Ask the recruiter. Until they confirm there's no screen, read §1–2 in full and keep a daily timed problem in your plan. The senior loop is described in [Chapter 9 §1](../09-production-and-leadership/README.md#1-what-a-seniorlead-loop-looks-like).
 
 ### The typical pipeline
 

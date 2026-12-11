@@ -1,6 +1,6 @@
 # Chapter 7 — Order Books and Matching (deep dive)
 
-> **Scope:** core for trading-technology and quant-developer roles. For a data-platform/ETL role (such as WorldQuant's Senior SWE in Hanoi/HCMC), it's optional: build the book once as a live-coding warm-up (it is a reported prompt), then move on.
+> **Scope:** core for trading-technology and quant-developer roles. For a data-platform/ETL role, it's optional: build the book once as a live-coding warm-up (it is a reported prompt), then move on.
 
 Original teaching material for the topics in Section 7 of the course outline (lessons 30–33). It isn't the course's text. The reference code is [`orderbook.py`](orderbook.py) and the tests are [`test_orderbook.py`](test_orderbook.py).
 

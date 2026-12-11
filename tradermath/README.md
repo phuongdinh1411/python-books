@@ -1,6 +1,6 @@
 # Quant firm interview prep (Python)
 
-> **Preparing for a data-platform / ETL role (for example WorldQuant's Senior SWE in Hanoi/HCMC)?** This folder is an **appendix**. Your main plan is [`../worldquant-prep/senior-plan.md`](../worldquant-prep/senior-plan.md). From here, take only the chapters listed under "Data-platform" in [chapters/README.md](chapters/README.md#which-order-to-study-in): 3, 4, selected sections of 10, the order book as a live-coding warm-up, and timed practice problems.
+> **Preparing for a data-platform / ETL role?** For that role this folder is an **appendix**. Take only the chapters listed under "Data-platform" in [chapters/README.md](chapters/README.md#which-order-to-study-in): 3, 4, selected sections of 10, the order book as a live-coding warm-up, and timed practice problems.
 >
 > This folder's main path targets **trading-technology** and quant-developer loops: order books, ticker plants, gateways, and real-time risk.
 
@@ -29,11 +29,9 @@ Before you start, if the domain is new: **Part 0 of [guides/course-overview.md](
 | [guides/sync-primitives.md](guides/sync-primitives.md), [guides/max-subarray-variants.md](guides/max-subarray-variants.md) | Cheatsheets referenced from Chapters 3, 5 and 6. Every max-subarray snippet is run against brute force by [`guides/test_max_subarray_variants.py`](guides/test_max_subarray_variants.py). |
 | [guides/tradermath-course.md](guides/tradermath-course.md) | Public course outline and access notes. |
 
-## Related
+## Running the tests
 
-The sibling folder [`../worldquant-prep/`](../worldquant-prep/README.md) is the main guide for data-platform roles: point-in-time ingestion, SQL, storage, API and data-modeling drills, the incident drill, and leadership stories. Chapters 8–10 link to the relevant parts.
-
-Run tests (from `tradermath/`):
+From `tradermath/`:
 
 ```bash
 uv sync                                          # includes the dev group (pytest, sortedcontainers)

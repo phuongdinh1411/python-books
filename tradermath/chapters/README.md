@@ -19,7 +19,7 @@ Each chapter from 3 on has: explanations → reference code → tests against br
 
 ## Which order to study in
 
-**Data-platform / ETL senior SWE (for example WorldQuant, Hanoi/HCMC): use [`../../worldquant-prep/senior-plan.md`](../../worldquant-prep/senior-plan.md) as the main plan.** Treat this folder as an appendix and take only:
+**Data-platform / ETL senior SWE:** treat this folder as an appendix and take only:
 
 | Chapter | Take | Why |
 |---|---|---|

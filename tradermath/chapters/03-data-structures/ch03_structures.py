@@ -724,3 +724,350 @@ class TTLLRUCache:
 
     def __len__(self) -> int:
         return len(self._d)
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# ADVANCED: taking these structures to a distributed environment
+# ═══════════════════════════════════════════════════════════════════════════
+#
+# Everything above assumes one process, one address space, one thread. Once
+# the data lives on several machines, three things you could ignore before
+# start to matter:
+#
+#   1. Partial failure. A node can die halfway through an operation, and
+#      "slow" can't be told apart from "dead".
+#   2. No shared clock and no global order. Two nodes don't agree on "now"
+#      or on which write came first.
+#   3. Network cost. A round trip (~10-500 µs in a datacenter) costs more
+#      than 1000x an L1 hit, so a pointer swap that used to be O(1) is now
+#      a network call.
+#
+# The standard tools, in increasing order of cost:
+#   • Partition (shard): split the keyspace so each node owns a slice.
+#     This scales throughput and needs no coordination for single-key ops.
+#   • Replicate: copy each shard to R nodes. Gives durability and read
+#     scale, but now the copies have to be kept consistent.
+#   • Consensus (Raft/Paxos): a replicated log that all replicas apply in
+#     the same order. Gives linearizability, at the price of a quorum round
+#     trip on every write.
+#   • Relax: accept eventual consistency and merge conflicting copies
+#     deterministically (CRDTs, last-writer-wins, version vectors).
+#
+# Rule: give up as little single-node behaviour as the use case allows, and
+# coordinate only where an invariant actually needs it.
+#
+# ─── RingBuffer → partitioned, replicated log (Kafka, Aeron, Chronicle) ────
+#
+#   Single node: head/size indices, one writer, one reader, overwrite or
+#                reject when full.
+#   Distributed: the ring turns into an append-only log of segments. The
+#                "index" becomes a monotonic OFFSET that never wraps. Each
+#                consumer keeps its own read offset, and it's the consumer
+#                that stores it, not the log.
+#   • Ordering holds only within a partition. Pick the partition key so that
+#     everything needing order shares one partition (e.g. key=symbol, so
+#     all events for AAPL stay in order relative to each other).
+#   • Backpressure: push() returning False becomes a bounded producer
+#     buffer plus flow control (credits / acks). push_overwrite() becomes a
+#     retention policy (drop by time or size), and a consumer that falls
+#     behind retention has to resync from a snapshot.
+#   • Durability: a write counts as committed once it is on a quorum of
+#     replicas (acks=all, min.insync.replicas). The leader's high-water
+#     mark is the distributed version of `size`.
+#   • Delivery semantics: at-most-once, at-least-once (the default), or
+#     effectively-once, which means idempotent producers plus consumers
+#     that dedupe by (partition, offset) or by message id.
+#   • Low-latency trading: market data is usually UDP multicast with
+#     per-channel SEQUENCE NUMBERS. A gap in seq triggers a retransmit
+#     request or a snapshot recovery. The sequence number does the job
+#     `_head` does here.
+#
+#   Sample sketch: a consumer of a sequenced feed. It detects gaps, drops
+#   duplicates, and commits its own offset only after processing, which
+#   gives at-least-once delivery.
+#
+#     class SequencedConsumer:
+#         def __init__(self, log, offset_store, partition: int):
+#             self.log, self.store, self.p = log, offset_store, partition
+#             self.next_seq = offset_store.load(partition)  # resume point
+#
+#         def poll(self, handler) -> None:
+#             for seq, msg in self.log.read(self.p, from_offset=self.next_seq):
+#                 if seq < self.next_seq:
+#                     continue                      # duplicate (replay): drop
+#                 if seq > self.next_seq:           # gap: we missed messages
+#                     self.recover(self.next_seq, seq)  # retransmit or snapshot
+#                 handler(msg)                      # must be idempotent
+#                 self.next_seq = seq + 1
+#             self.store.commit(self.p, self.next_seq)  # after processing
+#
+#         def recover(self, lo: int, hi: int) -> None:
+#             missing = self.log.retransmit(self.p, lo, hi)
+#             if missing is None:                   # fell behind retention
+#                 snapshot, seq = self.log.snapshot(self.p)
+#                 ...                               # rebuild state, then
+#                 self.next_seq = seq               # resume from the snapshot
+#
+#   Partitioning by key keeps per-symbol order:
+#
+#     def partition_for(symbol: str, n_partitions: int) -> int:
+#         return stable_hash(symbol) % n_partitions  # fixed N, so % is fine
+#
+# ─── OpenAddressMap → sharded key-value store (Redis Cluster, Dynamo) ───────
+#
+#   Single node: hash(key) % capacity, probing, and a full rehash on resize.
+#   Distributed: hash(key) picks a NODE, then a local map on that node does
+#                the lookup. Two levels of hashing.
+#   • Don't use hash % N for nodes. Adding a node would move ~all keys
+#     (the distributed version of _resize). Use one of:
+#       - consistent hashing: nodes sit on a ring with V virtual nodes each,
+#         so adding or removing a node moves only ~1/N of the keys;
+#       - fixed hash slots: Redis uses 16384 slots, slot→node is a small
+#         table, and rebalancing moves whole slots;
+#       - rendezvous (HRW) hashing: owner = argmax_node hash(key, node).
+#   • Python's hash() is salted per process (PYTHONHASHSEED), so two nodes
+#     disagree on it. Use a stable hash (xxhash, murmur3, blake2b).
+#   • Tombstones come back in a new form. In a replicated store a delete has
+#     to be written as a tombstone record, or a stale replica will
+#     "resurrect" the key during anti-entropy repair. Tombstones are then
+#     garbage-collected after a grace period (Cassandra: gc_grace_seconds).
+#   • Replication: R copies on the next R distinct nodes on the ring.
+#     Quorum reads and writes with W + R > N give read-your-writes. Merge
+#     divergent replicas with version vectors or last-writer-wins.
+#   • Hot keys (a single popular symbol) defeat sharding. Fixes: replicate
+#     the hot key for reads, or split it (key#0..key#k) and aggregate.
+#
+#   Sample sketch: a consistent-hash ring with virtual nodes and a stable
+#   hash. replicas_for() returns the R distinct nodes that hold a key.
+#
+#     import bisect, hashlib
+#
+#     def stable_hash(s: str) -> int:               # same on every machine
+#         return int.from_bytes(hashlib.blake2b(s.encode(), digest_size=8).digest(), "big")
+#
+#     class ConsistentHashRing:
+#         def __init__(self, vnodes: int = 128):
+#             self.vnodes = vnodes
+#             self._points: list[int] = []          # sorted hash positions
+#             self._owner: dict[int, str] = {}      # position -> node
+#
+#         def add(self, node: str) -> None:
+#             for i in range(self.vnodes):
+#                 h = stable_hash(f"{node}#{i}")
+#                 bisect.insort(self._points, h)
+#                 self._owner[h] = node
+#
+#         def remove(self, node: str) -> None:      # only ~1/N keys move
+#             for i in range(self.vnodes):
+#                 h = stable_hash(f"{node}#{i}")
+#                 self._points.remove(h)
+#                 del self._owner[h]
+#
+#         def replicas_for(self, key: str, r: int = 3) -> list[str]:
+#             # walk clockwise from hash(key), collecting r DISTINCT nodes
+#             i = bisect.bisect(self._points, stable_hash(key))
+#             out: list[str] = []
+#             for j in range(len(self._points)):
+#                 node = self._owner[self._points[(i + j) % len(self._points)]]
+#                 if node not in out:
+#                     out.append(node)
+#                     if len(out) == r:
+#                         break
+#             return out
+#
+#   Quorum write and read on top of it, with versioned values and
+#   last-writer-wins:
+#
+#     def put(key, value, version, W=2):
+#         acks = sum(rpc(n).put(key, value, version) for n in ring.replicas_for(key))
+#         if acks < W:
+#             raise WriteFailed      # client retries; the version keeps it idempotent
+#
+#     def get(key, R=2):
+#         replies = [rpc(n).get(key) for n in ring.replicas_for(key)][:R]
+#         return max(replies, key=lambda vv: vv.version).value  # read repair: optional
+#
+#     def delete(key, version):
+#         put(key, TOMBSTONE, version)  # never physically delete right away
+#
+# ─── IndexedMinHeap → distributed priority queue / timer service ────────────
+#
+#   Single node: one array, sift up/down, an item→position index for
+#                O(log n) update.
+#   Distributed: there's no cheap global heap, because every pop would need
+#                agreement on the global minimum. Common patterns:
+#   • Shard + merge: each node keeps a local heap over its partition. A
+#     coordinator finds the global top-k by k-way merging the local tops.
+#     That is exact for top-1/top-k, and each shard only sends k items.
+#   • Order books: the book for one symbol lives on ONE matching-engine
+#     node, a single writer with no locks, and the book is a pair of
+#     heaps/trees. Scale comes from partitioning by symbol, not by
+#     splitting one book. High availability comes from replicating the
+#     engine's INPUT log: a deterministic engine fed the same sequenced
+#     orders rebuilds the same book (state-machine replication).
+#   • Timers / delayed jobs: bucket by due time (a hierarchical timing
+#     wheel, which is a ring buffer of buckets) and shard the buckets.
+#     Use leases so exactly one worker fires each due timer, and make the
+#     handlers idempotent because a lease can expire mid-fire.
+#   • update(item, prio) across nodes: route by item id to the shard that
+#     owns the item, so the position index stays local. Never keep a
+#     global item→position map.
+#   • Approximate is often enough: work-stealing queues, or "power of two
+#     random choices" (pop the better of 2 random shards' minimums).
+#
+#   Sample sketch: global top-k from per-shard heaps. Each shard sends only
+#   its own k best entries, already sorted.
+#
+#     import heapq, itertools
+#
+#     def global_top_k(shards, k: int):
+#         # each shard.top_k(k) returns its k smallest (prio, item), sorted
+#         local = [shard.top_k(k) for shard in shards]  # in parallel in practice
+#         return list(itertools.islice(heapq.merge(*local), k))
+#
+#   Sample sketch: routing so each order book has exactly one writer.
+#
+#     class MatchingGateway:
+#         def __init__(self, engines: list):
+#             self.engines = engines                # one engine per partition
+#
+#         def submit(self, order) -> None:
+#             engine = self.engines[stable_hash(order.symbol) % len(self.engines)]
+#             engine.sequencer.append(order)        # replicated input log
+#             # the engine applies the log in order to its local heaps; a
+#             # standby replays the same log and ends up with the same book
+#
+#   Sample sketch: firing timers with a lease, so a crashed worker's timers
+#   still get fired.
+#
+#     def fire_due(store, worker_id, now):
+#         for t in store.due_timers(now, limit=100):
+#             if store.try_acquire_lease(t.id, worker_id, ttl=5.0):  # CAS
+#                 t.handler()                # idempotent: may run twice
+#                 store.mark_done(t.id)
+#
+# ─── LRU / LFU / TTL caches → distributed cache (Memcached, Redis, CDN) ─────
+#
+#   Single node: a hash map plus a recency list (or frequency buckets),
+#                with O(1) touch and evict.
+#   Distributed:
+#   • Partition the cache with consistent hashing (see above). Eviction
+#     stays LOCAL to each shard, so the cluster runs "approximately LRU".
+#     There's no global recency list: keeping one would put a network write
+#     on every get(), which defeats the point of a cache.
+#   • Even locally, production caches approximate recency. Redis samples a
+#     few keys and evicts the oldest of the sample. Caffeine uses
+#     TinyLFU: a Count-Min Sketch of frequencies plus an admission window.
+#     Approximation removes the per-hit pointer swap, which is the main
+#     bottleneck under concurrency.
+#   • A distributed LFU needs global frequencies, which you can get by
+#     merging per-node Count-Min Sketches (they add element-wise). Decay the
+#     counts periodically so the hot set from an hour ago doesn't stay
+#     pinned forever, the same aging problem LFUCache has here.
+#   • TTL: never compare against another node's clock. Store an expiry
+#     computed on the owning node and expire lazily (on get, like
+#     TTLLRUCache) plus with a background sweep. Clock skew only shifts
+#     expiry; it can't corrupt the order.
+#   • Invalidation is the hard part. Options, roughly from weakest to
+#     strongest:
+#       - TTL only (bounded staleness, the simplest);
+#       - write-through / write-behind to the source of truth;
+#       - publish invalidations on a log (CDC / pub-sub). Each cache applies
+#         them in order, and a version number on each entry rejects stale
+#         fills that race with an invalidation;
+#       - leases (Facebook's memcache paper): a get-miss returns a token, and
+#         only the token holder may fill. This stops thundering herds and
+#         stale sets.
+#   • Thundering herd / cache stampede: when a hot key expires, many clients
+#     miss at once. Fixes: single-flight (request coalescing), probabilistic
+#     early refresh (jitter the expiry), serving stale data while
+#     revalidating.
+#   • Near cache: a small per-process LRU (like LRUCache above) in front of
+#     the remote cache. Gives µs reads, at the cost of extra staleness, so
+#     give it a short TTL or subscribe it to invalidations.
+#
+#   Sample sketch: a near cache over a remote cache. It uses single-flight to
+#   stop stampedes, versions to reject stale fills, and jittered TTLs.
+#
+#     import random, threading
+#
+#     class NearCache:
+#         def __init__(self, remote, loader, capacity=10_000, ttl=1.0):
+#             self.local = TTLLRUCache(capacity)    # the class above
+#             self.remote, self.loader, self.ttl = remote, loader, ttl
+#             self.version: dict = {}               # key -> latest seen version
+#             self.inflight: dict = {}              # key -> Event (single-flight)
+#             self.lock = threading.Lock()
+#
+#         def get(self, key, now):
+#             v = self.local.get(key, now)
+#             if v is not None:
+#                 return v                          # µs hit
+#             with self.lock:
+#                 ev = self.inflight.get(key)
+#                 leader = ev is None
+#                 if leader:
+#                     ev = self.inflight[key] = threading.Event()
+#             if not leader:
+#                 ev.wait()                         # coalesce: wait for the leader
+#                 return self.local.get(key, now)
+#             try:
+#                 value, ver = self.remote.get(key) or self.loader(key)
+#                 if ver >= self.version.get(key, -1):  # reject stale fills
+#                     jitter = random.uniform(0.9, 1.1)  # spread out expiries
+#                     self.local.put(key, value, now, self.ttl * jitter)
+#                 return value
+#             finally:
+#                 with self.lock:
+#                     self.inflight.pop(key).set()
+#
+#         def on_invalidate(self, key, ver):        # from the pub-sub / CDC log
+#             self.version[key] = max(ver, self.version.get(key, -1))
+#             self.local._d.pop(key, None)
+#
+#   Sample sketch: a Count-Min Sketch that can be merged across nodes, for
+#   global LFU frequencies.
+#
+#     class CountMinSketch:
+#         def __init__(self, width=2048, depth=4):
+#             self.w, self.d = width, depth
+#             self.t = [[0] * width for _ in range(depth)]
+#
+#         def _idx(self, key, row):
+#             return stable_hash(f"{row}:{key}") % self.w
+#
+#         def add(self, key, n=1):
+#             for r in range(self.d):
+#                 self.t[r][self._idx(key, r)] += n
+#
+#         def estimate(self, key) -> int:           # never underestimates
+#             return min(self.t[r][self._idx(key, r)] for r in range(self.d))
+#
+#         def merge(self, other) -> None:           # same w, d and hash on every node
+#             for r in range(self.d):
+#                 for c in range(self.w):
+#                     self.t[r][c] += other.t[r][c]
+#
+#         def decay(self) -> None:                  # aging: halve all counts
+#             self.t = [[x >> 1 for x in row] for row in self.t]
+#
+# ─── Cross-cutting checklist (good interview material) ──────────────────────
+#
+#   Question                         Single node here   Distributed answer
+#   ───────────────────────────────  ─────────────────  ─────────────────────────
+#   Who owns key k?                  this object        partition fn → shard → leader
+#   What order do ops apply in?      call order         per-partition log / seq no.
+#   What if a write half-fails?      can't happen       retries + idempotency keys
+#   How does it grow?                _resize / rehash   add node, move ~1/N keys
+#   How is a delete represented?     _TOMB slot         replicated tombstone + GC
+#   What does "now" mean?            `now` argument     owner's clock / HLC / logical
+#   Exact or approximate?            exact              usually approximate (sketch,
+#                                                      sampled LRU, local top-k)
+#   How is state recovered?          it isn't           snapshot + replay the log
+#
+#   Last point: the cheapest distributed data structure is a single-node one
+#   that you partition well and replicate by replaying a deterministic input
+#   log. Most low-latency trading stacks (LMAX, matching engines) work this
+#   way: single-threaded structures like the ones in this file on every
+#   node, with the distribution handled by sequencing and replication.
+# ═══════════════════════════════════════════════════════════════════════════
