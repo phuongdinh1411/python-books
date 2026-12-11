@@ -4,7 +4,7 @@ This standalone guide expands the supplied **WorldQuant Senior/Lead Software Eng
 
 **Scope:** preparation for a Python/data-platform role in quantitative research. The source roadmap is a planning input, **not evidence of WorldQuant's internal architecture, scale, interview questions, or hiring criteria**. Confirm the actual job description and interview format with the recruiter. The workloads, SLAs, and budgets below are explicit practice assumptions, not company facts.
 
-> **Start here: [Senior plan](senior-plan.md).** If you work full-time and are preparing for the Senior Software Engineer (data/ETL platform) role in Hanoi or Ho Chi Minh City, follow the five-week, 10–12-hour-a-week plan. It is built from this guide's material, adds the [senior loop drills](senior-loop-drills.md) and [platform breadth](platform-breadth.md) that the job description calls for, and maps every JD line to practice. The routes below are for candidates with 20 hours a week. [`algomonster-quant-course/`](algomonster-quant-course/README.md) is an optional appendix focused on trading technology.
+> **Start here: [Senior plan](senior-plan.md).** If you work full-time and are preparing for the Senior Software Engineer (data/ETL platform) role in Hanoi or Ho Chi Minh City, follow the five-week, 10–12-hour-a-week plan. It is built from this guide's material, adds the [senior loop drills](senior-loop-drills.md) and [platform breadth](platform-breadth.md) that the job description calls for, and maps every JD line to practice. The routes below are for candidates with 20 hours a week. [`tradermath/`](../tradermath/README.md) and [`algomonster-quant-course/`](algomonster-quant-course/README.md) are optional appendices focused on trading technology.
 
 ## One curriculum, two routes
 

@@ -147,7 +147,7 @@ assert value_as_known(rows, "2025-03-31", utc("2025-07-15T00:00:00Z")) == Decima
 
 The winner is the highest validated revision among eligible rows; `available_at` only breaks ties. Ordering by arrival first would let a late retransmission of an older revision win, which the last assertion guards against. This assumes the source's revision numbers are trustworthy; without them, you need a deterministic source policy.
 
-**Cancels are not deletions.** When a vendor cancels a record, append a tombstone revision (`is_cancel = 1`, no value) rather than deleting rows or writing `NULL` into the old one. A cutoff after the cancel then sees nothing (or the previous fact, for valid-time data), and a cutoff before it still reproduces the original. Also keep a cancel apart from a *delisting*, which is a new fact with its own effective date. [Senior loop drill 1](senior-loop-drills.md#1-data-modeling-from-a-brief) has a tested schema with cancels.
+**Cancels are not deletions.** When a vendor cancels a record, append a tombstone revision (`is_cancel = 1`, no value) rather than deleting rows or writing `NULL` into the old one. A cutoff after the cancel then sees nothing (or the previous fact, for valid-time data), and a cutoff before it still reproduces the original. Also keep a cancel apart from a *delisting*, which is a new fact with its own effective date. [Senior loop drill 1](senior-loop-drills.md#1-data-modeling-from-a-brief) has a tested schema with cancels, and `BitemporalStore.retract` in [tradermath Chapter 10](../tradermath/chapters/10-lead-swe-quant-platform/README.md) shows the valid-time version.
 
 ### SQL sketch: availability-aware feature join
 
