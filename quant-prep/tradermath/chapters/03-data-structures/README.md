@@ -83,9 +83,46 @@ Tombstones pile up and lengthen probes, so the reference counts them in the resi
 ### Python details worth knowing
 
 - Keys must be hashable, and `a == b` must imply `hash(a) == hash(b)`. Don't use mutable objects as keys.
-- `dict` preserves insertion order (since 3.7). It's a compact array of entries plus a sparse index table.
+- `dict` preserves insertion order. CPython 3.6 did this as an implementation detail, and 3.7 made it a language guarantee. It's a compact array of entries plus a sparse index table (see below).
 - Why CPython doesn't probe linearly: `hash(int) == int` and the first slot uses only the low bits, so keys like `0, 1024, 2048, …` (same low bits) all collide at one slot, and linear probing would turn that into a long cluster. Mixing in the higher bits via `perturb` spreads them out, and the `5*i + 1` recurrence still visits every slot eventually. (Consecutive ints are the *good* case: they land in distinct slots.)
 - `hash(-1) == hash(-2)` in CPython (−1 is reserved as an error code). It's a fun trivia question.
+
+### How `dict` keeps insertion order
+
+Before 3.6, CPython's `dict` was one sparse array of `(hash, key, value)` slots, so iteration order was whatever order the slots happened to be in. The compact dict splits that into two arrays:
+
+- **Entries:** a dense array of `(hash, key, value)` rows, appended in insertion order. It holds only about 2/3 of the capacity, because the table resizes before it gets fuller than that.
+- **Indices:** a sparse array of size `capacity`, which is the actual hash table. Each slot is EMPTY, a tombstone (DUMMY), or an integer position into the entries array. The slots are as narrow as they can be: `int8` while there are fewer than 128 entries, then `int16`, `int32`, `int64`.
+
+After `d = {"b": 1, "a": 2, "c": 3}` with capacity 8, it might look like this:
+
+```
+indices: [ _, 2, _, 0, _, _, 1, _ ]     # _ = EMPTY; slot chosen by hash(key) and probing
+entries: [ (h_b, "b", 1),               # 0
+           (h_a, "a", 2),               # 1
+           (h_c, "c", 3) ]              # 2
+```
+
+How each operation works:
+
+- **Lookup** `d[k]`: hash `k`, probe `indices` exactly as in section 2, follow each stored position into `entries`, and compare the hash first, then `is`, then `==`. That's one extra indirection compared with the old layout.
+- **Insert a new key:** append a row to `entries` and write its position into the first free (or tombstone) slot in `indices`. The new key is always last in iteration order.
+- **Update an existing key:** overwrite the value in place. The key keeps its original position.
+- **Delete:** the `indices` slot becomes a tombstone and the `entries` row becomes a hole (key and value set to NULL). Nothing shifts, so deletion stays O(1). If you delete a key and insert it again, it goes to the end.
+- **Iterate:** walk `entries` front to back and skip holes. That's why the order is insertion order, and why iteration is a linear scan of dense memory.
+- **Resize:** build a new `indices` array and copy only the live rows into a new `entries` array. Holes disappear at this point.
+
+Why CPython made this change:
+
+- **Memory.** The old layout spent 24 bytes (three 8-byte fields) on every slot, empty or not. Now the empty slots live in `indices`, where they cost 1–8 bytes each, and `entries` has almost no slack. Small dicts got roughly 20–25% smaller.
+- **Speed.** Iterating over `keys()`, `values()` and `items()` reads a contiguous array, and resizing copies a dense array without walking a sparse one.
+- **Ordering** came along for free. It wasn't the original goal.
+
+Interview follow-ups:
+
+- `dict` equality ignores order: `{"a": 1, "b": 2} == {"b": 2, "a": 1}` is `True`. With `collections.OrderedDict`, two ordered dicts compare equal only if their order matches too.
+- `OrderedDict` is still useful when you want to reorder entries. `move_to_end` and `popitem(last=False)` are O(1), which makes it a simple LRU cache. Plain `dict` can only pop the last item.
+- `set` does **not** use this layout and has no order guarantee. If you need an ordered set, use `dict.fromkeys(items)`.
 
 ---
 
@@ -113,13 +150,72 @@ Python's `heapq` works on plain lists, is a min-heap only, and compares tuples l
 
 ### Indexed heap (decrease-key)
 
-Dijkstra, order expiry timers, and "update this order's priority" all need to change the priority of an item already in the heap. Lazy deletion works, but the heap grows with stale entries. The **indexed heap** (`IndexedMinHeap`) keeps `pos[item] = array index` and updates it on *every* swap:
+Dijkstra, order expiry timers, and "update this order's priority" all need to change the priority of an item already in the heap. A plain heap can't do that directly. It can find the minimum in O(1), but finding any other item means scanning the array, which is O(n).
 
-- `update(item, p)`: change the priority, then sift up if it decreased or down if it increased. O(log n).
-- `remove(item)`: swap with the last element, pop, then sift the moved element **both** up and down (it may need either). O(log n).
-- Invariant (`check()`): the heap property holds, and `pos` agrees with the array for every item.
+#### Option 1: lazy deletion
 
-The most common bug is forgetting to update `pos` in one swap path. The fuzz test catches it in milliseconds.
+Don't touch the old entry. Push a new `(new_priority, item)` entry, and remember the current priority in a dict. When `pop` returns an entry whose priority doesn't match the dict, it's stale, so throw it away and pop again. This is what the `heapq` docs recommend, and it's often the right call in an interview because it's short and hard to get wrong.
+
+The costs:
+
+- The heap holds every update ever made, not just the n live items. With u updates, each operation is O(log(n + u)) and memory is O(n + u). In Dijkstra that's O(E log E) instead of O(E log V), which is usually fine since log E ≤ 2 log V.
+- `len(heap)` is no longer the number of live items, and `peek` has to clean stale entries off the top first.
+- If one item is updated over and over (an order whose priority is re-quoted all day), the garbage keeps growing until you rebuild the heap.
+
+#### Option 2: the indexed heap
+
+The **indexed heap** (`IndexedMinHeap`) fixes the lookup problem directly. Next to the array it keeps a dict `pos[item] = index of item in the array`. With that, finding an item is O(1), and everything else is the normal sift-up and sift-down at a known index.
+
+The catch is that `pos` must be correct after **every** move. In the reference, all moves go through one `_swap`, which updates the array and both `pos` entries together:
+
+```python
+def _swap(self, a, b):
+    h = self._heap
+    h[a], h[b] = h[b], h[a]
+    self._pos[h[a][2]], self._pos[h[b][2]] = a, b
+```
+
+Each heap entry is `[priority, seq, item]`. `seq` is an insertion counter that breaks ties, so two items with the same priority come out in the order they were pushed and the item itself is never compared. The entry is a list rather than a tuple so `update` can change the priority in place.
+
+The operations:
+
+- `push(item, p)`: append, set `pos[item] = len - 1`, sift up. Pushing an item that's already in the heap raises `KeyError`, because one item with two entries would break `pos`. Use `update` instead.
+- `update(item, p)`: `i = pos[item]`, overwrite the priority, then sift **up** if it went down (the item might now beat its parent) or **down** if it went up (a child might now beat it). Only one direction can be needed. O(log n). Decrease-key is the case Dijkstra uses, but the reference supports increase-key too.
+- `remove(item)`: move the last element into the hole at `i`, pop the end, then sift the moved element. It came from the bottom of a *different* subtree, so it can be smaller than its new parent (sift up) or larger than its new children (sift down). You can't tell in advance, so do both. If the removed item was the last element, there's nothing to fix. O(log n).
+- `pop()`: `remove(peek())`. That's the same steps as a normal heap pop.
+
+A worked `update`, with `pos` shown next to the array:
+
+```
+before: [ (1,A), (5,B), (3,C), (7,D) ]     pos = {A:0, B:1, C:2, D:3}
+
+update(D, 0): set priority at pos[D] = 3, then sift up
+  swap 3 <-> 1:  [ (1,A), (0,D), (3,C), (5,B) ]     pos = {A:0, D:1, C:2, B:3}
+  swap 1 <-> 0:  [ (0,D), (1,A), (3,C), (5,B) ]     pos = {D:0, A:1, C:2, B:3}
+```
+
+Every swap changes two `pos` entries. Miss one and the next `update(B, …)` sifts whatever is at B's old index, which quietly corrupts the heap.
+
+The invariant (`check()`): the heap property holds at every index, `pos[item]` points at that item for every item, and `len(pos) == len(heap)`.
+
+#### Which one to use
+
+| | Lazy deletion | Indexed heap |
+|---|---|---|
+| Code size | a few lines on top of `heapq` | a class with its own sift code |
+| Update / cancel | O(log(n+u)) push / O(1) mark | O(log n) |
+| Memory | grows with every update | exactly n entries |
+| `len`, `peek` | need stale entries cleaned first | always exact |
+| Items must be | anything | hashable and unique |
+
+Use lazy deletion for one-off algorithms like Dijkstra on a single graph. Use the indexed heap for long-running structures with many updates per item, such as timers that get rescheduled, re-prioritized orders, or a top-k that's updated live (exercises 4 and 5). There, unbounded garbage and inexact sizes cause real problems.
+
+#### Bugs to watch for
+
+- **Forgetting `pos` in one swap path**, usually in hand-written code that moves elements without going through `_swap`. The fuzz test (`test_against_sorted_model`) runs thousands of random push/update/remove/pop operations against a dict model and calls `check()` after each one, so it catches this in milliseconds.
+- **Sifting only one way in `remove`.** It works on most inputs and fails on a few, which is why it needs the fuzz test.
+- **Using a stale index.** In `remove`, the moved element's index can change during the sift up, so the reference reads `pos[moved]` again before sifting down rather than reusing `i`.
+- **Forgetting to delete `pos[item]`** on remove or pop, which leaves `item in heap` returning `True` for an item that's gone.
 
 ---
 
