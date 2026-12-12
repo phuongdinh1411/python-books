@@ -26,4 +26,4 @@ pythonpath = [
     "chapters/10-lead-swe-quant-platform",
     "practice",
 ]
-testpaths = ["chapters", "practice", "guides"]
+testpaths = ["chapters", "practice"]

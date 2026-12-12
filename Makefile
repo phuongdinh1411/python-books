@@ -18,4 +18,4 @@ test-algomonster:
 	uv run pytest -q quant-prep/algomonster-quant-course
 
 test-tradermath:      ## tradermath is its own uv project
-	cd tradermath && uv run pytest -q
+	cd quant-prep/tradermath && uv run pytest -q

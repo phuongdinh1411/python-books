@@ -2,9 +2,9 @@
 
 [Guide index](guide.md) · [First-round coding](first-round-coding.md) · [Senior loop drills](senior-loop-drills.md) · [Platform breadth](platform-breadth.md) · [Practice log](interview-practice.md#progress-tracker)
 
-Use this plan if you are preparing for a senior data-platform/ETL software-engineering role, you have a full-time job, and you have 8+ years of experience; the [decision tree](../README.md#2-pick-one-plan) sends you here for that case. The six- and eight-week routes in the [guide index](guide.md#one-curriculum-two-routes) are for 20 hours a week.
+Use this plan if you are preparing for a senior data-platform/ETL software-engineering role, you have a full-time job, and you have 8+ years of experience. The six- and eight-week routes in the [guide index](guide.md#one-curriculum-two-routes) are for 20 hours a week.
 
-The plan follows the job description's emphasis: data and ETL systems, schema design and SQL, APIs, system design, production debugging, engineering practice, and leadership with AI tooling. Trading-infrastructure material in [`tradermath/`](../../tradermath/README.md) is optional for this role; take only what the [tradermath data-platform order](../../tradermath/chapters/README.md#which-order-to-study-in) lists.
+The plan follows the job description's emphasis: data and ETL systems, schema design and SQL, APIs, system design, production debugging, engineering practice, and leadership with AI tooling. Trading-infrastructure material in [`tradermath/`](../tradermath/README.md) is optional for this role; take only Chapters 3 and 4, selected sections of Chapter 10, and the order book (Chapter 7) as a live-coding warm-up.
 
 ## In 60 seconds
 

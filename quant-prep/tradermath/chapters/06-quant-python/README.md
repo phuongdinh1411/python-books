@@ -204,7 +204,7 @@ The GIL protects the *interpreter's* internals, not *your* invariants:
 - **Exceptions:** capture them in the worker, signal the others, join, then **re-raise in the caller**. A thread that dies silently is a classic production incident.
 - Results keyed by input index restore the order.
 - **Deadlock avoidance:** acquire locks in a single global order, hold them briefly, and never call unknown code (callbacks) while holding a lock.
-- Primitives: `Lock`, `RLock`, `Condition`, `Semaphore`, `Event`, `Barrier`. See [`../../guides/sync-primitives.md`](../../guides/sync-primitives.md). Worked example: [`printer.py`](printer.py), a single-slot `Condition` handshake with clean shutdown (tests in `test_printer.py`).
+- Primitives: `Lock`, `RLock`, `Condition`, `Semaphore`, `Event`, `Barrier`. Worked example: [`printer.py`](printer.py), a single-slot `Condition` handshake with clean shutdown (tests in `test_printer.py`).
 
 ---
 

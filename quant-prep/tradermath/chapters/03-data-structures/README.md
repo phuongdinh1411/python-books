@@ -170,7 +170,7 @@ Two variants sit next to it, with the same API:
 3. **`OpenAddressMap` with quadratic probing.** Explain why a power-of-two capacity needs the triangular-number sequence (i(i+1)/2) to visit every slot.
 4. **Top-k most traded symbols** over a stream of (symbol, qty), with updates. Use `IndexedMinHeap` of size k plus a dict of totals. What happens when a symbol outside the heap overtakes one inside?
 5. **Timer wheel:** `schedule(id, fire_at)`, `cancel(id)`, `advance(now) -> fired ids`, using an indexed heap. Then implement a hashed timing wheel and compare.
-6. **Thread-safe ring buffer** with `threading.Condition`: `put` blocks when full, `get` blocks when empty, plus `close()`, which wakes everyone. (See [`../../guides/sync-primitives.md`](../../guides/sync-primitives.md).)
+6. **Thread-safe ring buffer** with `threading.Condition`: `put` blocks when full, `get` blocks when empty, plus `close()`, which wakes everyone.
 7. **LFU extension:** add `get_stale()`, which returns the key that would be evicted next without changing any state.
 
 ## Mock interview (45 min)

@@ -1,12 +1,12 @@
 # Core Guide — Senior/Lead Python & Data Platform Preparation
 
-[Prep start page](../README.md) · [Senior plan](senior-plan.md)
+[All books](../../README.md) · [Senior plan](senior-plan.md)
 
 The company-neutral core of `quant-prep/`: engineering knowledge, backend foundations, coding exercises, design prompts, leadership practice, and progress tracking for senior/lead Python and data-platform loops at quant firms. Nothing here depends on one employer.
 
 **Scope:** preparation for a Python/data-platform role in quantitative research. It is **not evidence of any firm's internal architecture, scale, interview questions, or hiring criteria**. Confirm the actual job description and interview format with the recruiter. The workloads, SLAs, and budgets below are explicit practice assumptions, not company facts.
 
-> **Not sure which plan to follow?** Use the [decision tree](../README.md#2-pick-one-plan) on the start page; it picks exactly one. A working engineer with 10–12 hours a week for a data-platform role gets the [senior plan](senior-plan.md), which adds the [senior loop drills](senior-loop-drills.md) and [platform breadth](platform-breadth.md) and maps typical job-description lines to practice. The routes below are for candidates with 20 hours a week. [`tradermath/`](../../tradermath/README.md) and [`algomonster-quant-course/`](../algomonster-quant-course/README.md) are optional appendices focused on trading technology.
+> **Which plan?** A working engineer with 10–12 hours a week for a data-platform role gets the [senior plan](senior-plan.md), which adds the [senior loop drills](senior-loop-drills.md) and [platform breadth](platform-breadth.md) and maps typical job-description lines to practice. The routes below are for candidates with 20 hours a week. [`tradermath/`](../tradermath/README.md) and [`algomonster-quant-course/`](../algomonster-quant-course/README.md) are optional appendices focused on trading technology.
 
 ## One curriculum, two routes
 

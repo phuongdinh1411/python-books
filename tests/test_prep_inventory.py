@@ -9,7 +9,6 @@ of the README silently drifting.
 """
 
 from pathlib import Path
-import json
 import re
 import unittest
 
@@ -18,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PREP = ROOT / "quant-prep"
 CORE = PREP / "core"
 ALGO = PREP / "algomonster-quant-course"
-TM = ROOT / "tradermath"
+TM = PREP / "tradermath"
 
 
 def text(path: Path) -> str:
@@ -37,20 +36,8 @@ def reconstructed() -> int:
     return sum("Status: RECONSTRUCTED" in text(p) for p in lessons())
 
 
-def catalogue() -> list[dict]:
-    return json.loads(text(TM / "data" / "tradermath-catalogue.json"))
-
-
-def python_entries() -> list[dict]:
-    return [e for e in catalogue() if "Python" in e["languages"]]
-
-
 def free_statements() -> int:
     return len(re.findall(r"^\*\*\[", text(TM / "practice" / "README.md"), re.MULTILINE))
-
-
-def course_lessons() -> int:
-    return len(re.findall(r"^\| \d+ \|", text(TM / "guides" / "tradermath-course.md"), re.MULTILINE))
 
 
 def quantt_links() -> int:
@@ -74,19 +61,8 @@ CLAIMS = [
     (CORE / "guide.md", r"links to all (\d+) Quantt", quantt_links),
     # tradermath
     (TM / "README.md", r"# (\d+) free coding problems", free_statements),
-    (TM / "README.md", r"The (\d+) free practice problems", free_statements),
-    (TM / "README.md", r"all (\d+) lessons", course_lessons),
-    (TM / "guides" / "course-overview.md", r"\((\d+) lessons, 7 sections\)", course_lessons),
+    (TM / "README.md", r"[Tt]he (\d+) free practice problems", free_statements),
     (TM / "practice" / "README.md", r"## The (\d+) free statements", free_statements),
-    (TM / "practice" / "README.md", r"\((\d+) problems\)", lambda: len(catalogue())),
-    (TM / "practice" / "README.md", r"\*\*(\d+) advertise Python support", lambda: len(python_entries())),
-    (TM / "practice" / "README.md", r"; (\d+) of those are free\*\*",
-     lambda: sum(not e["premium"] for e in python_entries())),
-    (TM / "practice" / "README.md", r"The other (\d+) are premium",
-     lambda: sum(e["premium"] for e in python_entries())),
-    (TM / "practice" / "README.md", r"C\+\+-only entries \((\d+)\)",
-     lambda: len(catalogue()) - len(python_entries())),
-    (PREP / "README.md", r"(\d+) practice problems", free_statements),
 ]
 
 

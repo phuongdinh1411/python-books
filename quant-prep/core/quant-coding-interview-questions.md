@@ -27,13 +27,13 @@ Support `add(x)` and `median()`.
 
 **Answer:** two heaps. `lower` is a max-heap (store negated values) holding the smaller half, `upper` a min-heap holding the larger half. Invariant: every value in `lower` ≤ every value in `upper`, and `len(lower)` is `len(upper)` or one more. Add is O(log n): push to one side, move the top across if the ordering breaks, then rebalance sizes. Median is O(1): the top of `lower`, or the average of both tops.
 
-Follow-ups: an empty stream must raise rather than return 0; averaging two huge ints should use `Fraction` or integer arithmetic if exactness matters; a *sliding* median needs deletion (lazy-deletion heaps, or a sorted list). Tested versions: [Week 5 running median](week-05-coding.md#2-running-median-two-heaps) and `RollingMedian` in [`ch06_quant.py`](../../tradermath/chapters/06-quant-python/ch06_quant.py).
+Follow-ups: an empty stream must raise rather than return 0; averaging two huge ints should use `Fraction` or integer arithmetic if exactness matters; a *sliding* median needs deletion (lazy-deletion heaps, or a sorted list). Tested versions: [Week 5 running median](week-05-coding.md#2-running-median-two-heaps) and `RollingMedian` in [`ch06_quant.py`](../tradermath/chapters/06-quant-python/ch06_quant.py).
 
 ### 2. LRU cache with O(1) operations
 
 **Answer:** a hash map from key to node, plus a doubly linked list ordered by recency (sentinel head and tail nodes remove the empty-list special cases). `get` moves the node to the front; `put` updates or inserts at the front and, when over capacity, evicts the node before the tail sentinel. In Python, `collections.OrderedDict` with `move_to_end` and `popitem(last=False)` is the idiomatic version; be ready to write the linked list when asked not to use it.
 
-Follow-ups: TTL expiry, per-entry size limits instead of a count, and thread safety (one lock around the whole operation; the map and list must change together). Tested version: [`ch03_structures.py`](../../tradermath/chapters/03-data-structures/ch03_structures.py).
+Follow-ups: TTL expiry, per-entry size limits instead of a count, and thread safety (one lock around the whole operation; the map and list must change together). Tested version: [`ch03_structures.py`](../tradermath/chapters/03-data-structures/ch03_structures.py).
 
 ### 3. Limit order book
 
@@ -41,7 +41,7 @@ Support `add(order_id, side, price, qty)`, `cancel(order_id)` and best bid/ask.
 
 **Answer:** per side, a map from price to a FIFO queue of orders, an ordered structure over prices for the best level, and one dict from `order_id` to the order (which records its side and price) for O(1) cancel lookup. In C++ the ordered structure is `std::map` (or a tick-indexed array); in Python, a heap with lazy deletion or `sortedcontainers.SortedDict`.
 
-Say the invariant: every live order is in exactly one level and in the id index; no level is empty; the book is never crossed after matching. If you use a lazy-deletion heap, push each price at most once (track which prices are already in the heap), or level churn behind the best price grows the heap without bound. Tested version with matching, IOC/FOK and amend: [Chapter 7 order book](../../tradermath/chapters/07-order-books/README.md).
+Say the invariant: every live order is in exactly one level and in the id index; no level is empty; the book is never crossed after matching. If you use a lazy-deletion heap, push each price at most once (track which prices are already in the heap), or level churn behind the best price grows the heap without bound. Tested version with matching, IOC/FOK and amend: [Chapter 7 order book](../tradermath/chapters/07-order-books/README.md).
 
 ### 4. Rolling maximum over a fixed window
 
@@ -90,7 +90,7 @@ In Python, individual `dict` operations are atomic on the default build, but a c
 
 ### 8. Maximum contiguous subarray sum
 
-**Answer:** Kadane. Keep `best_ending_here = max(x, best_ending_here + x)` and the running maximum of that. O(n) time, O(1) space. Decide the all-negative contract up front: the classic version returns the largest single element; "empty subarray allowed" returns 0. Variants (circular arrays, at most one deletion, length limits) are in [max-subarray variants](../../tradermath/guides/max-subarray-variants.md), each checked against brute force.
+**Answer:** Kadane. Keep `best_ending_here = max(x, best_ending_here + x)` and the running maximum of that. O(n) time, O(1) space. Decide the all-negative contract up front: the classic version returns the largest single element; "empty subarray allowed" returns 0.
 
 ### 9. Pair with a target sum in a sorted array
 
