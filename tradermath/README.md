@@ -1,42 +1,56 @@
 # Quant firm interview prep (Python)
 
-> **Start page for all interview prep:** [`../quant-prep/README.md`](../quant-prep/README.md) picks one plan for your role and time, and says where this folder fits.
+Python prep for **trading-technology and quant-developer** interviews: order books, ticker plants, gateways, real-time risk, and senior/lead system design.
 
-> **Preparing for a data-platform / ETL role?** For that role this folder is an **appendix**. Take only the chapters listed under "Data-platform" in [chapters/README.md](chapters/README.md#which-order-to-study-in): 3, 4, selected sections of 10, the order book as a live-coding warm-up, and timed practice problems.
->
-> This folder's main path targets **trading-technology** and quant-developer loops: order books, ticker plants, gateways, and real-time risk.
+> **Not sure this folder is for you?** Start at [`../quant-prep/README.md`](../quant-prep/README.md). It picks one plan for your role and time budget.
 
-## Directory layout
+## Who should use what
+
+| Your target role | How to use this folder |
+|---|---|
+| Trading-technology / quant developer | Main path: work through [`chapters/`](chapters/README.md) in the recommended order. |
+| Data-platform / ETL | Appendix only: Chapters 3 and 4, selected sections of 10, the order book as a live-coding warm-up, and timed practice. See [the data-platform plan](chapters/README.md#which-order-to-study-in). |
+
+New to the domain? Read **Part 0** of [`guides/course-overview.md`](guides/course-overview.md) first. It covers what the firms do and the market vocabulary.
+
+## Layout
 
 ```
 tradermath/
-├── chapters/     # Main course (01–10): each chapter has its own README, reference code & tests
+├── chapters/     # Main course (01–10): README, reference code & tests per chapter
 ├── practice/     # 34 free coding problems, solutions & tests
 ├── guides/       # Domain primer, course outline & cheatsheets
 └── data/         # Public problem catalogue snapshot
 ```
 
-## Main path for trading-technology roles
+## Chapters
 
-**[chapters/](chapters/README.md)** is the course: one folder per section of the *Programming for Quantitative Developers* outline (01–07), plus **three added chapters for senior/lead software engineers** (08: real-time trading system design, 09: production engineering and leadership, 10: quant platform design, reactive DAG / bitemporal LLD, and RFC critique). Each chapter folder keeps its explanation (`README.md`), tested reference code, and tests together.
+[`chapters/`](chapters/README.md) is the course. Each chapter folder holds its explanation (`README.md`), tested reference code, and tests.
 
-Before you start, if the domain is new: **Part 0 of [guides/course-overview.md](guides/course-overview.md)** (what the firms do, market vocabulary).
+- **01–07** follow the seven sections of the public *Programming for Quantitative Developers* outline.
+- **08–10** are extra chapters for senior/lead engineers:
+  - 08: real-time trading system design
+  - 09: production engineering and leadership
+  - 10: quant platform design (reactive DAG, bitemporal LLD, RFC critique)
 
-## Active supplements
+## Supplements
 
 | File | Use it for |
 |---|---|
-| [guides/course-overview.md](guides/course-overview.md) | One-file summary of all 33 lessons, glossary, 4-week plan and further reading. Good for revision the week before. |
-| [practice/README.md](practice/README.md) + [practice/tradermath_free.py](practice/tradermath_free.py) | The 34 free practice problems and tested solutions. Use the Order Books, Data Structures, Parsing, and Intervals sections for daily timed practice. |
-| [guides/sync-primitives.md](guides/sync-primitives.md), [guides/max-subarray-variants.md](guides/max-subarray-variants.md) | Cheatsheets referenced from Chapters 3, 5 and 6. Every max-subarray snippet is run against brute force by [`guides/test_max_subarray_variants.py`](guides/test_max_subarray_variants.py). |
-| [guides/tradermath-course.md](guides/tradermath-course.md) | Public course outline and access notes. |
+| [`guides/course-overview.md`](guides/course-overview.md) | A one-file summary of all 33 lessons, plus a glossary, a 4-week plan, and further reading. Use it for revision the week before an interview. |
+| [`practice/`](practice/README.md) ([`tradermath_free.py`](practice/tradermath_free.py)) | The 34 free practice problems with tested solutions. For daily timed practice, use the Order Books, Data Structures, Parsing, and Intervals sections. |
+| [`guides/sync-primitives.md`](guides/sync-primitives.md) | Synchronization-primitives cheatsheet (referenced from Chapters 3 and 6). |
+| [`guides/max-subarray-variants.md`](guides/max-subarray-variants.md) | Max-subarray cheatsheet (referenced from `practice/`). Every snippet is checked against brute force by [`test_max_subarray_variants.py`](guides/test_max_subarray_variants.py). |
+| [`guides/tradermath-course.md`](guides/tradermath-course.md) | Public course outline and access notes. |
 
 ## Running the tests
 
-From the repository root, `make test-prep` runs these together with the other prep suites. From `tradermath/`:
+From `tradermath/`:
 
 ```bash
-uv sync                                          # includes the dev group (pytest, sortedcontainers)
-uv run pytest -v                                 # all tests across chapters & practice
-uv run pytest chapters/07-order-books -v         # one chapter
+uv sync                                    # installs dev group (pytest, sortedcontainers)
+uv run pytest -v                           # everything: chapters, practice, guides
+uv run pytest chapters/07-order-books -v   # a single chapter
 ```
+
+From the repository root, `make test-prep` runs these together with the other prep suites.

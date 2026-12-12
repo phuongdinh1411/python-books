@@ -1,8 +1,8 @@
 # Senior Plan: Five Weeks at 10–12 Hours for a Working Engineer
 
-[Guide index](guide.md) · [Short paths](minimal-path.md) · [First-round coding](first-round-coding.md) · [Senior loop drills](senior-loop-drills.md) · [Platform breadth](platform-breadth.md) · [Practice log](interview-practice.md#progress-tracker)
+[Guide index](guide.md) · [First-round coding](first-round-coding.md) · [Senior loop drills](senior-loop-drills.md) · [Platform breadth](platform-breadth.md) · [Practice log](interview-practice.md#progress-tracker)
 
-Use this plan if you are preparing for a senior data-platform/ETL software-engineering role, you have a full-time job, and you have 8+ years of experience; the [decision tree](../README.md#2-pick-one-plan) sends you here for that case. The six- and eight-week routes in the [guide index](guide.md#one-curriculum-two-routes) are for 20 hours a week; the [short paths](minimal-path.md) are for when the interview is under three weeks away. A worked company mapping: [WorldQuant overlay](../overlays/worldquant/README.md).
+Use this plan if you are preparing for a senior data-platform/ETL software-engineering role, you have a full-time job, and you have 8+ years of experience; the [decision tree](../README.md#2-pick-one-plan) sends you here for that case. The six- and eight-week routes in the [guide index](guide.md#one-curriculum-two-routes) are for 20 hours a week.
 
 The plan follows the job description's emphasis: data and ETL systems, schema design and SQL, APIs, system design, production debugging, engineering practice, and leadership with AI tooling. Trading-infrastructure material in [`tradermath/`](../../tradermath/README.md) is optional for this role; take only what the [tradermath data-platform order](../../tradermath/chapters/README.md#which-order-to-study-in) lists.
 
@@ -97,8 +97,8 @@ The plan follows the job description's emphasis: data and ETL systems, schema de
 | Fundamentals | Re-run the rapid-fire items you missed |
 | ★ Mocks | The [final mock loop](week-06-leadership.md#12-final-mock-loop): system design (use the ingestion or research-store prompt), live coding, architecture and leadership, ideally with another engineer |
 | Review | Code-review drills 3 and 4; re-do the drill variation you scored lowest on |
-| Application | "Why this company" from the [application kit](application-kit.md#4-why-this-company-and-why-this-role) and your [overlay](../overlays/README.md); three [questions to ask](week-06-leadership.md#13-questions-to-ask-engineering-leads) |
-| Final day | The [night-before sheet](minimal-path.md#5-the-night-before-sheet); stop studying |
+| Application | "Why this company" from the [application kit](application-kit.md#4-why-this-company-and-why-this-role); three [questions to ask](week-06-leadership.md#13-questions-to-ask-engineering-leads) |
+| Final day | Light review only; stop studying |
 
 ## Coverage against a senior data-platform job description
 

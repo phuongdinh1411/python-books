@@ -1,8 +1,8 @@
 # Core Guide — Senior/Lead Python & Data Platform Preparation
 
-[Prep start page](../README.md) · [Senior plan](senior-plan.md) · [Short paths](minimal-path.md) · [Overlays](../overlays/README.md)
+[Prep start page](../README.md) · [Senior plan](senior-plan.md)
 
-The company-neutral core of `quant-prep/`: engineering knowledge, backend foundations, coding exercises, design prompts, leadership practice, and progress tracking for senior/lead Python and data-platform loops at quant firms. Nothing here depends on one employer; company-specific material lives in [overlays](../overlays/README.md).
+The company-neutral core of `quant-prep/`: engineering knowledge, backend foundations, coding exercises, design prompts, leadership practice, and progress tracking for senior/lead Python and data-platform loops at quant firms. Nothing here depends on one employer.
 
 **Scope:** preparation for a Python/data-platform role in quantitative research. It is **not evidence of any firm's internal architecture, scale, interview questions, or hiring criteria**. Confirm the actual job description and interview format with the recruiter. The workloads, SLAs, and budgets below are explicit practice assumptions, not company facts.
 
@@ -14,8 +14,6 @@ The company-neutral core of `quant-prep/`: engineering knowledge, backend founda
 - **Eight-week foundation route:** follow the [root eight-week route](../../README.md#eight-week-route) and [local foundation checklist](interview-practice.md#eight-week-foundation-route) if API, SQL, or operational basics need work. Use the platform chapters as depth checkpoints, not six additional weeks of mandatory work.
 
 Both routes use the same [first-round coding track](first-round-coding.md), [deep coding exercises](coding-exercises.md), [question bank/design prompts](interview-practice.md), and [progress tracker](interview-practice.md#progress-tracker). Choose one route and keep one mistake/evidence log.
-
-**Short on time, or the role is a general senior/lead SWE position rather than a data-platform one?** Start with [short paths](minimal-path.md): role triage, a 40-hour two-week crunch, a four-week plan, a cut list, and a night-before sheet.
 
 ### Integrated foundation-route checkpoints
 
@@ -115,7 +113,7 @@ A strong explanation joins these questions. Fast ingestion that leaks future cor
 
 ## Make the schedule realistic
 
-The roadmap these chapters started from ([provenance](../overlays/worldquant/README.md#5-provenance)) budgets 10 hours a week and leaves coding at 2.5 hours, too little for a reported first round of timed algorithm problems. This guide therefore plans **20 hours a week** for either route:
+The roadmap these chapters started from budgets 10 hours a week and leaves coding at 2.5 hours, too little for a reported first round of timed algorithm problems. This guide therefore plans **20 hours a week** for either route:
 
 | Activity | Hours/week | What it covers |
 |---|---:|---|

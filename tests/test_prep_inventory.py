@@ -1,5 +1,4 @@
-"""Keep the numbers quoted in the prep READMEs equal to what is on disk, and keep
-company-specific material out of the company-neutral core.
+"""Keep the numbers quoted in the prep READMEs equal to what is on disk.
 
 Run: python -m unittest discover -s tests -p 'test_prep_inventory.py' -v
 (or `make test-prep` for every prep suite). Standard library only.
@@ -18,7 +17,6 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 PREP = ROOT / "quant-prep"
 CORE = PREP / "core"
-OVERLAYS = PREP / "overlays"
 ALGO = PREP / "algomonster-quant-course"
 TM = ROOT / "tradermath"
 
@@ -114,31 +112,6 @@ class QuotedCounts(unittest.TestCase):
     def test_lessons_and_problems_have_tests_wired(self):
         self.assertIn('glob("m*/p*.py")', text(ALGO / "test_problems.py"))
         self.assertTrue(lessons() and problems())
-
-
-class CompanyNeutralCore(unittest.TestCase):
-    # Third-party article titles in the link index may name firms; that is not core prose.
-    EXEMPT = {"quantt-index.md"}
-    LINK_TO_OVERLAY = re.compile(r"\[[^\]\n]*\]\([^)\s]*overlays/[^)\s]*\)")
-
-    def test_overlay_companies_stay_out_of_core(self):
-        companies = sorted(p.name for p in OVERLAYS.iterdir() if p.is_dir())
-        self.assertTrue(companies)
-        for path in sorted(CORE.rglob("*")):
-            if not path.is_file() or path.suffix not in {".md", ".py"} or path.name in self.EXEMPT:
-                continue
-            lines = self.LINK_TO_OVERLAY.sub("", text(path)).lower().splitlines()
-            for company in companies:
-                with self.subTest(file=str(path.relative_to(ROOT)), company=company):
-                    hits = [n for n, line in enumerate(lines, 1) if company in line]
-                    self.assertEqual(hits, [], f"move these lines to overlays/{company}/")
-
-    def test_each_overlay_has_a_readme_listed_in_the_index(self):
-        index = text(OVERLAYS / "README.md")
-        for overlay in (p for p in OVERLAYS.iterdir() if p.is_dir()):
-            with self.subTest(overlay=overlay.name):
-                self.assertTrue((overlay / "README.md").is_file())
-                self.assertIn(f"({overlay.name}/README.md)", index)
 
 
 class NoCopiedThirdPartyText(unittest.TestCase):

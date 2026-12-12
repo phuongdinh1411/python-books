@@ -28,7 +28,7 @@ Candidate reports put coding first: an online assessment, a 45-minute live round
 
 ## 1. Common first-round formats
 
-Quant firms' first technical rounds for software engineers usually take one of the shapes below; formats change by office, team, and hiring cycle. Ask the recruiter for the platform, duration, language, and whether external libraries are allowed. What public sources report for a specific firm goes in its [overlay](../overlays/README.md) (for example, the [WorldQuant overlay](../overlays/worldquant/README.md#2-what-the-first-round-is-reported-to-look-like)).
+Quant firms' first technical rounds for software engineers usually take one of the shapes below; formats change by office, team, and hiring cycle. Ask the recruiter for the platform, duration, language, and whether external libraries are allowed.
 
 | Format | Typical shape | What it rewards | How to simulate it |
 |---|---|---|---|

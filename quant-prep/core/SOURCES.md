@@ -4,7 +4,7 @@
 
 ## Method and scope
 
-The six weekly guides expand a senior/lead Python and data-platform roadmap using technical explanations, explicit design assumptions, and primary documentation. Where the roadmap and other company-specific inputs came from is recorded in the [WorldQuant overlay](../overlays/worldquant/README.md#5-provenance).
+The six weekly guides expand a senior/lead Python and data-platform roadmap using technical explanations, explicit design assumptions, and primary documentation.
 
 Selected official documentation was retrieved and inspected for the consequential platform claims listed below. This is **targeted source checking**, not exhaustive verification of every sentence, API/version combination, interview expectation, or deployment configuration. Additional links in the chapters are recommended primary references; not every linked document was retrieved in this pass. Source extracts were temporary local research artifacts, not committed vendor/book material.
 
@@ -16,9 +16,7 @@ Earlier versions of this folder held full copies of third-party articles and que
 
 ## Hiring-process sources
 
-Company-specific hiring sources (careers pages, candidate reports, aggregations) live with their [overlay](../overlays/README.md); see the [WorldQuant overlay's sources](../overlays/worldquant/README.md#6-sources). They prioritize preparation; they don't define a rubric.
-
-The general system-design, low-level design, behavioural, and short-path pages, and the operating-systems, networking, distributed-systems, and probability sections of the rapid-fire deck, were added after a role-fit review for general senior/lead software-engineering loops. They draw on standard references (listed at the end of each file) and are practice material, not reports of any firm's interview content. Latency and throughput figures are order-of-magnitude estimates.
+The general system-design, low-level design, and behavioural pages, and the operating-systems, networking, distributed-systems, and probability sections of the rapid-fire deck, were added after a role-fit review for general senior/lead software-engineering loops. They draw on standard references (listed at the end of each file) and are practice material, not reports of any firm's interview content. Latency and throughput figures are order-of-magnitude estimates.
 
 The 75 core problems are a breadth plan derived from commonly reported formats and interview patterns, not a list of known questions from any firm. The same applies to the [SQL](sql-drills.md), [pandas/NumPy](pandas-numpy-drills.md), [Python craft](python-craft-drills.md), and [code-review](code-review-drills.md) drills: they practise skills a Python data-platform role uses, and each file lists its primary documentation sources at the end.
 

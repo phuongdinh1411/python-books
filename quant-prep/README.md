@@ -1,8 +1,8 @@
 # Quant Interview Prep — Start Here
 
-[Core guide](core/guide.md) · [Senior plan](core/senior-plan.md) · [Short paths](core/minimal-path.md) · [Trading-tech chapters](../tradermath/chapters/README.md) · [Overlays](overlays/README.md)
+[Core guide](core/guide.md) · [Senior plan](core/senior-plan.md) · [Trading-tech chapters](../tradermath/chapters/README.md)
 
-Preparation material for software-engineering loops at quant firms: senior/lead Python and data-platform roles first, trading-technology and quant-developer roles second. It is written to be shared: the [core](core/guide.md) is company-neutral, and anything specific to one employer lives in an [overlay](overlays/README.md).
+Preparation material for software-engineering loops at quant firms: senior/lead Python and data-platform roles first, trading-technology and quant-developer roles second. It is written to be shared: the [core](core/guide.md) is company-neutral.
 
 This page does one job: it sends you to **one** plan. Every other schedule in the repository is reference material for that plan, not a second thing to follow.
 
@@ -26,13 +26,11 @@ Find the cell for your role and the time you have before the first round.
 
 | Time available | A. Data platform | B. Backend | C. Infrastructure | D. Trading tech |
 |---|---|---|---|---|
-| **Under 3 weeks** | [Two-week crunch](core/minimal-path.md#2-two-week-crunch-40-hours) | Two-week crunch | Two-week crunch | Two-week crunch, with the [order book](../tradermath/chapters/07-order-books/README.md) on day 7 |
-| **3–4 weeks** | [Four-week plan](core/minimal-path.md#3-four-week-plan-about-70-hours) | Four-week plan, raising the [backend column](core/minimal-path.md#1-role-triage) | Four-week plan, raising the infrastructure column | [Trading-tech track](#trading-tech-track), first four chapters |
-| **5+ weeks, 10–12 h/week** (working engineer) | **[Senior plan](core/senior-plan.md)** | Four-week plan, stretched | Four-week plan, stretched | [Trading-tech track](#trading-tech-track) |
+| **5+ weeks, 10–12 h/week** (working engineer) | **[Senior plan](core/senior-plan.md)** | Senior plan | Senior plan | [Trading-tech track](#trading-tech-track) |
 | **6 weeks, 20 h/week, strong foundations** | [Six-week platform sprint](core/guide.md#what-to-study-six-week-platform-sprint) | [Eight-week route](../README.md#eight-week-route) weeks 1–3, 6–8 | Six-week sprint, Weeks 2 and 4 in depth | [Trading-tech track](#trading-tech-track) plus the AlgoMonster modules |
 | **8 weeks, 20 h/week, foundations need work** | [Eight-week foundation route](../README.md#eight-week-route) | Eight-week route | Eight-week route | Eight-week route weeks 1–3, then the trading-tech track |
 
-"Stretched" means the same order with more re-solves and one extra mock a week, not extra topics. Write your choice on the first line of your [progress tracker](core/interview-practice.md#progress-tracker).
+Write your choice on the first line of your [progress tracker](core/interview-practice.md#progress-tracker).
 
 ### Trading-tech track
 
@@ -45,8 +43,6 @@ For role D. The study order is in [tradermath/chapters](../tradermath/chapters/R
 - **One [mistake/evidence log](core/interview-practice.md#mistake-and-evidence-log).** Re-solve what you missed three days later.
 - **The [debugging labs](core/debugging-labs/README.md):** four broken programs, about 2.5 hours in total. Worth doing for every role.
 - **Leadership roles:** [Week 6](core/week-06-leadership.md) Stories 6 and 7, and [behavioural starter](core/behavioral-starter.md) Section 4.
-- **A target company:** create or read its [overlay](overlays/README.md) (job-description map, reported formats, "why this company").
-- **The night before:** the [night-before sheet](core/minimal-path.md#5-the-night-before-sheet), then stop.
 
 ## 4. Refreshing before another interview
 
@@ -59,8 +55,8 @@ For someone who has done a full plan once and has a week:
 | 3 | Build the [order book](../tradermath/chapters/07-order-books/README.md) from a blank file in 45 minutes; check it with `test_orderbook.py` |
 | 4 | One [general design prompt](core/general-system-design.md#4-worked-prompts) and one data-platform prompt, 45 minutes each, aloud |
 | 5 | Two [debugging labs](core/debugging-labs/README.md) from a clean checkout; one [code-review drill](core/code-review-drills.md) |
-| 6 | Five stories at 2 minutes each; the 90-second pitch; the overlay's "why this company" |
-| 7 | [Course overview](../tradermath/guides/course-overview.md) glossary for trading roles, the night-before sheet, rest |
+| 6 | Five stories at 2 minutes each; the 90-second pitch; your "why this company" answer |
+| 7 | [Course overview](../tradermath/guides/course-overview.md) glossary for trading roles, rest |
 
 ## 5. Known gaps
 
@@ -76,7 +72,6 @@ Be honest about these with yourself and with anyone you hand this to:
 quant-prep/
 ├── README.md                 this page: role → time → one plan
 ├── core/                     company-neutral curriculum: guide, plans, weekly chapters, drills, labs
-├── overlays/<company>/       job-description map, reported formats, "why this company", provenance
 └── algomonster-quant-course/ trading-tech appendix: C++ systems concepts as tested Python models
 ../tradermath/                trading-tech chapters 1–10, 34 practice problems (own uv project)
 ```
@@ -87,4 +82,4 @@ Run every check from the repository root:
 make test-prep
 ```
 
-It runs the documentation harness, the debugging-lab harness, the AlgoMonster tests and the tradermath tests, and fails if a count quoted in a README drifts from the files or if a company name leaks from an overlay into `core/`.
+It runs the documentation harness, the debugging-lab harness, the AlgoMonster tests and the tradermath tests, and fails if a count quoted in a README drifts from the files.

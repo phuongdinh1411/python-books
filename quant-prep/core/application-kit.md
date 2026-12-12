@@ -2,7 +2,7 @@
 
 [Guide index](guide.md) · [Leadership and stories](week-06-leadership.md) · [Recruiter questions](interview-practice.md#recruiter-questions) · [First-round coding](first-round-coding.md)
 
-Preparation only pays off if you reach the interview. Most quant firms publish a short official process on their careers page (typically: apply, a role-dependent assessment, meet the team); read it for your target. This kit covers what the guide otherwise leaves out: choosing the role and timing, a resume that survives follow-up questions, recruiters and referrals, and a "why this company" answer built only from public facts. Company-specific versions live in [overlays](../overlays/README.md).
+Preparation only pays off if you reach the interview. Most quant firms publish a short official process on their careers page (typically: apply, a role-dependent assessment, meet the team); read it for your target. This kit covers what the guide otherwise leaves out: choosing the role and timing, a resume that survives follow-up questions, recruiters and referrals, and a "why this company" answer built only from public facts.
 
 ## In 60 seconds
 
@@ -30,7 +30,7 @@ Preparation only pays off if you reach the interview. Most quant firms publish a
 
 - **Read the current openings.** Listings change; apply to the role whose description you can match with real evidence.
 - **Match the route to the job description.** If it stresses backend/API delivery, follow the eight-week foundation route; if it stresses lakehouse or platform infrastructure, the six-week sprint. See the [guide index](guide.md#one-curriculum-two-routes).
-- **Apply at about foundation Week 5–6, or sprint Week 4,** once the [first-round core rows](first-round-coding.md#5-eight-week-order) through foundation Week 4 (or sprint Week 3) are done and you have started weekly hard problems and your first assessment simulation. Candidate reports for quant-firm engineering roles often describe whole processes of two to four weeks with the coding round early (check your target's reports; the overlay records them), so applying then puts the first round around foundation Weeks 6–8 (sprint Weeks 5–6), after hard-problem and simulation practice has begun.
+- **Apply at about foundation Week 5–6, or sprint Week 4,** once the [first-round core rows](first-round-coding.md#5-eight-week-order) through foundation Week 4 (or sprint Week 3) are done and you have started weekly hard problems and your first assessment simulation. Candidate reports for quant-firm engineering roles often describe whole processes of two to four weeks with the coding round early (check your target's reports), so applying then puts the first round around foundation Weeks 6–8 (sprint Weeks 5–6), after hard-problem and simulation practice has begun.
 - **The trade-off:** applying earlier gets an answer sooner but risks meeting a hard online test before you have practised hards under time; applying later costs calendar time. If the role may close, apply earlier and ask for a later first-round date.
 - **If a recruiter contacts you earlier,** it is normal to ask for a first-round date one to two weeks out.
 - **Warm up first** with one or two interviews for similar roles, if that is honest for you.
@@ -86,7 +86,7 @@ Evidence:  one real system you built with the same problems, and one measured re
 Curiosity: what you learned from its public material, and the question it raised for you.
 ```
 
-Avoid claims about the company's internal stack, scale, or culture that you cannot source, and avoid answers that are only about compensation or prestige. A worked example for one firm: [WorldQuant overlay](../overlays/worldquant/README.md#4-why-worldquant).
+Avoid claims about the company's internal stack, scale, or culture that you cannot source, and avoid answers that are only about compensation or prestige.
 
 ## 5. Recruiter screen and logistics
 

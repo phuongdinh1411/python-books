@@ -11,7 +11,7 @@ test-prep-docs:       ## Markdown examples, drills, links (quant-prep/core)
 test-prep-labs:       ## each broken lab fails its check; each reference fix passes
 	$(PY) -m unittest discover -s tests -p 'test_debugging_labs.py'
 
-test-prep-inventory:  ## README counts match files; overlays stay out of core
+test-prep-inventory:  ## README counts match files
 	$(PY) -m unittest discover -s tests -p 'test_prep_inventory.py'
 
 test-algomonster:

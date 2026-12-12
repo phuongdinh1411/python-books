@@ -67,7 +67,7 @@ Never criticize your manager, team, or company, even if the criticism is fair; i
 
 ### "Why this company?" and "Why this role?"
 
-Use the company → role → evidence → curiosity structure in the [application kit](application-kit.md#4-why-this-company-and-why-this-role). Use only public facts; put the company-specific version in your [overlay](../overlays/README.md).
+Use the company → role → evidence → curiosity structure in the [application kit](application-kit.md#4-why-this-company-and-why-this-role). Use only public facts.
 
 ### "Where do you want to be in three to five years?"
 
