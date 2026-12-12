@@ -1,8 +1,6 @@
-# Chapter 1 — How Firms Actually Test Developers
+# Chapter 1: how firms test developers
 
 Original teaching material for the topics in Section 1 of the course outline (lessons 1–5). It isn't the course's text. Firms change their processes often, so always trust your invitation email and your recruiter over any guide, this one included.
-
----
 
 ## 1. The online assessment funnel (lesson 1)
 
@@ -17,7 +15,7 @@ Application ─► Online assessment ─► Recruiter call ─► Technical phon
                                                                                  domain, behavioral)
 ```
 
-Rough shape at the top of the funnel: of 100 applicants who get an OA, maybe 10–25 reach a human. Treat these numbers as illustrative. The point is that **the OA is the narrowest gate, and nobody reads your code there**. Only the tests do.
+Rough shape at the top of the funnel: of 100 applicants who get an OA, maybe 10–25 reach a human. Treat these numbers as illustrative. The OA is the narrowest gate, and no person reads your code there; only the tests do.
 
 ### OA formats you'll meet
 
@@ -45,9 +43,7 @@ Rough shape at the top of the funnel: of 100 applicants who get an OA, maybe 10�
 - `round(2.5) == 2` (banker's rounding). Integer `//` floors toward −∞: `-7 // 2 == -4`.
 - Mutable default arguments persist between calls.
 
----
-
-## 2. What the graders actually check (lesson 2)
+## 2. What the graders check (lesson 2)
 
 An auto-grader is a list of hidden inputs with expected outputs. Some are the examples you saw, most are not. Write down what hidden test writers love to include:
 
@@ -63,9 +59,7 @@ An auto-grader is a list of hidden inputs with expected outputs. Some are the ex
 
 **Exercise: translate the spec into tests.** Before coding, list 6–10 cases straight from the statement's wording. Each "if", "unless", "strictly", "at most" and "ties" usually maps to a hidden test.
 
-**Example of a spec trap:** "Parse `PUSH <int>` commands." Is `PUSH +5` valid? Python's `int("+5")` accepts it, and so does `int(" 5 ")`. If the spec's grammar is "optional `-` followed by digits", you have to check that yourself with `re.fullmatch(r"-?[0-9]+", s)`. Note `[0-9]`, not `\d`: on `str` patterns `\d` matches any Unicode digit, so `"٣"` (Arabic-Indic three) passes, and `int("٣")` happily returns 3. And `fullmatch`, not `match` with `$`, because `$` also matches before a trailing newline. **Implement the spec's grammar, not your language's.**
-
----
+**Example of a spec trap:** "Parse `PUSH <int>` commands." Is `PUSH +5` valid? Python's `int("+5")` accepts it, and so does `int(" 5 ")`. If the spec's grammar is "optional `-` followed by digits", you have to check that yourself with `re.fullmatch(r"-?[0-9]+", s)`. Note `[0-9]`, not `\d`: on `str` patterns `\d` matches any Unicode digit, so `"٣"` (Arabic-Indic three) passes, and `int("٣")` happily returns 3. And `fullmatch`, not `match` with `$`, because `$` also matches before a trailing newline. Implement the spec's grammar, not your language's.
 
 ## 3. The take-home assignment (lesson 3)
 
@@ -107,8 +101,6 @@ project/
 
 No tests · tests that only replay the given example · `print` debugging left in · one 400-line function · silently ignoring bad input · floats for prices without comment · over-engineering (plugins, abstract factories) in a 2-day task · not running on a clean machine. Clone your own repo into a temp dir and follow your README literally.
 
----
-
 ## 4. Defending a project you built (lesson 4)
 
 Expect 30–60 minutes of an engineer poking at your take-home or a CV project. Prepare answers to these:
@@ -120,8 +112,6 @@ Expect 30–60 minutes of an engineer poking at your take-home or a CV project. 
 5. **"What would you change?"** Have one honest weakness ready, along with the fix.
 
 Before the call, re-read your own code. The interviewer may have read it more recently than you have.
-
----
 
 ## 5. The extension round (lesson 5)
 
@@ -146,8 +136,6 @@ The interviewer takes your working solution and adds a requirement, live. It tes
 5. **State the new complexity.**
 
 The reference for a worked example is `TTLLRUCache` in [`../03-data-structures/ch03_structures.py`](../03-data-structures/ch03_structures.py). The explicit `now` argument is the design choice that makes it testable.
-
----
 
 ## Practice
 

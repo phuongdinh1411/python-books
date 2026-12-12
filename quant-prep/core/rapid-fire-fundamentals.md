@@ -1,4 +1,4 @@
-# Rapid-Fire Fundamentals — CS Concepts and Python Internals
+# Rapid-fire fundamentals: CS concepts and Python internals
 
 [Guide index](guide.md) · [First-round coding](first-round-coding.md) · [Python performance](week-02-python-performance.md) · [Practice log](interview-practice.md#mistake-and-evidence-log)
 
@@ -6,7 +6,7 @@ Online tests are reported to include CS-concept multiple-choice questions (hashi
 
 **How to drill:** 10–15 minutes a day. Answer five questions aloud, then open the answers. Mark any miss in the mistake log and ask it again the next day. Cycle through Sections 1–3 every week and Sections 4–7 every other week, then move on to the deeper banks in Section 8.
 
-**Priority for a general senior/lead SWE role:** Must — Sections 1, 2, 3, 4, 5 · Should — 6 · Ask the recruiter, then decide — 7 (probability puzzles appear in some candidate reports, not in others).
+**Priority for a general senior/lead SWE role:** Must: Sections 1, 2, 3, 4, 5 · Should: 6 · Ask the recruiter, then decide: 7 (probability puzzles appear in some candidate reports, not in others).
 
 ## 1. Data structures and complexity
 

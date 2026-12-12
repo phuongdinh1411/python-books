@@ -1,10 +1,8 @@
-# Chapter 2 — Warm-Up: Code That Gets Read
+# Chapter 2: code that gets read (warm-up)
 
 Original teaching material for the topics in Section 2 of the course outline (lessons 6–7). It isn't the course's text.
 
 In a trading firm, code that moves money is reviewed, audited and debugged at 3 a.m. by someone other than its author. Clarity is part of correctness. In a live interview, the interviewer is also judging whether they'd want to review your code every day.
-
----
 
 ## 1. Writing code someone else will read (lesson 6)
 
@@ -78,8 +76,6 @@ What changed:
 - **Avoid cleverness on the hot path of review:** a 3-line loop beats a 1-line nested comprehension with a walrus operator.
 - **Never compare money floats with `==`** (see Chapter 6).
 
----
-
 ## 2. The shape of a good solution (lesson 7)
 
 ### In a live round: the six steps
@@ -107,8 +103,6 @@ What changed:
 - [ ] Are any names unclear, or units missing?
 - [ ] Is there any duplicated logic that could drift apart?
 - [ ] Did I state the complexity, including hidden costs?
-
----
 
 ## Practice
 

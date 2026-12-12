@@ -1,4 +1,4 @@
-# Platform Breadth: Columnar Stores, Spark, CI/CD and Containers, Observability, AI-Agent Workflow
+# Platform breadth: columnar stores, Spark, CI/CD and containers, observability, AI-agent workflow
 
 [Guide index](guide.md) · [Senior plan](senior-plan.md) · [Week 1 storage](week-01-storage-lakehouse.md) · [Backend foundations](backend-data-foundations.md) · [Senior loop drills](senior-loop-drills.md)
 
@@ -31,7 +31,7 @@ The job description lists these areas as requirements or strong nice-to-haves: a
 | Process SLI vs content SLI | "The job finished" vs "the published data covers the expected session and passed its gates" |
 | Agent-generated vs agent-reviewed | The agent wrote it, so a human must review it vs the agent reviewed it, which is a hint, not an approval |
 
-**Priority:** Must — Sections 1, 4, 5 · Should — 2, 3
+**Priority:** Must: Sections 1, 4, 5 · Should: 2, 3
 
 > **Say this in the interview:** "I'd keep PostgreSQL as the system of record and publish immutable columnar snapshots for research scans. That gives one place for constraints and transactions, and a read path that scales with scan volume, not with write load."
 
@@ -225,7 +225,7 @@ The job description lists "AI-agent readiness": using AI as a force multiplier f
 1. **Specify before generating:** a clear task, the interface, constraints, and the tests that define done. Agents do best with a narrow, checkable goal.
 2. **Tests are the contract:** write or review the tests first; let the agent implement against them; run them yourself.
 3. **Small diffs:** ask for changes you can review in minutes. A 2,000-line agent diff is the same review problem as a 2,000-line human diff, and usually worse.
-4. **Review harder, not softer:** check for invented APIs and flags, plausible-looking but wrong edge-case handling, silently broadened exception handling, dependency additions, and tests that assert the implementation rather than the requirement.
+4. **Review more strictly than human code:** check for invented APIs and flags, plausible-looking but wrong edge-case handling, silently broadened exception handling, dependency additions, and tests that assert the implementation rather than the requirement.
 5. **Boundaries:** no secrets, credentials, licensed vendor data or confidential architecture in prompts unless the tool is approved for it; least-privilege tool access; a human approves anything destructive (migrations, deletes, deploys).
 6. **Team level:** a repository conventions file the agent reads (coding standards, test commands, forbidden patterns), CI as the safety net that does not care who wrote the code, and clear ownership: the engineer who merges owns the change.
 

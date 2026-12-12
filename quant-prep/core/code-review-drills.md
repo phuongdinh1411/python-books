@@ -1,4 +1,4 @@
-# Code-Review and Debugging Drills — Find, Rank, and Fix
+# Code-review and debugging drills: find, rank, and fix
 
 [Guide index](guide.md) · [Python craft drills](python-craft-drills.md) · [Week 5 references](week-05-coding.md) · [Practice log](interview-practice.md#mistake-and-evidence-log)
 
@@ -23,7 +23,7 @@ Senior and lead interviews often include reading someone else's code: a pull req
 | `except Exception` vs bare `except:` | Leaves `KeyboardInterrupt` and `asyncio.CancelledError` alone vs catches them too |
 | `time.time()` vs `time.monotonic()` | Wall clock that can jump vs a clock for measuring elapsed time |
 
-**Priority:** Must — Drills 1, 2, 4 · Should — 3 · Later — the follow-ups
+**Priority:** Must: Drills 1, 2, 4 · Should: 3 · Later: the follow-ups
 
 > **Say this in the interview:** "I'll start with the two issues that can silently corrupt data, show the test that would catch each, and then list the smaller items; some of those are suggestions rather than blockers."
 

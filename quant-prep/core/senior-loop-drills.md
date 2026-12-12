@@ -1,4 +1,4 @@
-# Senior Loop Drills: Data Modeling, API Design, Incident Root Cause, and Ambiguous Requirements
+# Senior loop drills: data modeling, API design, incident root cause, and ambiguous requirements
 
 [Guide index](guide.md) · [Senior plan](senior-plan.md) · [Backend foundations](backend-data-foundations.md) · [Week 3 ingestion](week-03-ingestion-correctness.md) · [Week 6 leadership](week-06-leadership.md) · [Practice log](interview-practice.md#mistake-and-evidence-log)
 
@@ -24,7 +24,7 @@ These are practice formats, not any firm's published rounds. Confirm the real lo
 | Symptom metric vs process metric | "Is the published data correct and fresh?" vs "did the task exit 0?" |
 | Requirement vs solution | "Researchers wait 3 weeks for a new dataset" vs "build a self-service ingestion UI" |
 
-**Priority:** Must — Drills 1, 3 · Should — 2, 4 · Later — the variations at the end of each drill
+**Priority:** Must: Drills 1, 3 · Should: 2, 4 · Later: the variations at the end of each drill
 
 > **Say this in the interview:** "Before I draw boxes, let me pin down identity and time: what uniquely identifies this thing, when was it true, and when could we have known it? Most of the bugs in this kind of system come from getting one of those three wrong."
 

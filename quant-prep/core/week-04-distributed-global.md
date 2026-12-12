@@ -1,4 +1,4 @@
-# Week 4 — Distributed Research Compute and Global Architecture
+# Week 4: distributed research compute and global architecture
 
 [Guide index](guide.md) · [Previous: correctness](week-03-ingestion-correctness.md) · [Next: coding](week-05-coding.md)
 
@@ -12,7 +12,7 @@
 - **Requests place, limits enforce:** a Kubernetes CPU limit throttles and a memory limit OOM-kills. Memory request below limit makes a pod Burstable, and an early eviction candidate under node pressure once it uses more than its request; request equal to limit makes it Guaranteed. A Ray `memory=` request is admission accounting, not a cap; hard isolation needs per-job containers or pods.
 - **Cache keys carry version and entitlement:** immutable history is never invalidated in place; a correction gets a new key. Use single-flight for concurrent misses.
 - **Bandwidth math:** 200 jobs × 100 MB/s = 20 GB/s; an 80% byte hit rate still leaves 4 GB/s, and a synchronized cold start needs the full 20 GB/s.
-- **Multi-region order:** copy data → verify → publish the catalog reference. Keep one fenced write authority per dataset; define RPO/RTO and test failback.
+- **Multi-region order:** copy the data, verify it, and only then publish the catalog reference. Keep one fenced write authority per dataset; define RPO/RTO and test failback.
 
 **Do not confuse**
 
@@ -24,7 +24,7 @@
 | S3 strong consistency vs cross-region table consistency | Per-object operations in one service vs multi-object catalog publication across regions |
 | RPO vs RTO | How much committed data you may lose vs how long restoring service may take |
 
-**Priority:** Must — Sections 1, 2, 3, 4, 7 · Should — 5, 6, 8 · Later — operating a real multi-region catalog and spot-capacity economics
+**Priority:** Must: Sections 1, 2, 3, 4, 7 · Should: 5, 6, 8 · Later: operating a real multi-region catalog and spot-capacity economics
 
 > **Say this in the interview:** "I separate admission, ordering, placement, and enforcement. Duplicate attempts are allowed, but a fenced conditional commit means only one result is ever published."
 
@@ -60,7 +60,7 @@ research API / CLI
   -> conditional final result publication + lineage
 ```
 
-A durable job ledger records both the logical job and individual attempts. At-least-once task execution is usually simpler to achieve than “exactly one execution.” Make duplicate attempts safe.
+A durable job ledger records both the logical job and individual attempts. At-least-once task execution is usually simpler to achieve than "exactly one execution." Make duplicate attempts safe.
 
 ### Job identity and lifecycle
 
@@ -127,7 +127,7 @@ The kubelet's actual ranking is: whether usage exceeds the request, then pod pri
 
 A pod that requests 8 GiB but may grow to 12 GiB lets the scheduler overcommit the node: good for utilisation, but when several such pods burst together, the kubelet evicts the ones above their request. For an isolated high-memory job, set the memory request equal to the limit so the node really reserves it. [Source: Kubernetes pod QoS](https://kubernetes.io/docs/concepts/workloads/pods/pod-qos/).
 
-A deployment fragment, **not a complete manifest**:
+A deployment fragment (not a complete manifest):
 
 ```yaml
 # Configuration sketch: container-level resource policy.
@@ -143,7 +143,7 @@ resources:
 
 Use admission policies, ResourceQuota/LimitRange where appropriate, measured request sizing, ephemeral-storage limits, bounded `/dev/shm`, and separate node pools for high-memory jobs. Enforce maximum job resource classes before scheduling. CPU-limit choices have latency trade-offs; do not blindly copy the fragment.
 
-**Critical distinction:** Ray's `memory=` request supports admission accounting, **not a hard cap on that task's process**. If several tenants share one worker/container, a container limit may still allow one task to kill siblings. Choose per-job containers/pods, separate clusters, or another enforceable isolation boundary where needed. Ray's node-level memory monitor does kill retriable workers once node memory crosses a usage threshold, but that is reactive and per node: it protects the node, not a specific tenant's task. [Source: Ray memory management](https://docs.ray.io/en/latest/ray-core/scheduling/memory-management.html).
+Ray's `memory=` request supports admission accounting; it is not a hard cap on that task's process. If several tenants share one worker/container, a container limit may still allow one task to kill siblings. Choose per-job containers/pods, separate clusters, or another enforceable isolation boundary where needed. Ray's node-level memory monitor does kill retriable workers once node memory crosses a usage threshold, but that is reactive and per node: it protects the node, not a specific tenant's task. [Source: Ray memory management](https://docs.ray.io/en/latest/ray-core/scheduling/memory-management.html).
 
 Resource limits are not a complete security sandbox for arbitrary untrusted code. Use least-privilege service identities, network restrictions, read-only inputs, secret isolation, restricted privileges, and a threat-model-appropriate execution boundary.
 
@@ -170,14 +170,14 @@ A ticker and date are not enough when corrections, schema changes, or tenant acc
 ### Immutable historical data versus mutable intraday views
 
 - **Pinned immutable historical files:** no content invalidation needed; evict for capacity. A later correction produces a new version/key.
-- **Intraday “latest” pointer:** resolve it to a published version, then cache immutable content. Use versioned pointers, notifications, TTL, or explicit staleness rules for pointer refresh.
+- **Intraday "latest" pointer:** resolve it to a published version, then cache immutable content. Use versioned pointers, notifications, TTL, or explicit staleness rules for pointer refresh.
 - **Entitlement changes:** recheck access on hits; keys alone may not satisfy revocation policy. Define whether already-issued jobs can continue reading.
 
 Do not overwrite a historical cache entry in place when a new version is published. A running job should finish against its resolved release unless its contract explicitly says otherwise.
 
 ### Eviction and stampede protection
 
-LRU is simple but a one-off huge scan can evict genuinely hot data. Consider admission control, size-aware/cost-aware eviction, protected hot tiers, or scan-resistant policies. Measure byte hit rate, requests saved, cold-miss latency, and per-tenant fairness—not just object-count hit rate.
+LRU is simple but a one-off huge scan can evict genuinely hot data. Consider admission control, size-aware/cost-aware eviction, protected hot tiers, or scan-resistant policies. Measure byte hit rate, requests saved, cold-miss latency, and per-tenant fairness as well as the object-count hit rate.
 
 Use **single-flight** coordination for concurrent misses on the same key, bounded prefetch, request coalescing, and failure backoff. Do not hold a global cache lock during a remote download. Cross-process single-flight requires an actual coordination mechanism.
 
@@ -280,7 +280,7 @@ A globally reachable catalog service may itself be a single-authority/consensus 
 
 Use a durable ownership epoch/lease and fencing enforced by the authoritative commit path, for example a conditional write on the commit pointer that fails unless the writer's epoch is current. If an old primary can still commit with expired authority, a monitoring alarm alone does not prevent split brain.
 
-During a partition, choose whether the affected side stops writes or permits only scoped independent work. This is a per-operation consistency/availability choice; “we use CAP” is not a design.
+During a partition, choose whether the affected side stops writes or permits only scoped independent work. This is a per-operation consistency/availability choice, and naming CAP does not make it for you.
 
 ### Recovery runbook
 
@@ -310,7 +310,7 @@ Build-versus-buy should consider operational ownership and ecosystem compatibili
 
 **Replication tabletop:** interrupt copying between data and metadata publication. Demonstrate that the target exposes either the old complete release or the new complete release, never a partially readable one.
 
-For each 45-minute design, reserve time for math, isolation, duplicate attempts, checkpointing, catalog authority, and recovery—not just technology selection.
+For each 45-minute design, reserve time for math, isolation, duplicate attempts, checkpointing, catalog authority, and recovery, as well as for choosing technologies.
 
 ## 11. Interview questions and answer cues
 

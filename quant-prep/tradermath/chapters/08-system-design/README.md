@@ -1,8 +1,8 @@
-# Chapter 8 — System Design for Trading Infrastructure
+# Chapter 8: system design for trading infrastructure
 
 > **Scope:** trading-technology roles only (ticker plants, gateways, low latency). For a data-platform/ETL role, only §2 (the sequenced log) and §5 (tick data store) transfer from this chapter.
 
-**Not in the course outline.** This chapter was added for **senior/lead software engineer** loops, where the design round often decides the level you're offered. It's original material written from general industry knowledge.
+This chapter isn't in the course outline. It covers senior/lead software engineer loops, where the design round often decides the level you're offered, and it's original material written from general industry knowledge.
 
 Reference code is in [`ch08_systems.py`](ch08_systems.py) and tests in [`test_ch08.py`](test_ch08.py). The code is the testable *core* of each design: the part an interviewer asks you to write after the whiteboard.
 
@@ -11,8 +11,6 @@ uv run pytest chapters/08-system-design -v
 ```
 
 Batch ingestion, bitemporal vendor data, research compute and multi-region design are out of scope. This chapter covers the *real-time* side: market data, orders, risk, positions.
-
----
 
 ## 1. How the design round differs at a trading firm
 
@@ -51,9 +49,7 @@ The interviewer is usually an engineer who has run these systems. Generic answer
 | Raw tick capture, a large market, per day | order of terabytes (compresses well) |
 | A Python function call | ~50–100 ns; a dict lookup ~20–50 ns |
 
-The point isn't the exact values. It's showing that you **budget latency by hop** and know which costs dominate.
-
----
+Use them to budget latency hop by hop and to show which costs dominate.
 
 ## 2. The pattern behind most of these systems: a sequenced log
 
@@ -86,8 +82,6 @@ This is the **state machine replication** idea, popularized in trading by the LM
 **Where time comes from:** if the engine needs time (order expiry, auction start), the sequencer stamps it *into the event*. The engine reads `event.timestamp`, never the wall clock. Same for anything random.
 
 **Trade-offs to state:** the sequencer is a single point of ordering, so it must be very fast and highly available (primary/backup with the log replicated before it's acknowledged). Durability costs latency: an `fsync` per message is too slow, so systems batch writes, replicate to a backup's memory, or both. Say which guarantee you're giving: "acknowledged means it's in two machines' memory" is a legitimate, common choice.
-
----
 
 ## 3. Design A: a market data ticker plant
 
@@ -132,8 +126,6 @@ Key decisions:
 | Bad decode (spec change) | parse errors, impossible values, crossed books | fail closed for that feed; replay from the capture after the fix |
 | Clock problems | PTP offset alarms | timestamps flagged; never used for *ordering* within a feed (sequence numbers are) |
 
----
-
 ## 4. Design B: an order gateway with pre-trade risk
 
 **Prompt:** "Strategies send orders to several exchanges. Design the path from a strategy's decision to the exchange, including risk checks."
@@ -161,7 +153,7 @@ Regulators require them for anyone with market access (e.g. SEC Rule 15c3-5 in t
 3. **Per-order checks:** max quantity, max notional, and a **price band** around a reference price (fat-finger protection).
 4. **Worst-case position:** current position **plus every open order on the same side filling**. Checking only the current position lets a strategy send 100 orders that are each fine alone.
 
-Then two behaviors that separate senior answers:
+Then three behaviors that separate senior answers:
 
 - **Reject storms trip the kill switch** (`max_rejects_before_kill`). A strategy whose orders keep getting rejected is broken; stop it before it finds an order that *isn't* rejected. Rate-limit rejects count too: a strategy that keeps hitting the throttle is treated as runaway. That's a policy choice; some firms count only per-order and position rejects.
 - **Killing returns the ids to cancel.** "Stop sending" and "pull everything resting" are two different actions, and you need both.
@@ -176,8 +168,6 @@ The checks must be **fast and on the hot path** (they're arithmetic on in-memory
 - **Cancel-on-disconnect:** most exchanges can automatically cancel your resting orders if your session drops. Usually you want it on: orders you can't see are risk you can't manage.
 - **Drop copy:** an independent feed of your fills straight from the exchange. Comparing it with what the OMS believes (`reconcile`) catches lost or duplicated execution reports.
 - **Throttling vs queuing:** if the strategy exceeds the rate, *reject* rather than queue. A queued order is executed late, at a price the strategy no longer wants.
-
----
 
 ## 5. Design C: a tick data store
 
@@ -198,8 +188,6 @@ raw capture (immutable, never edited) ─► normalize (versioned code) ─► c
 - **Corrections:** exchanges and vendors restate data. Either overwrite with versioning (and let backtests pin a version) or store bitemporally. Reproducible research needs "the data as it was known on date D".
 - **Access pattern split:** researchers scanning years of data want throughput (wide scans, many cores); intraday tools want the last few minutes with low latency. Usually that's two systems, with today's data in memory and history on disk/object storage.
 
----
-
 ## 6. Design D: real-time positions and P&L
 
 **Prompt:** "Traders and risk managers need live positions and P&L across all strategies and accounts. Design it."
@@ -211,8 +199,6 @@ raw capture (immutable, never edited) ─► normalize (versioned code) ─► c
 - **Aggregation hierarchy:** strategy → desk → firm, with limits at each level. A firm-level limit breach should be able to kill every strategy, which connects back to Design B's kill switch.
 - **Reconciliation** (`reconcile`): at start and end of day, compare positions with the clearing broker's. **A position missing on one side is the most important break**, because it's a position you don't know you have. The reference treats a missing key as 0 so it always shows up.
 - **Consistency:** say what's authoritative (the fill ledger) and what's eventually consistent (dashboards). It's fine for a UI to be 1 s behind; it's not fine for the risk check in the gateway to be using a different position than the ledger without bounds.
-
----
 
 ## 7. Low-latency concepts, in any language
 
@@ -243,8 +229,6 @@ You may be interviewing for a Python, Java or C++ team, but low-latency question
 - **Histograms, not raw samples.** The log-linear buckets keep relative error ≤ 1/128 in fixed memory, and histograms from many hosts merge by adding counts (`merge`). This is how HdrHistogram works.
 - **Coordinated omission:** a load generator that waits for each response before sending the next one stops sending exactly when the system stalls, so the stall is under-sampled. Fix it by sending on a fixed schedule and measuring from the *intended* send time.
 - **Measure at the wire.** For tick-to-trade, the honest number is the time between the market data packet arriving on the NIC and your order packet leaving it, captured by a network tap, not timestamps inside your own code.
-
----
 
 ## 8. Exercises
 

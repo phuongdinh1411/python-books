@@ -1,4 +1,4 @@
-# Chapter 4 — Parsing and Data Hygiene
+# Chapter 4: parsing and data hygiene
 
 Original teaching material for the topics in Section 4 of the course outline (lessons 12–14). It isn't the course's text.
 
@@ -9,8 +9,6 @@ uv run pytest chapters/04-parsing-and-data-hygiene -v
 ```
 
 Market data arrives over the network as bytes: split arbitrarily, sometimes duplicated, sometimes reordered, sometimes lost, occasionally garbage. Strategies trust whatever the feed handler gives them. A bug here produces wrong trades *with confidence*, and that's why interviewers love these problems.
-
----
 
 ## 1. Parsing a message stream (lesson 12)
 
@@ -37,7 +35,7 @@ feed(chunk):
     compact buffer once
 ```
 
-Points that separate good answers from great ones:
+Points worth making in your answer:
 
 - **Test with every possible chunking.** `test_any_chunking_gives_same_frames` splits a stream at random points 50 times and checks the frames are identical each time. This one test catches nearly every framing bug.
 - **Guard the length.** A corrupt header saying "2 GB" must not make you allocate or wait forever. Reject it and **fail closed**: you can't find the next message boundary in a length-prefixed stream after corruption.
@@ -63,8 +61,6 @@ Those numbers are real: `build_fix([(35, "D"), (55, "XYZ"), (54, "1"), (38, "100
 | 55 | Symbol | | 10 | CheckSum: sum of preceding bytes mod 256, 3 digits |
 
 `parse_fix` validates the structure, BodyLength and CheckSum, and returns a **list** of pairs, not a dict, because **repeating groups** reuse tags (e.g. several 269/270 entries for market data levels).
-
----
 
 ## 2. Cleaning a feed you didn't write (lesson 13)
 
@@ -108,8 +104,6 @@ Even an in-order feed contains values that are wrong: zero or negative prices, N
 | Trade volume / count | **Never** | you'd invent trading activity |
 | Corporate events | No | they're point events |
 
----
-
 ## 3. Replaying a log in order (lesson 14)
 
 Backtests, simulations and incident post-mortems all replay recorded events. A good replay is:
@@ -128,8 +122,6 @@ Backtests, simulations and incident post-mortems all replay recorded events. A g
 
 It's lazy (O(k) memory for k streams) and stable for equal keys in argument order, and each item costs O(log k). Pass `key=`. For very large replays, keep it streaming and never `list()` the whole thing.
 
----
-
 ## Exercises
 
 1. **ITCH-style parser:** define three fixed-size binary message types (Add: type 'A', u64 order id, char side, u32 qty, u32 price; Execute: 'E', id, qty; Delete: 'D', id) and parse a byte stream into events with `struct`. Feed the events into Chapter 7's order book and print the L2 depth.
@@ -142,4 +134,7 @@ It's lazy (O(k) memory for k streams) and stable for equal keys in argument orde
 
 ## Mock interview (45 min)
 
-"Here's a stream of messages with sequence numbers, possibly duplicated or out of order. Write a function that outputs them in order, exactly once, and reports gaps." (20 min) → "Messages arrive as raw bytes chunks with a 2-byte length prefix." (10 min) → "Now there are two redundant feeds; take the first copy of each message." (10 min) → "How would you test this?" (chunking fuzz, conservation properties, end-of-stream behavior).
+1. "Here's a stream of messages with sequence numbers, possibly duplicated or out of order. Write a function that outputs them in order, exactly once, and reports gaps." (20 min)
+2. "Messages arrive as raw bytes chunks with a 2-byte length prefix." (10 min)
+3. "Now there are two redundant feeds; take the first copy of each message." (10 min)
+4. "How would you test this?" (chunking fuzz, conservation properties, end-of-stream behavior).

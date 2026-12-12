@@ -1,14 +1,12 @@
-# Chapter 9 — Production Engineering and Leadership at a Trading Firm
+# Chapter 9: production engineering and leadership at a trading firm
 
 > **Scope:** trading-technology roles. For a data-platform role, §3 (testing at scale) and §4 (code-review round) here still transfer.
 
-**Not in the course outline.** This chapter was added for **senior/lead software engineer** loops. Original material written from general industry knowledge.
+This chapter isn't in the course outline. It covers senior/lead software engineer loops and is original material written from general industry knowledge.
 
-This chapter covers what's **specific to trading**: how production works when bugs cost money by the second, how the work is tested, and how leadership questions are framed at these firms.
+It covers what's specific to trading: how production works when bugs cost money by the second, how the work is tested, and how leadership questions are framed at these firms.
 
 The small reference function for §2 is `reconcile` in [`../08-system-design/ch08_systems.py`](../08-system-design/ch08_systems.py).
-
----
 
 ## 1. What a senior/lead loop looks like
 
@@ -30,8 +28,6 @@ Whether experienced hires get an online assessment depends on the firm, and you 
 - **Lead:** you also set technical direction across several people or systems, make the trade-offs explicit for traders and managers, grow other engineers, and make the team effective, not just yourself. Expect questions on how you decide what *not* to do.
 
 At trading firms, engineers usually sit next to the traders and researchers who use their systems. **Business judgment** ("what does this cost or earn the desk?") is valued as much as technical depth.
-
----
 
 ## 2. Production engineering where bugs cost money per second
 
@@ -79,8 +75,6 @@ The order of operations in a trading incident is different from a web outage:
 
 Senior candidates are expected to tell an incident story with this shape (§5).
 
----
-
 ## 3. Testing at scale
 
 Chapters 3–7 already compare fast code with a simple oracle on random inputs. The production versions of the same ideas:
@@ -117,8 +111,6 @@ This is the same property as `test_pnl_conservation` in [`../06-quant-python/tes
 
 **What to say in an interview:** "The core is a pure, deterministic function of its inputs, so I test it with model-based random sequences and replay production logs before every release. Around it, I use deterministic simulation for the failure modes that are hard to reproduce: disconnects, duplicate fills, gaps."
 
----
-
 ## 4. The code-review round
 
 You get 150–300 lines and 30–45 minutes. Find the problems, **rank them by impact**, and propose fixes.
@@ -134,24 +126,22 @@ Ranking order, highest first:
 
 How to present: *"The most serious issue is at line 42: a resent fill is applied twice, so the position is wrong. Here's the fix and a test that would have caught it. Next…"* Lead with impact, not with style nits.
 
----
-
 ## 5. Leadership and behavioral questions, trading edition
 
 Use the STAR+L structure: situation, task, action, result, and what you learned. Prepare **5–6 stories** that between them cover the questions below. One story can answer several questions from different angles.
 
 ### Questions you should expect
 
-- **Production / incident:** "Tell me about the worst production incident you were responsible for. What did you do in the first 10 minutes?" — Show the contain → assess → communicate order from §2.
-- **Correctness under pressure:** "A trader wants a change live today; you think it's risky. What do you do?" — Show you can quantify the risk, offer a safer path (reduced size, shadow mode, a flag), and escalate cleanly without being a blocker.
-- **Influence without authority:** "Describe convincing another team to change their design." — Data, a prototype, and a decision record, not seniority.
-- **Technical judgment:** "Tell me about a decision you'd make differently now." — Name the trade-off you misjudged and what signal you now look for.
+- **Production / incident:** "Tell me about the worst production incident you were responsible for. What did you do in the first 10 minutes?" Answer: show the order from §2: contain, assess, then communicate.
+- **Correctness under pressure:** "A trader wants a change live today; you think it's risky. What do you do?" Answer: show you can quantify the risk, offer a safer path (reduced size, shadow mode, a flag), and escalate cleanly without being a blocker.
+- **Influence without authority:** "Describe convincing another team to change their design." Answer: data, a prototype, and a decision record, not seniority.
+- **Technical judgment:** "Tell me about a decision you'd make differently now." Answer: name the trade-off you misjudged and what signal you now look for.
 - **Build vs buy / simplicity:** "When did you decide *not* to build something?"
-- **Raising the bar:** "How have you improved how your team tests or deploys?" — Concrete before/after metrics: deploy frequency, incidents, time to detect.
-- **Mentoring:** "Tell me about growing someone on your team." — What they could do afterwards that they couldn't before.
-- **Prioritization:** "Three desks want three things; you have capacity for one." — Value to the business, risk, reversibility, and how you communicated the "no".
-- **Working with quants and traders:** "How do you work with people who are very smart but not software engineers?" — Respect their domain, make the engineering trade-offs visible in their terms (P&L, risk, research speed), and build tools that make the right thing easy.
-- **Why trading / why us?** — Feedback loops measured in money and minutes, small teams with high ownership, hard correctness and performance problems. Be specific to the firm's style (market making vs systematic fund).
+- **Raising the bar:** "How have you improved how your team tests or deploys?" Answer: concrete before/after metrics such as deploy frequency, incidents, and time to detect.
+- **Mentoring:** "Tell me about growing someone on your team." Answer: what they could do afterwards that they couldn't before.
+- **Prioritization:** "Three desks want three things; you have capacity for one." Answer: value to the business, risk, reversibility, and how you communicated the "no".
+- **Working with quants and traders:** "How do you work with people who are very smart but not software engineers?" Answer: respect their domain, make the engineering trade-offs visible in their terms (P&L, risk, research speed), and build tools that make the right thing easy.
+- **Why trading / why us?** Answer: feedback loops measured in money and minutes, small teams with high ownership, hard correctness and performance problems. Be specific to the firm's style (market making vs systematic fund).
 
 ### What these firms are wary of
 
@@ -160,8 +150,6 @@ Use the STAR+L structure: situation, task, action, result, and what you learned.
 - Vague metrics ("improved performance a lot"). Use numbers you can defend in a follow-up.
 - Blaming others in an incident story.
 - No opinion. "It depends" is fine only if followed by what it depends on and what you'd choose.
-
----
 
 ## 6. Questions to ask them
 
@@ -175,8 +163,6 @@ Good questions show seniority and help you decide:
 - "Where is the biggest technical debt, and is there appetite to fix it?"
 - "Which languages run where (hot path vs research vs tooling)?"
 
----
-
 ## 7. Exercises
 
 1. **Knight postmortem.** Write a one-page blameless postmortem of the Knight incident from public sources: timeline, contributing factors, detection, and five owned actions. Then list which of your current team's practices would or wouldn't have caught it.
@@ -188,6 +174,11 @@ Good questions show seniority and help you decide:
 
 ## 8. Mock interview (45 min, behavioral + production)
 
-"Walk me through the most complex system you've owned." (10 min, expect deep follow-ups on one decision) → "Tell me about an incident in that system." (10 min) → "A trader asks for an urgent change that skips your normal testing. What do you do?" (5 min) → "How would you know, six months in, that your team's engineering had improved?" (5 min) → "You disagree with your manager's architectural decision. Walk me through what happens." (5 min) → your questions (10 min).
+1. "Walk me through the most complex system you've owned." (10 min, expect deep follow-ups on one decision)
+2. "Tell me about an incident in that system." (10 min)
+3. "A trader asks for an urgent change that skips your normal testing. What do you do?" (5 min)
+4. "How would you know, six months in, that your team's engineering had improved?" (5 min)
+5. "You disagree with your manager's architectural decision. Walk me through what happens." (5 min)
+6. your questions (10 min).
 
 **Self-grade:** concrete numbers in every story ☐ · contain-before-diagnose in the incident ☐ · trade-offs named in business terms ☐ · team outcomes, not just personal ones ☐ · a real mistake owned ☐ · good questions asked ☐.

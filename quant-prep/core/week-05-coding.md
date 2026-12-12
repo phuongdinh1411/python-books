@@ -1,4 +1,4 @@
-# Week 5 — Algorithmic Fluency and Systems Primitives
+# Week 5: algorithmic fluency and systems primitives
 
 [Guide index](guide.md) · [Previous: distributed systems](week-04-distributed-global.md) · [Next: leadership](week-06-leadership.md)
 
@@ -6,7 +6,7 @@
 
 ## In 60 seconds
 
-- **Routine:** clarify (4 min) → invariant and example (4) → implement (15) → test (7) → explain complexity and extensions (5).
+- **Routine:** clarify (4 min), state the invariant and an example (4), implement (15), test (7), then explain complexity and extensions (5).
 - **Running median:** `lower` max-heap and `upper` min-heap; every lower ≤ every upper; `len(lower)` is equal to `len(upper)` or one more. Add `O(log N)`, median `O(1)`.
 - **Out-of-order events:** reorder with a min-heap, advance `watermark = max_seen - allowed_disorder`, and only then evict from a deque. A watermark is a heuristic; the late-event policy must be explicit.
 - **Kahn's algorithm:** a node is ready at indegree 0; emitting fewer nodes than exist means a cycle. The critical path is a lower bound on makespan, not a schedule.
@@ -26,9 +26,9 @@
 | `time.time()` vs `time.monotonic()` | Wall clock that can jump vs a clock that never goes backwards; use it for elapsed time |
 | Maker price vs taker limit | The resting order's price, at which the trade executes, vs the incoming order's worst acceptable price |
 
-**Priority:** Must — Sections 1, 2, 4, 6, 7, 9 · Should — 3, 5, 8 · Later — the sliding median and distributed limiter follow-ups
+**Priority:** Must: Sections 1, 2, 4, 6, 7, 9 · Should: 3, 5, 8 · Later: the sliding median and distributed limiter follow-ups
 
-> **Say this in the interview:** "Before coding I state the contract and the invariant — two heaps whose sizes differ by at most one — and then I test every prefix against a sorted-list oracle."
+> **Say this in the interview:** "Before coding I state the contract and the invariant (two heaps whose sizes differ by at most one), and then I test every prefix against a sorted-list oracle."
 
 ## 1. The 35-minute coding routine
 
@@ -40,7 +40,7 @@
 | 23–30 | Test boundaries and counterexamples; correct mistakes |
 | 30–35 | Explain time/space complexity and production extensions |
 
-Do not begin with “I will use a heap” before clarifying append-only versus sliding-window, integer versus floating values, and whether late events require corrections.
+Do not begin with "I will use a heap" before clarifying append-only versus sliding-window, integer versus floating values, and whether late events require corrections.
 
 The reference solutions below are executable teaching implementations, not production services. Their inline assertions are smoke tests; the documentation harness adds randomized, edge-case, and concurrency checks for each one, and Section 10 lists the tests to write for your own versions.
 
@@ -124,7 +124,7 @@ For practice, use `watermark = max_seen_event_time - allowed_disorder`. This is 
 
 ### Runnable: reorder policy and exact window oracle
 
-This reference handles one stream with integer timestamps and positive quantities. It produces events in order and returns too-late events separately. It buffers all returned results for test readability: **it is not a bounded-memory production consumer**. EOF flushing is valid only because the input is finite and complete.
+This reference handles one stream with integer timestamps and positive quantities. It produces events in order and returns too-late events separately. It buffers all returned results for test readability, so it is not a bounded-memory production consumer. EOF flushing is valid only because the input is finite and complete.
 
 ```python
 # runnable
@@ -298,7 +298,7 @@ For exchange sessions, normalize timestamps while retaining exchange calendar/ti
 
 A bucket has capacity C and refill rate R tokens/second. At time `now`, refill to `min(C, tokens + (now-last)*R)`, then consume if enough tokens exist.
 
-A token bucket permits bursts up to C; it is not a strict “at most K in every sliding second” limiter. Clarify whether limits are global, per-vendor, per-user, or shared across processes.
+A token bucket permits bursts up to C; it is not a strict "at most K in every sliding second" limiter. Clarify whether limits are global, per-vendor, per-user, or shared across processes.
 
 ### Runnable: thread-safe core with async adapter
 
@@ -368,7 +368,7 @@ For a distributed limiter, use a shared authoritative token state/atomic operati
 
 ## 7. LRU with per-entry TTL
 
-LRU answers “what was least recently used?” TTL answers “is this still eligible?” They are separate conditions. Use a monotonic clock for in-process expiry; wall-clock jumps should not extend or prematurely terminate relative TTLs.
+LRU answers "what was least recently used?" TTL answers "is this still eligible?" They are separate conditions. Use a monotonic clock for in-process expiry; wall-clock jumps should not extend or prematurely terminate relative TTLs.
 
 ### Runnable: simple correct locking before optimization
 

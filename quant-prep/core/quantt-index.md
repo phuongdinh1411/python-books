@@ -2,7 +2,7 @@
 
 An index of the 347 articles in the [Quantt resources sitemap](https://www.quantt.co.uk/resources), grouped by topic, with the ones most relevant to this prep first. Every link goes to the original article on quantt.co.uk.
 
-Earlier versions of this folder held full Markdown copies of the articles. They were removed because the text is a third party's copyrighted work; read it on the source site. The articles are unverified and may be outdated, and the company, interview and salary claims in them are the source's.
+The articles are a third party's copyrighted work, so this page only links to them; read them on the source site. The articles are unverified and may be outdated, and the company, interview and salary claims in them are the source's.
 
 ## Most relevant to this prep
 

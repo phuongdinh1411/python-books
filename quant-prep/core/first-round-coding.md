@@ -1,4 +1,4 @@
-# First-Round Coding — Assessment and Live-Coding Track
+# First-round coding: assessment and live-coding track
 
 [Guide index](guide.md) · [Tested reference solutions](week-05-coding.md) · [Deep exercises](coding-exercises.md) · [Rapid-fire fundamentals](rapid-fire-fundamentals.md) · [Practice log](interview-practice.md#progress-tracker)
 
@@ -22,7 +22,7 @@ Candidate reports put coding first: an online assessment, a 45-minute live round
 | Pattern reps vs deep exercises | Timed breadth, about 10 a week vs contract + oracle + write-up, about 2 a week |
 | Average vs worst-case complexity | Typical behaviour vs what hidden worst-case tests will measure |
 
-**Priority:** Must — Sections 1–5 · Should — 6, 7 · Later — the stretch column once the core is fluent
+**Priority:** Must: Sections 1–5 · Should: 6, 7 · Later: the stretch column once the core is fluent
 
 > **Say this in the interview:** "Let me confirm the input size and edge cases first: with n up to 10⁵ I am aiming for O(n log n), and I will test the empty and duplicate cases before I optimize."
 
@@ -102,8 +102,8 @@ The rows follow the foundation route, so each week's reps match its [deep-exerci
 
 | Week | Pattern rows | Core problems | Hard target |
 |---|---|---:|---|
-| 1 | 1, 2, and row 5's first three (33, 153, 875) | 11 | — (core hard: 42) |
-| 2 | 3, 4, 6, and the rest of row 5 (1011, 981) | 12 | — (core hards: 76, 23) |
+| 1 | 1, 2, and row 5's first three (33, 153, 875) | 11 | None (core hard: 42) |
+| 2 | 3, 4, 6, and the rest of row 5 (1011, 981) | 12 | None (core hards: 76, 23) |
 | 3 | 7, 8, 9 | 9 | 1 hard |
 | 4 | 11, 12, 13, 14 | 11 | 1 hard |
 | 5 | 10, 15, 19 | 11 | 1 hard plus one assessment simulation (which adds a second hard) |
@@ -117,8 +117,8 @@ The sprint assumes the fundamentals are already comfortable, so budget about 20 
 
 | Sprint week | Pattern rows | Core problems | Hard target and simulations |
 |---|---|---:|---|
-| 1 | 1, 2, 5 | 13 | — (core hard: 42) |
-| 2 | 3, 4, 6, 7 | 14 | — (core hards: 76, 23) |
+| 1 | 1, 2, 5 | 13 | None (core hard: 42) |
+| 2 | 3, 4, 6, 7 | 14 | None (core hards: 76, 23) |
 | 3 | 8, 9, 11, 12, 13 | 14 | 1 hard |
 | 4 | 14, 10, 15, 19 | 13 | 1 hard plus one assessment simulation |
 | 5 | 16, 17, 18 | 12 | 1 hard plus one assessment simulation and one live-coding simulation |

@@ -1,4 +1,4 @@
-# Python Craft Drills — Decorators, Context Managers, Generators, and Data Models
+# Python craft drills: decorators, context managers, generators, and data models
 
 [Guide index](guide.md) · [Rapid-fire fundamentals](rapid-fire-fundamentals.md#2-python-language) · [Code-review drills](code-review-drills.md) · [Practice log](interview-practice.md#progress-tracker)
 
@@ -24,7 +24,7 @@ A senior Python interview often asks for a small, idiomatic building block rathe
 | `__post_init__` vs descriptor validation | Checks once at construction vs checks on every assignment |
 | `Decimal("0.1")` vs `Decimal(0.1)` | Exactly one tenth vs the binary float's long expansion |
 
-**Priority:** Must — Drills 1, 2, 3 · Should — 4, 5 · Later — 6 and the follow-ups
+**Priority:** Must: Drills 1, 2, 3 · Should: 4, 5 · Later: 6 and the follow-ups
 
 > **Say this in the interview:** "I'll inject the clock and the sleep function so the retry logic is testable in microseconds, and I'll retry only errors that are both transient and safe to repeat."
 

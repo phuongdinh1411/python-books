@@ -1,4 +1,4 @@
-# Sources, Method, and Technical Qualifications
+# Sources, method, and technical qualifications
 
 [Guide index](guide.md)
 
@@ -6,17 +6,17 @@
 
 The six weekly guides expand a senior/lead Python and data-platform roadmap using technical explanations, explicit design assumptions, and primary documentation.
 
-Selected official documentation was retrieved and inspected for the consequential platform claims listed below. This is **targeted source checking**, not exhaustive verification of every sentence, API/version combination, interview expectation, or deployment configuration. Additional links in the chapters are recommended primary references; not every linked document was retrieved in this pass. Source extracts were temporary local research artifacts, not committed vendor/book material.
+Selected official documentation was retrieved and inspected for the consequential platform claims listed below. This is targeted source checking. It does not verify every sentence, API/version combination, interview expectation, or deployment configuration. Additional links in the chapters are recommended primary references; not every linked document was retrieved in this pass. Source extracts were temporary local research artifacts, not committed vendor/book material.
 
 The guide does not establish any company's technology stack, actual data scale, interview rounds, or hiring requirements. Confirm those from the role description and recruiter. No proprietary architecture or licensed market data is included.
 
 ## Third-party material
 
-Earlier versions of this folder held full copies of third-party articles and question lists. They were removed: the [Quantt index](quantt-index.md) now only links to the source site, and the two question banks ([coding](quant-coding-interview-questions.md), [Python](python-quant-interview-questions.md)) are original. The [AlgoMonster course folder](../algomonster-quant-course/README.md) restates each problem's contract in condensed form and links to the problem page.
+The [Quantt index](quantt-index.md) only links to the source site, and the two question banks ([coding](quant-coding-interview-questions.md), [Python](python-quant-interview-questions.md)) are original; no third-party articles or question lists are copied here. The [AlgoMonster course folder](../algomonster-quant-course/README.md) restates each problem's contract in condensed form and links to the problem page.
 
 ## Hiring-process sources
 
-The general system-design, low-level design, and behavioural pages, and the operating-systems, networking, distributed-systems, and probability sections of the rapid-fire deck, were added after a role-fit review for general senior/lead software-engineering loops. They draw on standard references (listed at the end of each file) and are practice material, not reports of any firm's interview content. Latency and throughput figures are order-of-magnitude estimates.
+The general system-design, low-level design, and behavioural pages, and the operating-systems, networking, distributed-systems, and probability sections of the rapid-fire deck, cover general senior/lead software-engineering loops. They draw on standard references (listed at the end of each file) and are practice material, not reports of any firm's interview content. Latency and throughput figures are order-of-magnitude estimates.
 
 The 75 core problems are a breadth plan derived from commonly reported formats and interview patterns, not a list of known questions from any firm. The same applies to the [SQL](sql-drills.md), [pandas/NumPy](pandas-numpy-drills.md), [Python craft](python-craft-drills.md), and [code-review](code-review-drills.md) drills: they practise skills a Python data-platform role uses, and each file lists its primary documentation sources at the end.
 
@@ -84,7 +84,7 @@ The DuckDB `stable` URL redirected to a versioned documentation page during retr
 ## Important qualifications in the expanded roadmap
 
 1. **Six or eight weeks is preparation, not a guaranteed offer.** The source roadmap's activities total 10 hours a week with 2.5 coding hours; this guide plans 20 hours a week so that timed first-round coding practice fits.
-2. **Parquet, table formats, catalogs, and engines are different layers.** Their guarantees should not be combined into one generic “lakehouse” claim.
+2. **Parquet, table formats, catalogs, and engines are different layers.** Their guarantees should not be combined into one generic "lakehouse" claim.
 3. **Iceberg and Delta internals differ.** Hidden transforms and branch WAP syntax must not be assumed identical across formats/distributions.
 4. **Pruning requires metadata I/O and supported statistics.** A query result's byte size is not scanned bytes.
 5. **Zero-copy is boundary-specific.** Parquet decoding, network transport, casts, rechunking, and derived outputs can allocate/copy.
@@ -111,7 +111,7 @@ Passing these tests establishes behavior on the tested inputs, not full static-t
 
 ### Standalone validation
 
-The combined documentation suite contains **98 tests**: 49 Fluent Python checks and 49 preparation checks. The preparation checks are:
+The combined documentation suite contains 98 tests: 49 Fluent Python checks and 49 preparation checks. The preparation checks are:
 
 - eleven runnable examples and seven extended algorithm checks;
 - ten craft and code-review solutions, four system-design and low-level design references, and eight pandas/NumPy solutions;

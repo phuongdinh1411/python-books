@@ -1,6 +1,6 @@
 # AlgoMonster Quant SWE course, in Python
 
-A complete Python companion to [AlgoMonster's Quant SWE Interview Prep course](https://algo.monster/courses/quant/quant_course_introduction). The course teaches the systems layer behind quant and HFT software-engineering interviews (memory layout, caches, allocation, dispatch, ownership, concurrency, the OS, networking, latency, trading systems, numerics and time) and explains everything in C++. This folder follows the course's structure, **10 modules, each with its lessons and its problem set**:
+A complete Python companion to [AlgoMonster's Quant SWE Interview Prep course](https://algo.monster/courses/quant/quant_course_introduction). The course teaches the systems layer behind quant and HFT software-engineering interviews (memory layout, caches, allocation, dispatch, ownership, concurrency, the OS, networking, latency, trading systems, numerics and time) and explains everything in C++. This folder follows the course's structure: 10 modules, each with its lessons and its problem set.
 
 ```
 algomonster-quant-course/

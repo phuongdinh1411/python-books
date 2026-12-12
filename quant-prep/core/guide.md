@@ -1,12 +1,12 @@
-# Core Guide — Senior/Lead Python & Data Platform Preparation
+# Core guide: senior/lead Python and data platform preparation
 
 [All books](../../README.md) · [Senior plan](senior-plan.md)
 
 The company-neutral core of `quant-prep/`: engineering knowledge, backend foundations, coding exercises, design prompts, leadership practice, and progress tracking for senior/lead Python and data-platform loops at quant firms. Nothing here depends on one employer.
 
-**Scope:** preparation for a Python/data-platform role in quantitative research. It is **not evidence of any firm's internal architecture, scale, interview questions, or hiring criteria**. Confirm the actual job description and interview format with the recruiter. The workloads, SLAs, and budgets below are explicit practice assumptions, not company facts.
+**Scope:** preparation for a Python/data-platform role in quantitative research. It says nothing about any firm's internal architecture, scale, interview questions, or hiring criteria. Confirm the actual job description and interview format with the recruiter. The workloads, SLAs, and budgets below are explicit practice assumptions, not company facts.
 
-> **Which plan?** A working engineer with 10–12 hours a week for a data-platform role gets the [senior plan](senior-plan.md), which adds the [senior loop drills](senior-loop-drills.md) and [platform breadth](platform-breadth.md) and maps typical job-description lines to practice. The routes below are for candidates with 20 hours a week. [`tradermath/`](../tradermath/README.md) and [`algomonster-quant-course/`](../algomonster-quant-course/README.md) are optional appendices focused on trading technology.
+> A working engineer with 10–12 hours a week for a data-platform role gets the [senior plan](senior-plan.md), which adds the [senior loop drills](senior-loop-drills.md) and [platform breadth](platform-breadth.md) and maps typical job-description lines to practice. The routes below are for candidates with 20 hours a week. [`tradermath/`](../tradermath/README.md) and [`algomonster-quant-course/`](../algomonster-quant-course/README.md) are optional appendices focused on trading technology.
 
 ## One curriculum, two routes
 
@@ -109,11 +109,11 @@ At every arrow, ask:
 5. How does a consumer select a stable version?
 6. How do we detect wrong results, not only failed requests?
 
-A strong explanation joins these questions. Fast ingestion that leaks future corrections into a backtest is not a correct research platform. A correct query API that lets one job exhaust an entire shared cluster is not a usable platform.
+A strong answer connects these questions. Fast ingestion that leaks future corrections into a backtest is not a correct research platform. A correct query API that lets one job exhaust an entire shared cluster is not a usable platform.
 
 ## Make the schedule realistic
 
-The roadmap these chapters started from budgets 10 hours a week and leaves coding at 2.5 hours, too little for a reported first round of timed algorithm problems. This guide therefore plans **20 hours a week** for either route:
+The roadmap these chapters started from budgets 10 hours a week and leaves coding at 2.5 hours, too little for a reported first round of timed algorithm problems. This guide therefore plans 20 hours a week for either route:
 
 | Activity | Hours/week | What it covers |
 |---|---:|---|
@@ -128,7 +128,7 @@ The roadmap these chapters started from budgets 10 hours a week and leaves codin
 
 On the foundation route, the platform/foundation lab hours follow that week's foundation topic. Simulations replace pattern reps in the weeks that schedule them; they do not add hours. If a week shrinks, cut lab scale and optional reading first, never the coding reps or correctness tests.
 
-Even 120–160 hours (six or eight weeks) is a preparation plan, not a promise of an offer. The chapters contain more than anyone can implement in that time. Prioritize:
+The chapters contain more than anyone can implement in 120–160 hours (six or eight weeks), and finishing them would not guarantee an offer anyway. Prioritize:
 
 - **Must:** first-round coding volume and timed practice, point-in-time correctness, idempotency, bounded memory, SQL/layout reasoning, algorithm invariants, failure recovery, and honest architecture stories.
 - **Should:** Iceberg/Delta mechanics, profiling, task orchestration, caching, fair-share scheduling, schema contracts, and publication gates.
@@ -189,9 +189,9 @@ Use synthetic data only. Do not put licensed vendor data, access tokens, or conf
 
 | Topic | Useful evidence | Weak substitute |
 |---|---|---|
-| Storage | Actual files/row groups scanned, latency distribution, compression, maintenance cost | “Parquet is fast” |
+| Storage | Actual files/row groups scanned, latency distribution, compression, maintenance cost | "Parquet is fast" |
 | Python | Peak cgroup memory, RSS/PSS interpretation, allocation flame graph, throughput | A single `timeit` on a tiny array |
-| Correctness | Restatement/cutoff fixtures, crash-window tests, lineage | “Exactly once” without a sink protocol |
+| Correctness | Restatement/cutoff fixtures, crash-window tests, lineage | "Exactly once" without a sink protocol |
 | Distributed systems | Admission decisions, failure recovery, duplicate-attempt behavior | A Kubernetes diagram alone |
 | Leadership | Baseline, timeframe, measured impact, personal contribution | Invented or unexplained percentages |
 

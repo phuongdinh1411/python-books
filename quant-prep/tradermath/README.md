@@ -1,8 +1,8 @@
 # Quant firm interview prep (Python)
 
-Python prep for **trading-technology and quant-developer** interviews: order books, ticker plants, gateways, real-time risk, and senior/lead system design.
+Python prep for trading-technology and quant-developer interviews: order books, ticker plants, gateways, real-time risk, and senior/lead system design.
 
-> **Not sure this folder is for you?** Start at the [quant-prep guide](../core/guide.md), which sets out the plans by role and time budget.
+> If you're not sure this folder is for you, start at the [quant-prep guide](../core/guide.md), which sets out the plans by role and time budget.
 
 ## Who should use what
 

@@ -1,4 +1,4 @@
-# Chapter 6 — Quant Python That Survives Review
+# Chapter 6: quant Python that survives review
 
 Original teaching material for the topics in Section 6 of the course outline (lessons 21–29). It isn't the course's text.
 
@@ -12,9 +12,7 @@ This is the longest section because it covers two areas: **numerical/research Py
 
 > **Senior/lead track priorities:** study §2 (lookahead), §3 (blotter), §5 (numerics: money and floats), and §6–9 (CPython, threads, asyncio, streaming stats) properly. Skim §1 (vectorizing). **§4 (Monte Carlo) is skim-only**: know the 1/√n law and seeding, and skip the variance-reduction details unless the team does pricing.
 
----
-
-## 1. Vectorising without losing the plot (lesson 21)
+## 1. Vectorising without changing the semantics (lesson 21)
 
 ### Why it's faster
 
@@ -48,15 +46,13 @@ equity = pnl.cumsum()
 drawdown = equity - np.maximum.accumulate(equity)   # <= 0; min() is the max drawdown
 ```
 
----
-
 ## 2. Time series alignment and lookahead (lesson 22)
 
 **Lookahead bias** means using, at decision time t, information that only became available after t. It's the single most common reason a backtest looks brilliant and then loses money in production.
 
 ### Demonstration (`backtest_sign_strategy`)
 
-The strategy holds +1 after an up move and −1 after a down move. Without `shift(1)`, the position at t is based on the return *ending at t*, which is the same return it earns. The P&L then becomes Σ|returns|, which is impossible in reality. `test_lookahead_inflates_backtest` shows it beating the honest version by more than 10×. **One missing `shift` makes a random walk look like a money machine.**
+The strategy holds +1 after an up move and −1 after a down move. Without `shift(1)`, the position at t is based on the return *ending at t*, which is the same return it earns. The P&L then becomes Σ|returns|, which is impossible in reality. `test_lookahead_inflates_backtest` shows it beating the honest version by more than 10× on a random walk.
 
 ### Where lookahead hides
 
@@ -76,9 +72,7 @@ A test pattern worth stealing (`test_zscore_is_causal`): **change the future dat
 
 ### Write down the timeline
 
-For each signal, write: *observed at* → *decision at* → *order sent at* → *filled at* → *valued at*. Most lookahead bugs become obvious once the timeline is written out.
-
----
+For each signal, write down when the input was observed, when the decision was made, when the order was sent, when it filled, and when it was valued. Most lookahead bugs become obvious once the timeline is written out.
 
 ## 3. A trade blotter, end to end (lesson 23)
 
@@ -102,8 +96,6 @@ Things to mention:
 - **FIFO lots** (tax/regulatory) give different realized P&L than average cost but the same total. Implement it with a deque of lots (an exercise).
 - **Rounding:** store exact values and round only for display.
 - **Multi-currency:** convert at the fill-time FX rate for realized P&L, and at the current rate for marks.
-
----
 
 ## 4. Monte Carlo that converges (lesson 24)
 
@@ -130,8 +122,6 @@ S_T = S·exp((r − σ²/2)T + σ√T·Z), payoff e^(−rT)·max(S_T − K, 0). 
 - **Path-dependent payoffs** (barriers, Asians) need time steps. A barrier checked only at discrete steps underestimates crossings compared with a continuous barrier, and adding more steps converges slowly. A Brownian-bridge correction fixes it.
 - Bootstrapping returns assumes independence. For autocorrelated series, use block bootstrap.
 
----
-
 ## 5. Numbers that don't lie (lesson 25)
 
 ### Floating point facts
@@ -152,8 +142,6 @@ Subtracting nearly equal large numbers destroys significant digits. The textbook
 - **Sums:** `math.fsum` for an exactly rounded float sum. `np.sum` uses pairwise summation, which is better than a naive loop.
 - **Integer division:** `//` floors toward −∞. Python ints never overflow, but NumPy `int64` silently wraps.
 - **Compounding:** sum log returns rather than multiplying many (1 + r) factors when that's numerically better, and know when each is correct (log returns add over time, simple returns add across assets).
-
----
 
 ## 6. What CPython does with your objects (lesson 26)
 
@@ -181,8 +169,6 @@ Subtracting nearly equal large numbers destroys significant digits. The textbook
 
 CPython has an optional **free-threaded** build without the GIL (PEP 703): experimental in 3.13, **officially supported but still optional** since 3.14 (PEP 779). The default build still has the GIL, and some C extensions aren't ready for free-threading yet. Know that it exists, that single-threaded code runs a little slower on it, and that it changes the thread trade-offs in §7: pure-Python CPU work can then scale across threads, so your own locking matters even more.
 
----
-
 ## 7. Threads, processes and the GIL (lesson 27)
 
 ### The GIL in one paragraph
@@ -206,8 +192,6 @@ The GIL protects the *interpreter's* internals, not *your* invariants:
 - **Deadlock avoidance:** acquire locks in a single global order, hold them briefly, and never call unknown code (callbacks) while holding a lock.
 - Primitives: `Lock`, `RLock`, `Condition`, `Semaphore`, `Event`, `Barrier`. Worked example: [`printer.py`](printer.py), a single-slot `Condition` handshake with clean shutdown (tests in `test_printer.py`).
 
----
-
 ## 8. asyncio and the event loop (lesson 28)
 
 One thread and one **event loop** run many **coroutines** cooperatively. A coroutine runs until it hits an `await` on something that isn't ready, then yields control. That makes it ideal for many concurrent network connections: exchange sessions, market data websockets, REST calls.
@@ -230,8 +214,6 @@ Rules:
 | CPU-heavy pure Python | processes (or NumPy/Numba/C++) |
 | Lowest latency, deterministic | a single-threaded busy loop, pinned to a core (usually C++) |
 
----
-
 ## 9. Streaming statistics in constant time (lesson 29)
 
 Market data never stops, so statistics must update in O(1) (or O(log W)) per tick with bounded memory.
@@ -253,8 +235,6 @@ Notes:
 - EWMA's halflife is easier to reason about than α: after one halflife, the old level's weight is 0.5 (`test_ewma_halflife`).
 - Time-based windows ("last 5 seconds") need a deque of `(timestamp, value)`, evicting from the left while the timestamp is older than `now − window`.
 
----
-
 ## Exercises
 
 1. **Vectorize** a loop that computes, for each day, each stock's return minus its sector mean (`groupby().transform`). Prove equality with a loop oracle on random data with NaNs.
@@ -268,4 +248,7 @@ Notes:
 
 ## Mock interview (60 min)
 
-"Here's a pandas backtest a researcher wrote; it shows a Sharpe ratio of 4. Find the bugs." Plant a missing shift, a full-sample z-score, and a `merge_asof` with `direction='nearest'`. (20 min) → "Compute rolling 20-tick mean and std on a live stream in O(1)." (15 min) → "Now the stream comes from 3 websocket feeds; sketch the asyncio structure, including what happens when one feed dies." (15 min) → "Why didn't threads speed up the researcher's CPU-bound loop?" (10 min).
+1. "Here's a pandas backtest a researcher wrote; it shows a Sharpe ratio of 4. Find the bugs." Plant a missing shift, a full-sample z-score, and a `merge_asof` with `direction='nearest'`. (20 min)
+2. "Compute rolling 20-tick mean and std on a live stream in O(1)." (15 min)
+3. "Now the stream comes from 3 websocket feeds; sketch the asyncio structure, including what happens when one feed dies." (15 min)
+4. "Why didn't threads speed up the researcher's CPU-bound loop?" (10 min).

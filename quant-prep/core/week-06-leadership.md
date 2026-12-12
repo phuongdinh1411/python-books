@@ -1,4 +1,4 @@
-# Week 6 — Technical Leadership, RFC Defense, and the Final Interview Loop
+# Week 6: technical leadership, RFC defense, and the final interview loop
 
 [Guide index](guide.md) · [Previous: coding](week-05-coding.md)
 
@@ -12,7 +12,7 @@
 - **STAR+L:** prepare 90-second and 3–5-minute versions, spend most of the time on actions, and separate "I decided" from "we delivered."
 - **Always have a failure story and, for a lead role, a people story:** a wrong call you owned and what changed afterward; a struggling engineer, a hiring decision, or a stakeholder you said no to.
 - **Incidents:** the commander coordinates while others debug. Bad-but-readable data can be worse than an outage: freeze publication, serve the last approved release, and end with a blameless review.
-- **Defending an RFC:** restate the objection → name the invariant it threatens → separate evidence from assumption → compare an alternative → offer a reversible experiment → record the decision.
+- **Defending an RFC:** restate the objection, name the invariant it threatens, separate evidence from assumption, compare an alternative, offer a reversible experiment, and record the decision.
 
 **Do not confuse**
 
@@ -24,7 +24,7 @@
 | Blocking objection vs preference | Threatens correctness or an invariant vs a style or taste disagreement |
 | Local lab vs production ownership | A practiced design vs a system you operated; never present one as the other |
 
-**Priority:** Must — Sections 2, 3, 5, 9, 11, 12 · Should — 4, 6, 7, 8, 10, 13 · Final check — Section 14
+**Priority:** Must: Sections 2, 3, 5, 9, 11, 12 · Should: 4, 6, 7, 8, 10, 13 · Final check: Section 14
 
 > **Say this in the interview:** "Here is the problem, the two options we rejected and why, what I personally owned, the measured result against the baseline, and what I would change today."
 
@@ -34,12 +34,10 @@ For this preparation track, practice showing that you can:
 
 - Define the right problem, constraints, and success criteria.
 - Make a technically sound decision without hiding uncertainty.
-- Improve correctness, reliability, cost, or delivery—not only add features.
+- Improve correctness, reliability, cost, or delivery, beyond adding features.
 - Establish ownership across teams and timezones.
 - Develop engineers and reduce dependence on one expert.
 - Handle incidents and migrations with a clear recovery path.
-
-Lead does not mean selecting more technologies or claiming you personally implemented everything.
 
 ## 2. Two architecture deep-dives
 
@@ -84,7 +82,7 @@ Do not describe every technology before explaining why the system exists. Invite
 - **Cost:** total and per-unit costs including requests, egress, retries, staff effort where relevant.
 - **Delivery:** migration duration, adoption, lead time, rollback rate, support load.
 
-Always state the baseline and timeframe. “Reduced cost 40%” needs old/new spend, workload comparability, whether usage changed, and whether costs moved to another team. If measurements were unavailable, say what you observed and what you would instrument now. Do not invent metrics to make the story stronger.
+Always state the baseline and timeframe. "Reduced cost 40%" needs old/new spend, workload comparability, whether usage changed, and whether costs moved to another team. If measurements were unavailable, say what you observed and what you would instrument now. Do not invent metrics to make the story stronger.
 
 ### Likely technical follow-ups to rehearse
 
@@ -109,9 +107,9 @@ Connect your answers to the earlier weeks: point-in-time semantics, publication 
 - **Result:** measurable or otherwise concrete outcome.
 - **Learning:** what changed in your approach afterward.
 
-Prepare a 90-second version and a 3–5-minute version. Allocate most time to actions and evidence, not lengthy background. Distinguish “I proposed/implemented/decided” from “we delivered.” Credit collaborators explicitly.
+Prepare a 90-second version and a 3–5-minute version. Allocate most time to actions and evidence, not lengthy background. Distinguish "I proposed/implemented/decided" from "we delivered." Credit collaborators explicitly.
 
-## 4. Story 1 — Influence across teams without authority
+## 4. Story 1: Influence across teams without authority
 
 ### What the story should demonstrate
 
@@ -140,11 +138,11 @@ map stakeholders and conflicting requirements
 
 This is a preparation pattern, not a story to claim you lived. For an Arrow/Polars migration, include type/null/decimal compatibility and researcher workflow changes; for a lakehouse migration, include historical versions, catalog access, and retention.
 
-**Weak answer:** “I convinced everyone Iceberg was better.”
+**Weak answer:** "I convinced everyone Iceberg was better."
 
 **Stronger evidence:** what objections you incorporated, what benchmark disproved an assumption, which consumers delayed migration for valid reasons, and how you managed that exception.
 
-## 5. Story 2 — High-severity data incident
+## 5. Story 2: High-severity data incident
 
 ### Distinguish incident command from debugging
 
@@ -177,11 +175,11 @@ Next update: time, even if the investigation has not finished.
 
 ### Postmortem depth
 
-Capture trigger, causal mechanism, contributing conditions, detection gap, mitigation, recovery validation, and systemic actions. “Engineer made a mistake” does not explain why controls allowed broad impact.
+Capture trigger, causal mechanism, contributing conditions, detection gap, mitigation, recovery validation, and systemic actions. "Engineer made a mistake" does not explain why controls allowed broad impact.
 
-Good actions include contract checks, safer rollout, isolation, reconciliation, runbook exercises, and alert ownership. Avoid a list consisting only of “be more careful” or unrelated tooling purchases. Discuss whether prevention actually reduced repeat risk.
+Good actions include contract checks, safer rollout, isolation, reconciliation, runbook exercises, and alert ownership. Avoid a list consisting only of "be more careful" or unrelated tooling purchases. Discuss whether prevention actually reduced repeat risk.
 
-## 6. Story 3 — Pragmatic build versus buy
+## 6. Story 3: Pragmatic build versus buy
 
 Evaluate capabilities and lifecycle costs, not brand names.
 
@@ -213,7 +211,7 @@ For example, adopting DuckDB for worker-local analytical queries does not requir
 
 **Learning prompt:** was the decision still right after accounting for on-call cost and upgrades? If not, describe the adaptation rather than retroactively presenting perfect foresight.
 
-## 7. Story 4 — Raising the engineering bar
+## 7. Story 4: Raising the engineering bar
 
 Choose a change with observable team outcomes, not simply a new checklist.
 
@@ -236,7 +234,7 @@ Explain the engineer's starting needs, how you gave feedback or scoped ownership
 
 **Useful results:** fewer escaped correctness defects, faster onboarding, reduced incident load, improved review quality, and more people confidently operating the system. Attribute changes cautiously if many initiatives happened together.
 
-## 8. Story 5 — Cross-timezone execution
+## 8. Story 5: Cross-timezone execution
 
 Distributed teams need durable decision context and explicit handoffs. More meetings are not always the solution.
 
@@ -272,7 +270,7 @@ Specify who owns the data contract, pipeline, catalog, query service, research c
 
 **Learning prompt:** what misunderstandings resulted from asynchronous communication, and how did you reduce them without centralizing every decision?
 
-## 9. Story 6 — A wrong call you owned
+## 9. Story 6: A wrong call you owned
 
 Senior interviewers nearly always ask for a failure, and they listen for ownership more than for the failure itself. Pick a real decision that you made or strongly influenced and that turned out wrong: an estimate, a design assumption, a dependency, a rollout. A failure caused entirely by someone else is not this story.
 
@@ -303,7 +301,7 @@ What I changed afterward:    [practice, check, or habit, with evidence it stuck]
 
 **Stronger evidence:** you name your own assumption, the date you raised it, and a later decision that went differently because of what you changed.
 
-## 10. Story 7 — Leading people: performance, hiring, or saying no
+## 10. Story 7: Leading people (performance, hiring, or saying no)
 
 A lead role adds questions that are about people rather than systems. Prepare one story from whichever of these you have genuinely done, and know which ones you have not:
 
@@ -359,25 +357,25 @@ A technical disagreement drill:
 
 Practice objections such as:
 
-- “Why not keep everything in one database?”
-- “Our researchers want latest data; why impose snapshots?”
-- “A custom framework gives us more control.”
-- “Compaction and quality gates delay ingestion.”
-- “Let's make both regions writable and resolve conflicts later.”
+- "Why not keep everything in one database?"
+- "Our researchers want latest data; why impose snapshots?"
+- "A custom framework gives us more control."
+- "Compaction and quality gates delay ingestion."
+- "Let's make both regions writable and resolve conflicts later."
 
 A good response acknowledges the benefit the alternative offers. It does not dismiss colleagues as uninformed or claim a tool eliminates all trade-offs.
 
 ## 12. Final mock loop
 
-### System design — 45 minutes
+### System design (45 minutes)
 
 Use one of the four prompts from Weeks 3–4. Score requirements, capacity, temporal correctness, publication/commit boundaries, resource control, failure recovery, and trade-off defense.
 
-### Live Python coding — 45 minutes
+### Live Python coding (45 minutes)
 
 Use the Week 5 routine, reserving extra time for follow-ups and tests. Score contract clarity, invariant, implementation, complexity, edge cases, and explanation. Disable AI autocomplete for this exercise.
 
-### Architecture/leadership — 45 minutes
+### Architecture/leadership (45 minutes)
 
 - 8 min architecture overview.
 - 15 min technical follow-ups.
@@ -390,12 +388,12 @@ After each mock, write three precise observations: one strong point, one failed 
 
 Choose 3–4 based on the actual role and conversation:
 
-1. **Correctness:** “How do researchers select as-known versus latest-corrected data, and which correctness challenges are hardest today?”
-2. **Performance:** “Which bottleneck dominates research turnaround: data discovery, remote I/O, memory, scheduling, or computation?”
-3. **Ownership:** “How are responsibilities split between ingestion, platform, and research teams, especially during data incidents?”
-4. **Roadmap:** “What outcomes would make the first six months in this role successful, and which architectural decisions are still open?”
-5. **Developer experience:** “How do you balance reproducibility and access controls with fast experimentation?”
-6. **Operations:** “How are cross-region releases and cross-timezone handoffs validated and operated?”
+1. **Correctness:** "How do researchers select as-known versus latest-corrected data, and which correctness challenges are hardest today?"
+2. **Performance:** "Which bottleneck dominates research turnaround: data discovery, remote I/O, memory, scheduling, or computation?"
+3. **Ownership:** "How are responsibilities split between ingestion, platform, and research teams, especially during data incidents?"
+4. **Roadmap:** "What outcomes would make the first six months in this role successful, and which architectural decisions are still open?"
+5. **Developer experience:** "How do you balance reproducibility and access controls with fast experimentation?"
+6. **Operations:** "How are cross-region releases and cross-timezone handoffs validated and operated?"
 
 Ask these as open questions. Do not imply the company uses Iceberg, Ray, active-active catalogs, or any specific design from this guide.
 

@@ -1,4 +1,4 @@
-# Low-Level Design Drills — Classes, Interfaces, and Testable Seams
+# Low-level design drills: classes, interfaces, and testable seams
 
 [Guide index](guide.md) · [General system design](general-system-design.md) · [Python craft drills](python-craft-drills.md) · [Week 5 references](week-05-coding.md) · [Practice log](interview-practice.md#mistake-and-evidence-log)
 
@@ -6,7 +6,7 @@ A low-level design (object-oriented design) round asks you to turn a fuzzy requi
 
 ## In 60 seconds
 
-- **Run the same steps:** requirements and non-goals → entities and responsibilities → public interface → invariants → core implementation → tests → extensions and concurrency.
+- **Run the same steps every time:** requirements and non-goals, entities and their responsibilities, the public interface, invariants, the core implementation, tests, then extensions and concurrency.
 - **One owner per invariant:** state that must stay consistent lives behind one class's methods; callers never reach into it.
 - **Inject what varies or what you cannot control:** clocks, random sources, I/O, and policies (retry, pricing, validation rules) are parameters, which makes the code testable and open to extension.
 - **Prefer composition and small protocols** (`typing.Protocol`, plain callables) over deep inheritance trees.
@@ -23,7 +23,7 @@ A low-level design (object-oriented design) round asks you to turn a fuzzy requi
 | Module-global registry vs registry instance | Shared hidden state that leaks between tests vs explicit state you construct and pass around |
 | Synchronous vs asynchronous dispatch | The publisher waits for handlers and sees their latency vs handlers run later, decoupled, with queueing and back-pressure to design |
 
-**SOLID, briefly, in the terms interviewers actually probe:**
+**SOLID, briefly, in the terms interviewers probe:**
 
 - **Single responsibility:** one reason to change. The scheduler decides *when*; the retry policy decides *whether again*; the job decides *what*.
 - **Open/closed:** add a new rule, retry policy, or handler without editing the core class.
@@ -31,7 +31,7 @@ A low-level design (object-oriented design) round asks you to turn a fuzzy requi
 - **Interface segregation:** small protocols (`next_delay`) instead of a large base class with methods most implementations stub out.
 - **Dependency inversion:** the core depends on abstractions it is given (a clock, a rule, an error hook), not on concrete infrastructure it constructs.
 
-**Priority:** Must — Drills 1, 2 · Should — Drill 3 · Later — the unsolved prompts in Section 4
+**Priority:** Must: Drills 1, 2 · Should: Drill 3 · Later: the unsolved prompts in Section 4
 
 > **Say this in the interview:** "Let me separate what changes from what stays fixed: the core owns the invariant, and the policies are injected so I can test them with a fake clock and extend them without touching the core."
 

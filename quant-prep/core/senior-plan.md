@@ -1,4 +1,4 @@
-# Senior Plan: Five Weeks at 10–12 Hours for a Working Engineer
+# Senior plan: five weeks at 10 to 12 hours for a working engineer
 
 [Guide index](guide.md) · [First-round coding](first-round-coding.md) · [Senior loop drills](senior-loop-drills.md) · [Platform breadth](platform-breadth.md) · [Practice log](interview-practice.md#progress-tracker)
 
@@ -12,7 +12,7 @@ The plan follows the job description's emphasis: data and ETL systems, schema de
 - **Coding stays at about a third of the time** until you can pass two mediums in 45 minutes. The first round is reported to be a timed coding screen; ask the recruiter, but don't assume a waiver.
 - **One design topic a week, each tied to the JD:** point-in-time data modeling, ingestion and incidents, APIs and storage engines, distributed processing and observability, then mocks.
 - **Leadership runs throughout:** one or two true stories a week, so you have seven by Week 5 without a last-minute rush.
-- **Cut order** if a week slips: optional reading → variations → stretch problems. Never cut timed coding or the weekly mock.
+- **If a week slips,** cut optional reading first, then variations, then stretch problems. Never cut timed coding or the weekly mock.
 
 **Priority:** Must: every row marked ★ · Should: everything else
 

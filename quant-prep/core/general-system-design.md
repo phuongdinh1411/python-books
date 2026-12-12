@@ -1,4 +1,4 @@
-# General System Design — Building Blocks and Five Worked Prompts
+# General system design: building blocks and five worked prompts
 
 [Guide index](guide.md) · [Data-platform prompts](interview-practice.md#system-design-practice) · [Low-level design](low-level-design-drills.md) · [Rapid-fire distributed systems](rapid-fire-fundamentals.md#6-databases-and-distributed-systems)
 
@@ -25,7 +25,7 @@ The weekly chapters go deep on data-platform design: point-in-time stores, lakeh
 | Rate limiting vs load shedding | Enforcing a client's contract vs dropping work to protect the server when it is overloaded |
 | Fail open vs fail closed | Allow requests when a dependency (such as the limiter) is down vs reject them; decide per risk |
 
-**Priority:** Must — Sections 1, 2, 3, 6 · Should — Section 4, worked prompts A, B, C · Later — prompts D and E
+**Priority:** Must: Sections 1, 2, 3, 6 · Should: Section 4, worked prompts A, B, C · Later: prompts D and E
 
 > **Say this in the interview:** "Let me pin down the numbers and the one guarantee that matters most here, then I'll sketch the simplest design that meets them and spend most of our time on where it breaks."
 

@@ -1,4 +1,4 @@
-# Coding Exercises — Local Contracts and Solution Guides
+# Coding exercises: local contracts and solution guides
 
 [Guide index](guide.md) · [Statistical reasoning](quant-research-coding.md) · [Tested reference implementations](week-05-coding.md) · [Practice log](interview-practice.md#progress-tracker)
 

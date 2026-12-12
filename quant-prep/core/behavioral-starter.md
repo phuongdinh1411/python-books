@@ -1,4 +1,4 @@
-# Behavioural Starter — Introduction, Motivation, and Lead Questions
+# Behavioural starter: introduction, motivation, and lead questions
 
 [Guide index](guide.md) · [Leadership stories](week-06-leadership.md) · [Application kit](application-kit.md) · [Practice log](interview-practice.md#mistake-and-evidence-log)
 
@@ -6,9 +6,9 @@
 
 ## In 60 seconds
 
-- **"Tell me about yourself" is a 90-second pitch:** present role and scope → two career highlights with evidence → what you want next and why this role fits. It is not your life story or a resume read-out.
+- **"Tell me about yourself" is a 90-second pitch:** your present role and scope, two career highlights with evidence, then what you want next and why this role fits. Leave out the life story and the resume read-out.
 - **Motivation answers are about pull, not push:** say what you are moving *towards*; never criticize a current employer.
-- **Lead answers show leverage:** how you multiply a team (decisions, standards, people, delegation), not how many hours you code.
+- **Lead answers show leverage:** how you multiply a team through decisions, standards, people, and delegation. Hours spent coding don't count here.
 - **Every answer ends with a result or a lesson,** and "I" is distinguished from "we".
 - **Prepare short and long versions:** a 60–90-second answer, then let the interviewer pull the detail.
 - **Be honest about gaps:** "I have not managed performance formally; the nearest experience is…" beats an invented story.
@@ -23,7 +23,7 @@
 | Weakness vs disguised strength | A real gap with a working mitigation vs "I care too much"; interviewers discount the second |
 | Delegating vs offloading | Giving ownership with context, support, and a check-in vs handing off work you do not want |
 
-**Priority:** Must — Sections 1, 2, 4 · Should — 3, 5 · Later — 6
+**Priority:** Must: Sections 1, 2, 4 · Should: 3, 5 · Later: 6
 
 > **Say this in the interview:** "In short: I lead the engineering of <system> for <users>; the two things I'm proudest of are <A> and <B>; and I'm looking for <next step>, which is why this role stands out to me."
 
@@ -67,7 +67,7 @@ Never criticize your manager, team, or company, even if the criticism is fair; i
 
 ### "Why this company?" and "Why this role?"
 
-Use the company → role → evidence → curiosity structure in the [application kit](application-kit.md#4-why-this-company-and-why-this-role). Use only public facts.
+Use the four-part structure (company, role, evidence, curiosity) in the [application kit](application-kit.md#4-why-this-company-and-why-this-role). Use only public facts.
 
 ### "Where do you want to be in three to five years?"
 

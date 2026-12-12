@@ -1,4 +1,4 @@
-# Debugging Labs: Broken Code, Failing Checks, Real Symptoms
+# Debugging labs
 
 [Guide index](../guide.md) · [Senior plan](../senior-plan.md) · [Incident drill](../senior-loop-drills.md#3-incident-root-cause-from-evidence) · [Practice log](../interview-practice.md#mistake-and-evidence-log)
 
@@ -17,14 +17,14 @@ The job description asks for engineers who "diagnose and resolve complex product
 2. **Reproduce:** `cd 01-slow-query && python lab_check.py`. The failure messages give evidence (a query plan, a loop-stall time, top allocation sites), not the answer.
 3. **Measure before changing:** confirm one hypothesis with a measurement of your own. For example, `EXPLAIN QUERY PLAN`, timing with `time.perf_counter`, `tracemalloc` snapshots, or counting rows after a forced failure.
 4. **Fix the cause, not the check.** Edit only `lab.py`, within the rules in its docstring. Never edit `lab_check.py`.
-5. **Explain it aloud in two minutes:** symptom → evidence → root cause → fix → what would prevent recurrence (a test, a gate, a metric, a review rule).
+5. **Explain it aloud in two minutes:** the symptom, the evidence, the root cause, the fix, and what would prevent a recurrence (a test, a gate, a metric, or a review rule).
 6. **Compare with the reference** in [`solutions/`](solutions/) only after your fix passes. Each reference starts with the diagnosis in its docstring. If your fix differs, decide whether it is equally valid; several labs accept more than one correct fix.
 
 Do it as an interviewer would run it: talk while you work, and say what you expect each measurement to show before you take it. Log what you missed in the [mistake log](../interview-practice.md#mistake-and-evidence-log). Repeat a lab from a fresh copy (`git checkout -- <lab>/lab.py`) a week later.
 
 ## What the checks guard against
 
-Each check also rejects the most common half-fix, so passing means you found the real cause:
+Each check also rejects the most common half-fix, so passing means you found the cause:
 
 - **Lab 1:** a composite index that leaves the `date(event_time)` predicate in place still scans the instrument's whole history, and an inclusive upper bound such as `<= 'T23:59:59'` loses the last fraction of a second.
 - **Lab 2:** `asyncio.to_thread` on its own unblocks the loop but floods the vendor; a semaphore created per batch fails when two requests run at once.

@@ -1,4 +1,4 @@
-# Chapter 5 — Algorithms Under a Complexity Bound
+# Chapter 5: algorithms under a complexity bound
 
 Original teaching material for the topics in Section 5 of the course outline (lessons 15–20). It isn't the course's text.
 
@@ -7,8 +7,6 @@ Reference code is in [`ch05_algorithms.py`](ch05_algorithms.py) and tests in [`t
 ```bash
 uv run pytest chapters/05-algorithms -v
 ```
-
----
 
 ## 1. Reading the constraints (lesson 15)
 
@@ -31,8 +29,6 @@ Read the constraints **as clues**:
 - "return all pairs" means the output itself can be Θ(n²), so no algorithm is faster than that.
 
 Remember that `20! ≈ 2.4·10¹⁸` (impossible) while `2²⁰ ≈ 10⁶` (easy). Mixing these up is a common mistake.
-
----
 
 ## 2. Windows, prefixes and monotonic stacks (lesson 16)
 
@@ -68,8 +64,6 @@ Keep the indices of a **decreasing** run of values. A new value pops every small
 
 The amortized argument (every element is pushed once and popped at most once, so O(n) total) is what you say out loud.
 
----
-
 ## 3. Intervals and sweep lines (lesson 17)
 
 **Decide the endpoint convention first**, because every interval bug is an endpoint bug:
@@ -86,8 +80,6 @@ Turn intervals into events: `(start, +1)` and `(end, −1)`. Sort them, with **e
 Process meetings by start time. A **busy heap** `(end, room)` frees rooms whose meeting has ended, and a **free heap** hands out the lowest-numbered free room, so the output is deterministic. The number of rooms used equals the max concurrency, and the tests verify both that and that no room is double-booked.
 
 Trading uses: max concurrent open orders, session overlaps, consolidating trading halts, and "how many orders were live at time t" (sweep + binary search).
-
----
 
 ## 4. Graphs, trees and search (lesson 18)
 
@@ -116,8 +108,6 @@ so profit is a **negative cycle**, and Bellman–Ford finds one. Implementation 
 ### Topological sort (`topo_order`)
 
 Kahn's algorithm: repeatedly emit nodes with in-degree 0. If some nodes are never emitted, there's a cycle. In trading systems this is how you start services in dependency order and how you detect **deadlocks**: a cycle in a "waits-for" graph.
-
----
 
 ## 5. Dynamic programming: the state you carry (lesson 19)
 
@@ -156,8 +146,6 @@ free' = max(free, sold)
 - **Probability DPs:** the chance a running sum of die rolls ever hits exactly t is `p[t] = (p[t−1] + … + p[t−6]) / 6` with `p[0] = 1`. It converges to 1/E[roll] = 2/7. Interviewers like to ask *why* (renewal theory: you land on a fraction 1/mean of the integers).
 - Knapsack, edit distance, and interval DP (matrix chain, burst balloons).
 
----
-
 ## 6. Talking through complexity in a live round (lesson 20)
 
 Say these explicitly:
@@ -171,8 +159,6 @@ Say these explicitly:
 
 A good phrase: *"This is O(n log n) time for the sort and O(n) extra space for the heap. The scan itself is O(n) amortized because each element is pushed and popped at most once."*
 
----
-
 ## Exercises
 
 1. Sliding-window **median** in O(n log k) with two heaps and lazy deletion. Compare with `RollingMedian` (Chapter 6).
@@ -185,4 +171,7 @@ A good phrase: *"This is O(n log n) time for the sort and O(n) extra space for t
 
 ## Mock interview (45 min)
 
-"Given a price series and a fee, maximize profit with unlimited trades but at most one share held." (15 min) → "Now you must wait a day after selling." (10 min) → "Now at most k trades." (10 min) → "State the complexity of each version, and what happens if n = 10⁶ and k = 10⁵?" (unbounded-k shortcut, O(n·k) too slow, and the discussion of better methods).
+1. "Given a price series and a fee, maximize profit with unlimited trades but at most one share held." (15 min)
+2. "Now you must wait a day after selling." (10 min)
+3. "Now at most k trades." (10 min)
+4. "State the complexity of each version, and what happens if n = 10⁶ and k = 10⁵?" (unbounded-k shortcut, O(n·k) too slow, and the discussion of better methods).

@@ -1,4 +1,4 @@
-# Interview Practice, Checklists, and Progress Tracking
+# Interview practice, checklists, and progress tracking
 
 [Guide index](guide.md) · [Coding exercises](coding-exercises.md) · [Backend foundations](backend-data-foundations.md) · [Leadership guide](week-06-leadership.md)
 
@@ -14,7 +14,7 @@ Use one 20-hour weekly budget, as set out in the [guide index](guide.md#make-the
 4. Are online-test tools or external libraries allowed? What are the actual durations?
 5. What scope distinguishes senior from lead: design ownership, mentoring, incident responsibility, delivery, or people management?
 
-Record the answers and date. Reprioritize the schedule from current evidence, not an old company-labeled problem list.
+Record the answers and the date, and reprioritize the schedule around them.
 
 ## Technical question bank
 
@@ -47,7 +47,7 @@ The [SQL drills](sql-drills.md) give tested solutions for the first four prompts
 
 ## System-design practice
 
-Use a 40–45-minute practice framework: 5 minutes scope/contracts, 10 architecture/data flow, 15–20 one deep dive, 5 failures/security, 5 trade-offs and summary. This is a study format, not a claim about an employer's round.
+Use a 40–45-minute practice framework: 5 minutes scope/contracts, 10 architecture/data flow, 15–20 one deep dive, 5 failures/security, 5 trade-offs and summary. The split is a study format; real rounds vary by employer.
 
 | Prompt | Contract to defend | Deliverable / failure test |
 |---|---|---|
@@ -68,6 +68,7 @@ For general (non-data-platform) prompts such as market-data fan-out, a job sched
 ### Low-level design drills
 
 The [low-level design chapter](low-level-design-drills.md) gives a 40-minute class-design routine and tested references for an event bus, a job scheduler with retry policies, and pluggable validation rules. Practise these three without a reference:
+
 - **Wallet/transfer service:** model immutable postings, currency/scaling, atomic transfer boundaries, idempotency keys, authorization, concurrency, and auditability. In-memory locks do not prove cross-process money-movement correctness.
 - **Structured logging pipeline:** separate event schema, redaction, sinks, and backpressure/drop policy. Bound buffers, define shutdown behavior, and avoid recursive logging on sink failure.
 - **LRU/TTL cache:** define expiry, eviction, time source, synchronization, ownership of mutable values, and actual per-operation complexity. Extend the [tested TTL reference](week-05-coding.md#7-lru-with-per-entry-ttl) only after writing the new contract.
@@ -112,7 +113,7 @@ Choose one route and one tracker. The coding items below are the week's deep exe
 
 ## Progress tracker
 
-Enter six or eight rows according to your chosen route. Keep the detailed failure evidence in one log, not multiple counters of the same work.
+Enter six or eight rows according to your chosen route. Keep the detailed failure evidence in the one log below.
 
 | Route / week | Engineering evidence / tested contract | Pattern reps (count, hards, re-solves) | Deep exercises and oracle | Design decision / recovery test | Story / mock feedback | Next action |
 |---|---|---|---|---|---|---|

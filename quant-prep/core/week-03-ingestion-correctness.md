@@ -1,4 +1,4 @@
-# Week 3 — Financial Data Ingestion and Point-in-Time Correctness
+# Week 3: financial data ingestion and point-in-time correctness
 
 [Guide index](guide.md) · [Previous: Python](week-02-python-performance.md) · [Next: distributed systems](week-04-distributed-global.md)
 
@@ -9,7 +9,7 @@
 - **Four different questions:** what we believe now, what we believed then, what a researcher could have seen then, and which exact release produced a result. Backtests need the third; reproducibility needs the fourth.
 - **Knowledge time is approval-visible time, not receipt time:** a file received at 09:00 but approved at 09:20 is invisible to a 09:10 backtest. A July backfill never fabricates May availability.
 - **Restatement rule:** original 1.20 available May 1, restated 0.90 available June 10. A May 15 cutoff sees 1.20; a June 15 cutoff sees 0.90.
-- **Receipt is not publication:** durable raw receipt → validate → normalize/reconcile revisions → candidate → approval gate → release manifest → notification.
+- **Receipt is not publication:** a fact passes through durable raw receipt, validation, normalization and revision reconciliation, a candidate, an approval gate, and a release manifest before anyone is notified.
 - **Idempotency key = one logical operation:** walk every crash window between receipt, sink commit, acknowledgement, and publication. Kafka exactly-once stops at Kafka's boundary.
 - **Deterministic gates before statistics:** a 100× price shift is quarantined while consumers stay on the last approved release, with explicit staleness.
 - **Capacity anchor:** 100M ticks × 80 B = 8 GB/day ≈ 2 TB/year raw; ~4,300 ticks/s across a 6.5-hour session. Research scans (100 jobs × 50 GB in 5 min ≈ 16.7 GB/s) can dwarf ingestion.
@@ -24,7 +24,7 @@
 | Retransmission vs correction | The same revision again (deduplicate; a different payload is a source conflict) vs a new revision that supersedes |
 | DLQ vs quarantine | Individual messages that failed processing vs processable data that is unsafe to publish |
 
-**Priority:** Must — Sections 1, 2, 3, 4, 6 · Should — 5, 7, 8 · Later — reconstructing historical source availability from vendor release history
+**Priority:** Must: Sections 1, 2, 3, 4, 6 · Should: 5, 7, 8 · Later: reconstructing historical source availability from vendor release history
 
 > **Say this in the interview:** "A backtest may only see a fact that was approved and visible to that consumer by the cutoff, and every run pins one release manifest so it can be reproduced."
 
@@ -83,7 +83,7 @@ system_from <= system_cutoff < system_to
 
 A current interval can have a null/open end, with explicit query handling. Transactionally close the old system interval and insert the new version. When valid intervals overlap or split after a correction, interval maintenance is more involved than updating a single timestamp.
 
-For quarterly fundamentals, a stable key might be `(instrument_id, metric, fiscal_period, source)`. For a trade, it might use a venue/source event identity. There is no universal “dedup by symbol and timestamp” rule: several legitimate trades can share a timestamp.
+For quarterly fundamentals, a stable key might be `(instrument_id, metric, fiscal_period, source)`. For a trade, it might use a venue/source event identity. There is no universal "dedup by symbol and timestamp" rule: several legitimate trades can share a timestamp.
 
 ### Restatement example
 
@@ -261,7 +261,7 @@ Backfills should have their own resource limits, run identifiers, schema/parser 
 5. Validate against expected counts and affected partitions.
 6. Publish an explicit release, with rollback and lineage.
 
-Replayability requires retained raw data, parser versions/dependencies, calendars, identity mappings, and a documented correction policy—not just Kafka offsets.
+Replayability requires retained raw data, parser versions/dependencies, calendars, identity mappings, and a documented correction policy. Kafka offsets alone are not enough.
 
 ### DLQ versus quarantine
 
@@ -305,7 +305,7 @@ If some rows can be accepted independently, define that contract in advance. Par
 
 ## 6. Capacity estimation: show the assumptions
 
-Practice workload: **100M ticks per trading day**, **80 raw bytes/tick**, **252 trading days/year**, **10 years**. Decimal GB/TB below; these are not measured Parquet sizes.
+Practice workload: 100M ticks per trading day, 80 raw bytes/tick, 252 trading days/year, 10 years. Decimal GB/TB below; these are not measured Parquet sizes.
 
 ```text
 daily raw payload:     100,000,000 × 80 = 8 GB
@@ -317,11 +317,11 @@ calendar-day variant:  8 × 365 × 10 = 29.2 TB
 10× session peak:      ≈ 42,735 ticks/s ≈ 3.42 MB/s raw payload
 ```
 
-At an **assumed** 0.35 compressed/raw ratio, 10-year compressed base data would be 7.056 TB. Add raw retention, revisions, snapshots, indexes/projections, metadata, intermediate outputs, and regional replicas separately. Compression depends on schema, order, codec, and data entropy.
+At an assumed 0.35 compressed/raw ratio, 10-year compressed base data would be 7.056 TB. Add raw retention, revisions, snapshots, indexes/projections, metadata, intermediate outputs, and regional replicas separately. Compression depends on schema, order, codec, and data entropy.
 
-For a 100× session burst, raw payload is about 34.2 MB/s. Add protocol/envelope overhead and retry/recovery traffic. A nightly 8 GB file delivered in five minutes needs about 26.7 MB/s before overhead—larger than the 10× streaming peak above.
+For a 100× session burst, raw payload is about 34.2 MB/s. Add protocol/envelope overhead and retry/recovery traffic. A nightly 8 GB file delivered in five minutes needs about 26.7 MB/s before overhead, which is larger than the 10× streaming peak above.
 
-Storage growth alone does not size research compute. If 100 jobs each scan 50 GB in five minutes, aggregate scan demand is about **16.7 GB/s** before cache effects. That can dominate ingestion bandwidth.
+Storage growth alone does not size research compute. If 100 jobs each scan 50 GB in five minutes, aggregate scan demand is about 16.7 GB/s before cache effects. That can dominate ingestion bandwidth.
 
 Estimate required partitions/workers using measured sustainable per-worker throughput, skew, headroom, and recovery rate. Backlog drains only when processing capacity exceeds continuing arrival rate.
 
@@ -336,7 +336,7 @@ Estimate required partitions/workers using measured sustainable per-worker throu
 | Recovery | Time to restore service and drain backlog after failure |
 | Availability | Successful eligible requests over a defined window |
 
-Avoid a generic “99.9% platform uptime” when approved data is stale or wrong. Define stale-read policy, degraded-mode signals, alert owners, and incident thresholds.
+Avoid a generic "99.9% platform uptime" when approved data is stale or wrong. Define stale-read policy, degraded-mode signals, alert owners, and incident thresholds.
 
 ## 8. Labs and mocks
 
@@ -408,7 +408,7 @@ Answer aloud first, then open the cue.
 6. **How do you prove no look-ahead bias?**
    <details><summary>Answer cue</summary>
 
-   Temporal fixtures, as-known universe/reference data, versioned adjustments, pinned releases, and lineage—not a single SQL keyword.
+   Temporal fixtures, as-known universe/reference data, versioned adjustments, pinned releases, and lineage. No single SQL keyword proves it.
 
    </details>
 

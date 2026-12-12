@@ -1,4 +1,4 @@
-# Quant Coding Interview Question Bank (20)
+# Quant coding interview question bank (20)
 
 [Guide index](guide.md) · [Python question bank](python-quant-interview-questions.md) · [Week 5 reference solutions](week-05-coding.md) · [First-round track](first-round-coding.md)
 
@@ -16,8 +16,6 @@ Interviewers at trading firms usually rank, in this order:
 4. **Awareness of the machine** for latency roles: allocations, cache behaviour, copies.
 
 Warm-up: `0.1 + 0.2 == 0.3` is `False` in binary floating point. Compare floats with a tolerance (`math.isclose`), and represent prices as integer ticks so the question never arises.
-
----
 
 ## Section 1: Data structures (1–7)
 
@@ -84,8 +82,6 @@ In Python, individual `dict` operations are atomic on the default build, but a c
 
 **Answer:** both give O(log n) search, insert and delete, plus ordered iteration for "all levels within X ticks of the best". A skip list is shorter to write, its expected balance comes from randomization rather than rotations, and lock-free concurrent versions are well known (Java's `ConcurrentSkipListMap`). Trees have tighter worst cases. In practice many low-latency books use neither: prices cluster near the touch, so a tick-indexed array with a best-index pointer is O(1) and cache-friendly.
 
----
-
 ## Section 2: Algorithms (8–14)
 
 ### 8. Maximum contiguous subarray sum
@@ -117,8 +113,6 @@ Values are in `[1, n]` and the array has `n + 1` entries.
 ### 14. Longest strictly increasing subsequence in O(n log n)
 
 **Answer:** keep `tails[L]` = the smallest possible last value of an increasing subsequence of length `L + 1`; it is always sorted. For each value, `bisect_left(tails, v)` finds the first tail ≥ v: replace it, or append if none. The answer is `len(tails)`. For non-decreasing subsequences use `bisect_right`. Recovering the sequence itself needs a parent index per element.
-
----
 
 ## Section 3: Concurrency and low latency (15–20)
 
@@ -186,8 +180,6 @@ Use the weakest order you can justify, and justify it in a comment. Interleaving
 3. **No sharing.** A per-thread pool avoids cross-thread synchronization.
 
 Trade-offs: memory is reserved up front, a fixed block size wastes space for mixed sizes, and use-after-free bugs get harder to spot. Python model: [`p06_pool_allocator.py`](../algomonster-quant-course/m03_data_structures/p06_pool_allocator.py).
-
----
 
 ## How to use this bank
 

@@ -1,4 +1,4 @@
-# SQL Drills — Window Functions, As-Of Joins, and Time-Series Queries
+# SQL drills: window functions, as-of joins, and time-series queries
 
 [Guide index](guide.md) · [SQL foundations](backend-data-foundations.md#3-postgresql-correctness-before-index-slogans) · [pandas/NumPy drills](pandas-numpy-drills.md) · [Practice log](interview-practice.md#progress-tracker)
 
@@ -24,7 +24,7 @@ A data-platform interview can test SQL directly or inside a design question, and
 | `COUNT(*)` vs `COUNT(col)` | All rows vs non-`NULL` values of `col` |
 | `LAST_VALUE` with the default frame | With `ORDER BY`, the default `RANGE` frame ends at the current row's last peer, so it returns the current row's value only when the sort key is unique; extend the frame to `UNBOUNDED FOLLOWING` to get the partition's last value |
 
-**Priority:** Must — Drills 1, 2, 3, 6, 7 · Should — 4, 5, 8 · Later — the follow-ups
+**Priority:** Must: Drills 1, 2, 3, 6, 7 · Should: 4, 5, 8 · Later: the follow-ups
 
 > **Say this in the interview:** "Before I write it: is a row unique by trade ID or by instrument and timestamp, is the cutoff inclusive, and how should ties be handled?"
 

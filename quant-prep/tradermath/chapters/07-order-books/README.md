@@ -1,4 +1,4 @@
-# Chapter 7 — Order Books and Matching (deep dive)
+# Chapter 7: order books and matching
 
 > **Scope:** core for trading-technology and quant-developer roles. For a data-platform/ETL role, it's optional: build the book once as a live-coding warm-up (it is a reported prompt), then move on.
 
@@ -14,8 +14,6 @@ uv run pytest chapters/07-order-books -v
 2. **Without looking at `orderbook.py`**, implement `submit` / `cancel` / `amend` yourself (Exercise 1). Run the tests against your version.
 3. Read the reference and compare your design choices.
 4. Do the extension exercises (§7) and the mock interview (§8) under a timer.
-
----
 
 ## 1. What an order book is (lesson 30)
 
@@ -61,8 +59,6 @@ L = number of price levels and N = number of orders.
 
 **The array alternative:** when prices stay within a known band (say ±5,000 ticks around a reference price), use `levels[price - base]` with a moving best-index pointer. This has no hashing and no heap, and it's cache-friendly, which is why low-latency C++ books are often built this way. It's a good thing to mention as "what I'd do in production".
 
----
-
 ## 2. Matching: price-time priority (lesson 31)
 
 When an order arrives:
@@ -72,9 +68,9 @@ When an order arrives:
    - Trade `min(incoming remaining, resting remaining)` **at the resting order's price**.
    - Reduce both orders. Remove the resting one if it's filled, and remove its level if that's now empty.
 2. Whatever's left over:
-   - **GTC limit** (good-till-cancelled) → rests on its own side, at the back of its price queue.
-   - **IOC** (immediate-or-cancel) or **market** → cancelled. A market order never rests, because it has no price to rest at.
-   - **FOK** (fill-or-kill) → checked *before* matching: if the crossing liquidity is less than the full quantity, do nothing at all.
+   - **GTC limit** (good-till-cancelled): rests on its own side, at the back of its price queue.
+   - **IOC** (immediate-or-cancel) or **market**: cancelled. A market order never rests, because it has no price to rest at.
+   - **FOK** (fill-or-kill): checked *before* matching: if the crossing liquidity is less than the full quantity, do nothing at all.
 
 ### Worked example (matches `test_price_then_time_priority_and_passive_price`)
 
@@ -91,9 +87,7 @@ The buyer was willing to pay 101 but got 5 lots at 100. That **price improvement
 
 ### Complexity
 
-`submit` costs O(F + log L) amortized, where F is the number of fills it produces. Each fill either completes a resting order (which is then gone for good) or ends the loop. So across any sequence of operations, total matching work is O(total orders + total fills). That amortized argument is exactly what interviewers want to hear.
-
----
+`submit` costs O(F + log L) amortized, where F is the number of fills it produces. Each fill either completes a resting order (which is then gone for good) or ends the loop. So across any sequence of operations, total matching work is O(total orders + total fills). Say this amortized argument out loud in the interview.
 
 ## 3. Order types you should be able to explain
 
@@ -106,8 +100,6 @@ The buyer was willing to pay 101 but got 5 lots at 100. That **price improvement
 | Post-only | Reject (or reprice) if it *would* cross, so you're guaranteed to be a maker | exercise |
 | Stop | Becomes a market/limit order once the last trade price reaches a trigger | exercise |
 | Iceberg | Shows only a slice; refills from hidden quantity, losing priority on each refill | exercise |
-
----
 
 ## 4. Cancels, amends and state (lesson 32)
 
@@ -124,8 +116,6 @@ The buyer was willing to pay 101 but got 5 lots at 100. That **price improvement
 `amend(oid, new_qty, new_price)` takes the new **remaining** quantity. Some real protocols (FIX `OrderQty` on a cancel/replace) specify a new **total** quantity, including what's already filled. That's a classic misunderstanding to clarify.
 
 **Ids:** the reference rejects a duplicate *live* id but lets a filled or cancelled id be reused. A stricter system rejects any id it has ever seen, which matters for replay and audit. Again, it's a policy to state.
-
----
 
 ## 5. The OMS: our side of the wire (lesson 33)
 
@@ -150,8 +140,6 @@ Things that go wrong in real life, all handled and tested in `OMS`:
 - **Overfill.** The cumulative fill would exceed the order quantity. It's never legitimate, so raise loudly; it means a bug or a corrupted feed.
 - **Pre-trade risk:** max order size, plus a worst-case position check (current position + this order + every other live order on the same side all filling). Rejected orders never leave the building.
 - **Separation of concerns:** order state answers "what's the status of order X?", while the position ledger answers "what do we hold?". Only fills move the position. In bigger systems these are separate components fed by the same fill events.
-
----
 
 ## 6. Auctions (lesson 33)
 
@@ -179,8 +167,6 @@ The auction clears 10 lots at 101. Pro-rata allocation (split in proportion to s
 
 The naive loop is O(P·N). Exercise 6 asks you to bring it to O(N log N) with sorting and prefix sums.
 
----
-
 ## 7. Exercises
 
 Do these in your own file. Reuse the `NaiveBook` oracle trick from `test_orderbook.py`: **for any matching change, extend the oracle too, then fuzz-compare.**
@@ -195,8 +181,6 @@ Do these in your own file. Reuse the `NaiveBook` oracle trick from `test_orderbo
 8. **Stop orders.** Hold stops off-book. After each trade, trigger the stops whose price was reached, in trigger order. Watch for cascades, where one stop's fills trigger another.
 9. **Array-indexed book.** Replace the heap with a fixed tick array and best-index pointers. Benchmark 10⁶ random operations against the reference and explain the difference.
 10. **FIX-style amend.** Change `amend` to take a new *total* quantity (including filled). Define what happens when the new total ≤ the quantity already filled.
-
----
 
 ## 8. Mock interview script (60 min)
 
@@ -220,8 +204,6 @@ Use this alone with a timer or with a friend playing the interviewer.
 - What happens on restart? (Snapshot + replay of a sequenced event log; deterministic matching.)
 
 **Self-grade:** correct worked example ☐ · edge cases (empty side, exact fill, partial, unknown cancel) ☐ · invariant stated ☐ · complexity stated ☐ · each extension added without breaking old tests ☐ · clear names (`price_ticks`, `remaining`) ☐.
-
----
 
 ## 9. Go deeper
 

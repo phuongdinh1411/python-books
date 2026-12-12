@@ -1,4 +1,4 @@
-# pandas and NumPy Drills — Grouped, Time-Aware, and Vectorized Code
+# pandas and NumPy drills: grouped, time-aware, and vectorized code
 
 [Guide index](guide.md) · [Python performance](week-02-python-performance.md) · [SQL drills](sql-drills.md) · [Practice log](interview-practice.md#progress-tracker)
 
@@ -24,7 +24,7 @@ Research data in Python usually means pandas and NumPy, and live questions on th
 | NumPy slice vs fancy index | `a[1:3]` is a view sharing memory; `a[[1, 2]]` is a copy |
 | `memory_usage()` vs `memory_usage(deep=True)` | Buffer sizes only vs including the Python string objects (for `object` columns; Arrow-backed strings report the same either way) |
 
-**Priority:** Must — Drills 1, 2, 3, 4, 8 · Should — 5, 6, 7 · Later — the follow-ups
+**Priority:** Must: Drills 1, 2, 3, 4, 8 · Should: 5, 6, 7 · Later: the follow-ups
 
 > **Say this in the interview:** "I'll sort by instrument and time first and keep every shift and rolling window inside the instrument group, so nothing leaks across instruments or from the future."
 

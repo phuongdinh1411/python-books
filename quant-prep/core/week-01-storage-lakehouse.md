@@ -1,4 +1,4 @@
-# Week 1 — Modern Lakehouse and Time-Series Storage Internals
+# Week 1: modern lakehouse and time-series storage internals
 
 [Guide index](guide.md) · [Next: Python performance](week-02-python-performance.md)
 
@@ -24,13 +24,13 @@
 | Iceberg snapshot tree vs Delta transaction log | Metadata → manifest list → manifests vs ordered actions plus checkpoints |
 | ClickHouse `PRIMARY KEY` vs a unique key | Sparse index over granules vs an enforced constraint, which MergeTree does not provide |
 
-**Priority:** Must — Sections 1, 2, 3, 5 · Should — 4, 6, 7 · Later — the concurrent-writer failure extension
+**Priority:** Must: Sections 1, 2, 3, 5 · Should: 4, 6, 7 · Later: the concurrent-writer failure extension
 
 > **Say this in the interview:** "I choose the physical layout from the access patterns, the table format from correctness and maintenance requirements, and the serving engine from latency and concurrency requirements."
 
 ## 1. Mental model: three independent layers
 
-Do not use “Parquet,” “Iceberg,” and “DuckDB” interchangeably.
+Do not use "Parquet," "Iceberg," and "DuckDB" interchangeably.
 
 | Layer | Responsibility | Examples |
 |---|---|---|
@@ -64,11 +64,11 @@ A conventional Parquet file contains data followed by footer metadata and a foot
 
 For `price >= 100`, a group with trustworthy `max(price) = 99` can be skipped. A group with `min = 50, max = 150` cannot be skipped: the statistics show possible matches, not their locations. Missing or unsuitable statistics require a conservative scan. Nulls, NaNs, truncated string bounds, and physical/logical type semantics complicate comparison.
 
-“Without reading data pages” does not mean “without any I/O.” Footer and manifest reads still happen, and a remote scan may involve many range requests.
+"Without reading data pages" does not mean "without any I/O." Footer and manifest reads still happen, and a remote scan may involve many range requests.
 
 ### Runnable: conservative pruning decision
 
-This example models one numeric predicate. It is **not** a Parquet reader and excludes null/NaN/type-ordering concerns.
+This example models one numeric predicate. It is not a Parquet reader and excludes null/NaN/type-ordering concerns.
 
 ```python
 # runnable
@@ -102,7 +102,7 @@ Do not promise that all timestamps use delta encoding or that all strings use di
 
 Large files reduce object count and planning/request overhead. Large row groups can improve sequential scanning but weaken skipping granularity and increase working memory. Very small groups introduce metadata and scheduling overhead.
 
-Start with a plausible file-size range, such as 128–512 MiB, as a **benchmark hypothesis**, not a universal recommendation. Record compressed file sizes and uncompressed row-group sizes separately. Optimize for the query mix and writer/reader memory budget.
+Start with a plausible file-size range, such as 128–512 MiB, as a benchmark hypothesis to test against your query mix. Record compressed file sizes and uncompressed row-group sizes separately. Optimize for the query mix and writer/reader memory budget.
 
 ## 3. Iceberg: snapshots and safe publication
 
@@ -135,7 +135,7 @@ The atomic operation belongs to the catalog/commit implementation; object storag
 
 Iceberg can define transforms such as `days(event_time)` and `bucket(32, instrument_id)`. Users query logical columns; the planner translates predicates into partition constraints when supported.
 
-Partition evolution permits old files to keep an old partition specification while new files use another. It does **not** physically reorganize all existing data. A rewrite is still needed when the old layout is the problem. See [Iceberg partitioning](https://iceberg.apache.org/docs/latest/partitioning/).
+Partition evolution permits old files to keep an old partition specification while new files use another. It does not physically reorganize all existing data. A rewrite is still needed when the old layout is the problem. See [Iceberg partitioning](https://iceberg.apache.org/docs/latest/partitioning/).
 
 An Iceberg bucket transform has specified hashing semantics. Do not implement it with Python's process-randomized `hash()` and assume compatibility.
 
@@ -177,7 +177,7 @@ Delta tracks table actions in its transaction log, with checkpoints to make reco
 | Candidate publication | Branch/WAP support in compatible engines | Do not assume Iceberg branch syntax or identical OSS branch semantics |
 | Choosing a format | Interoperability, catalog, engine support, operations | Same criteria; assess features in the actual distribution |
 
-Evaluate row-level changes, schema evolution, catalog compatibility, writer concurrency, and retention using the engines you will operate. “Both are ACID” is not a sufficient decision memo.
+Evaluate row-level changes, schema evolution, catalog compatibility, writer concurrency, and retention using the engines you will operate. "Both are ACID" is not a sufficient decision memo.
 
 ### Row-level corrections: copy-on-write versus merge-on-read
 
@@ -210,7 +210,7 @@ Assume two queries:
 
 Do not partition by all 50,000 individual symbols per day without computing file-size implications.
 
-At 100M rows/day × 80 raw bytes = 8 GB/day, 32 buckets average only 250 MB **raw** per day/bucket. At an assumed 0.35 compressed/raw ratio, that is 87.5 MB compressed. Streaming micro-batches can create many much smaller files. A 512 MiB target does not magically merge different partitions into one file.
+At 100M rows/day × 80 raw bytes = 8 GB/day, 32 buckets average only 250 MB raw per day/bucket. At an assumed 0.35 compressed/raw ratio, that is 87.5 MB compressed. Streaming micro-batches can create many much smaller files. A 512 MiB target does not magically merge different partitions into one file.
 
 The average also hides concentration: a few instruments can dominate volume. Measure bucket skew and hot-key behavior.
 
@@ -239,7 +239,7 @@ For cross-sectional access, evaluate an alternative projection/order. `Replacing
 
 A defensible hybrid is an authoritative versioned lake plus a selectively materialized serving layer. Explain replication lag, correction propagation, and how a result identifies its source snapshot.
 
-## 7. Lab: compare layouts, not slogans
+## 7. Lab: compare two layouts on the same rows
 
 ### Minimum experiment
 

@@ -1,4 +1,4 @@
-# Application Kit — Getting the Interview and Answering "Why This Company?"
+# Application kit: getting the interview and answering "Why this company?"
 
 [Guide index](guide.md) · [Leadership and stories](week-06-leadership.md) · [Recruiter questions](interview-practice.md#recruiter-questions) · [First-round coding](first-round-coding.md)
 
@@ -11,7 +11,7 @@ Preparation only pays off if you reach the interview. Most quant firms publish a
 - **Use the job description's words where they are true for you,** because recruiters search for them.
 - **Time the application to your coding readiness.** Assume the first technical round may come soon after first contact (the gap varies and is not documented, so ask the recruiter), and apply once the first-round core rows are on schedule.
 - **Warm up elsewhere first** if you can: one or two other interviews make the important one less novel.
-- **"Why this company?" runs company → role → your evidence → curiosity.** A few hours with whatever the firm publishes (a research platform, papers, talks, open-source code) gives you its vocabulary; never claim to know internal systems.
+- **Answer "Why this company?" in four steps:** the company, the role, your evidence, then your curiosity. A few hours with whatever the firm publishes (a research platform, papers, talks, open-source code) gives you its vocabulary; never claim to know internal systems.
 
 **Do not confuse**
 
@@ -22,7 +22,7 @@ Preparation only pays off if you reach the interview. Most quant firms publish a
 | Public facts vs guesses about the company | What the company publishes vs assumptions about its stack or scale; never present guesses as facts |
 | Referral vs endorsement | Asking a contact to submit your application vs asking them to vouch for work they have not seen |
 
-**Priority:** Must — Sections 1, 2, 4 · Should — 3, 5 · Later — 6
+**Priority:** Must: Sections 1, 2, 4 · Should: 3, 5 · Later: 6
 
 > **Say this in the interview:** "A research platform is only as good as researchers' trust in it: point-in-time correctness, reproducibility, and fast iteration are exactly the problems I have worked on, and I want to work on them where they decide research outcomes."
 
@@ -31,13 +31,13 @@ Preparation only pays off if you reach the interview. Most quant firms publish a
 - **Read the current openings.** Listings change; apply to the role whose description you can match with real evidence.
 - **Match the route to the job description.** If it stresses backend/API delivery, follow the eight-week foundation route; if it stresses lakehouse or platform infrastructure, the six-week sprint. See the [guide index](guide.md#one-curriculum-two-routes).
 - **Apply at about foundation Week 5–6, or sprint Week 4,** once the [first-round core rows](first-round-coding.md#5-eight-week-order) through foundation Week 4 (or sprint Week 3) are done and you have started weekly hard problems and your first assessment simulation. Candidate reports for quant-firm engineering roles often describe whole processes of two to four weeks with the coding round early (check your target's reports), so applying then puts the first round around foundation Weeks 6–8 (sprint Weeks 5–6), after hard-problem and simulation practice has begun.
-- **The trade-off:** applying earlier gets an answer sooner but risks meeting a hard online test before you have practised hards under time; applying later costs calendar time. If the role may close, apply earlier and ask for a later first-round date.
+- **Trade-off:** applying earlier gets an answer sooner but risks meeting a hard online test before you have practised hards under time; applying later costs calendar time. If the role may close, apply earlier and ask for a later first-round date.
 - **If a recruiter contacts you earlier,** it is normal to ask for a first-round date one to two weeks out.
 - **Warm up first** with one or two interviews for similar roles, if that is honest for you.
 
 ## 2. Resume for a senior/lead data-platform role
 
-**Shape:** one or two pages, most relevant and recent work first. A headline such as "Senior Software Engineer — Python, data platforms, distributed data processing", only if it is accurate.
+**Shape:** one or two pages, most relevant and recent work first. A headline such as "Senior Software Engineer: Python, data platforms, distributed data processing", only if it is accurate.
 
 **Bullet formula:** action verb + what you owned + system and scale + measured result + the key technique. Fill these templates only with real facts:
 

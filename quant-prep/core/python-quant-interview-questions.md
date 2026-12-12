@@ -1,18 +1,16 @@
-# Python Quant Interview Question Bank (20)
+# Python quant interview question bank (20)
 
 [Guide index](guide.md) · [Coding question bank](quant-coding-interview-questions.md) · [pandas/NumPy drills](pandas-numpy-drills.md) · [Week 2 Python performance](week-02-python-performance.md)
 
-Twenty Python-depth questions of the kind that public prep sites and candidate reports list for quant research and quant-developer roles: language semantics, NumPy and pandas internals, and concurrency/performance. The topics are standard; the wording and answers are original to this repository and written against **Python 3.12+, NumPy 2.5 and pandas 3.1** (see the [version matrix](guide.md#environment-and-version-matrix)). None of them is a known question from any particular firm.
+Twenty Python-depth questions of the kind that public prep sites and candidate reports list for quant research and quant-developer roles: language semantics, NumPy and pandas internals, and concurrency/performance. The topics are standard; the wording and answers are original to this repository and written against Python 3.12+, NumPy 2.5 and pandas 3.1 (see the [version matrix](guide.md#environment-and-version-matrix)). None of them is a known question from any particular firm.
 
 Every claim here is cheap to check. Run it (`timeit`, `np.shares_memory`, `sys.getsizeof`, `df.memory_usage(deep=True)`) rather than memorizing it.
 
 ## What separates answers
 
-- **Semantics, not trivia.** "Tuples are immutable" is the start; hashability, intent and what immutability does *not* protect (a tuple holding a list) are the answer.
-- **Memory is the real NumPy/pandas topic.** Views versus copies, dtypes, contiguity and when a temporary array is allocated.
-- **Concurrency means choosing the primitive.** Threads, processes, asyncio, native code that releases the GIL, and what changes on free-threaded builds.
-
----
+- Semantics count for more than trivia. "Tuples are immutable" is only the start; a full answer covers hashability, intent, and what immutability does *not* protect (a tuple holding a list).
+- Most NumPy/pandas questions are about memory: views versus copies, dtypes, contiguity, and when a temporary array is allocated.
+- Concurrency questions ask you to choose a primitive: threads, processes, asyncio, or native code that releases the GIL, and what changes on free-threaded builds.
 
 ## Section 1: Language (1–7)
 
@@ -83,8 +81,6 @@ Python 3.11+ ships this as `contextlib.chdir`. The working directory is process-
 
 **Answer:** in a definition, `*args` gathers extra positional arguments into a tuple and `**kwargs` gathers extra keyword arguments into a dict; at a call site, `*` and `**` unpack them again. Together they let wrappers forward any signature. Related syntax worth knowing: a bare `*` makes the following parameters keyword-only (`def order(*, qty, price)`), and `/` makes the preceding ones positional-only. Use them to keep public APIs unambiguous.
 
----
-
 ## Section 2: NumPy and pandas (8–14)
 
 ### 8. Why NumPy arithmetic beats a Python loop
@@ -131,8 +127,6 @@ for i in range(len(prices)):
 3. **Engine:** Polars or DuckDB run multi-threaded, columnar group-bys and are often much faster at this size; out-of-core engines help when the data doesn't fit in memory.
 4. **Don't recompute:** cache or materialize aggregates that are queried repeatedly.
 
----
-
 ## Section 3: Concurrency and performance (15–20)
 
 ### 15. The GIL
@@ -171,8 +165,6 @@ If RSS stays high after objects are freed, that may be allocator fragmentation r
 5. Repeated work that could be one vectorized or grouped operation, or a step that belongs in Polars/DuckDB/SQL.
 
 Use `.to_numpy()` rather than `.values` when dropping to NumPy.
-
----
 
 ## How to use this bank
 

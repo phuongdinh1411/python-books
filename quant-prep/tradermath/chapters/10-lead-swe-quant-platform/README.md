@@ -1,6 +1,6 @@
-# Chapter 10 — Lead and Senior SWE: Quant Platform, Low-Level Design and Architecture Leadership
+# Chapter 10: lead and senior SWE (quant platform, low-level design, architecture leadership)
 
-**Not in the course outline.** This chapter was added for **lead/senior software engineer** loops in non-quant roles: platform, risk/P&L, data and reference infrastructure, research systems, and trading infrastructure.
+This chapter isn't in the course outline. It covers lead/senior software engineer loops in non-quant roles: platform, risk/P&L, data and reference infrastructure, research systems, and trading infrastructure.
 
 Chapter 8 covers the low-latency execution path (ticker plants, gateways, matching engines). Python-heavy senior/lead rounds at quant funds and prop firms spend just as much time on **risk/P&L aggregation, security masters, incremental computation engines, production Python internals, and leading engineering teams that work alongside quants.**
 
@@ -9,8 +9,6 @@ Reference code is in [`ch10_lead_swe.py`](ch10_lead_swe.py) and tests in [`test_
 ```bash
 uv run pytest chapters/10-lead-swe-quant-platform -v
 ```
-
----
 
 ## 1. System design E: real-time risk and P&L aggregation at scale
 
@@ -51,8 +49,6 @@ market data (L1 / curves) ─► pricing & risk workers (sharded by underlying /
 - **Start of day (SOD) and corporate actions:** intraday positions = `SOD official position (from clearing/accounting) + intraday fills`. Never reconstruct today's position by replaying 5 years of history at 9:29 a.m.
 - **Reconciliation loop:** continuously compare gateway fills vs exchange drop copy intraday (alerts within seconds on missing/duplicate fills), and compare EOD positions vs clearing broker before next day's open.
 
----
-
 ## 2. System design F: security master, symbology, and bitemporal data
 
 **Prompt:** *"Design the reference data / security master service used by both live trading and 10 years of historical backtests."*
@@ -87,8 +83,6 @@ Why both are mandatory:
 - **Multi-vendor golden copy:** ingest primary + secondary feeds (e.g., exchange reference file + vendor). Diff before promoting to production; quarantine unexplained corporate-action changes (e.g., a 10:1 split appearing on only one feed) for human sign-off before market open.
 - **Pre-open freeze:** publish an immutable versioned SOD security-master snapshot (`sm_version = 2026-04-14.1`) that every live process loads at startup. Intraday emergency patches bump the version and audit every consumer's loaded version.
 
----
-
 ## 3. Multi-part LLD beyond order books
 
 Order books (Chapter 7) are the #1 quant LLD round. Two other archetypes show up constantly for senior/lead SWEs:
@@ -119,8 +113,6 @@ Whenever a system fans out from fast producers to heterogeneous consumers, state
 | **Drop oldest + signal gap** | Ring buffer overwrites; reader detects `seq` jump | Telemetry, or readers capable of snapshot-resync |
 | **Disconnect slow consumer** | Close socket / evict subscriber | Exchange/ticker-plant publishers protecting healthy subscribers |
 
----
-
 ## 4. Production Python and systems depth (what sets senior/lead candidates apart)
 
 Beyond basic `threading`/`asyncio` (Chapter 6), senior/lead SWE loops at Python-heavy quant firms dig into:
@@ -150,8 +142,6 @@ Beyond basic `threading`/`asyncio` (Chapter 6), senior/lead SWE loops at Python-
 - **Transactional outbox:** when updating an order/position table *and* publishing an event to Kafka/NATS, write both in one DB transaction (state row + outbox row) and relay the outbox asynchronously. Eliminates the "DB committed, publish failed" split-brain.
 - **Optimistic concurrency:** `UPDATE orders SET state = ?, version = version + 1 WHERE id = ? AND version = ?` prevents two concurrent gateway workers from clobbering each other's state transitions.
 
----
-
 ## 5. Lead-level engineering scenarios
 
 ### A. Zero-downtime migration of a live trading or risk system
@@ -172,8 +162,6 @@ At quant firms, researchers write exploratory Python/notebooks fast; SWEs own pr
 - **Backtest-to-prod parity:** the same feature/signal code runs in historical simulation and live trading via an identical event/data interface.
 - **Self-serve guardrails:** automated CI checks for causality (perturbing future inputs), determinism, memory/latency budgets, and shadow-mode dry runs before any alpha goes live.
 - **Speak the desk's language:** frame tech debt in terms of *research iteration speed*, *execution slippage*, or *operational risk*, not abstract cleanliness.
-
----
 
 ## 6. RFC critique drill (30 min timed practice)
 
@@ -198,8 +186,6 @@ Ranked highest-impact first:
 
 </details>
 
----
-
 ## 7. Exercises
 
 1. **Value-cutoff optimization:** extend `ReactiveDAG` so if a computed node evaluates to the same value as before (`==`), its downstream children are *not* scheduled unless another parent changed. Test on `max(spot - 100, 0)` moving `spot` from `80` to `85`.
@@ -207,8 +193,6 @@ Ranked highest-impact first:
 3. **Fast `BitemporalStore`:** replace the linear scan in `get()` with `bisect` over `known_at` (or an index by `valid_from`) and benchmark 100k restatements.
 4. **Zero-copy IPC benchmark:** pass a 100 MB NumPy array to 4 worker processes via `ProcessPoolExecutor` (pickled) vs `multiprocessing.shared_memory.SharedMemory`, and measure wall time and peak RSS.
 5. **Write an RFC:** draft a 1-page migration plan for replacing a legacy EOD P&L batch job with an intraday streaming P&L service (shadow diffing, tolerance rules, cutover criteria, rollback).
-
----
 
 ## 8. Mock interview (60 min, lead SWE bar)
 

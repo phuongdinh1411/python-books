@@ -1,4 +1,4 @@
-# Week 2 — High-Performance Python and Bounded-Memory Systems
+# Week 2: high-performance Python and bounded-memory systems
 
 [Guide index](guide.md) · [Previous: storage](week-01-storage-lakehouse.md) · [Next: ingestion](week-03-ingestion-correctness.md)
 
@@ -25,7 +25,7 @@ For runtime/version assumptions, use the shared [environment and version matrix]
 | RSS vs PSS vs cgroup memory | Resident pages, shared counted fully vs shared pages apportioned vs what the container limit enforces |
 | Free-threaded build vs newer CPython | A separate build (3.13+, officially supported from 3.14) vs the default build, which still has a GIL |
 
-**Priority:** Must — Sections 1, 4, 5, 6 · Should — 2, 3, 7 · Later — Flight services and free-threaded extension work
+**Priority:** Must: Sections 1, 4, 5, 6 · Should: 2, 3, 7 · Later: Flight services and free-threaded extension work
 
 > **Say this in the interview:** "I find the expensive stage by measuring, then bound tasks, queue bytes, and state separately. 'Zero-copy' only means something once I name the boundary and the buffer."
 
@@ -56,7 +56,7 @@ Example: calculate `sum(price_units * quantity)` and `sum(quantity)` in batches,
 
 Practise this hands-on in the [pandas/NumPy drills](pandas-numpy-drills.md): drill 6 vectorizes loops and checks them against the loop, and drill 7 shrinks dtypes and aggregates a CSV in chunks.
 
-## 3. Arrow: a format, not a blanket zero-copy promise
+## 3. Arrow: a format, and where it copies
 
 Arrow defines typed in-memory columnar layouts. Primitive nullable arrays typically have a validity bitmap plus value buffer. Variable-width strings use offsets and a data buffer, with a validity bitmap when needed. Nested types add child arrays/buffers. [Source: Arrow columnar specification](https://arrow.apache.org/docs/format/Columnar.html).
 
@@ -75,7 +75,7 @@ A `RecordBatch` is a set of equal-length arrays sharing a schema. A table may co
 | Arrow Flight between machines | Not end-to-end zero-copy | Network transport and receiving buffers still cost resources |
 | Rechunk/sort/cast/aggregate | Often allocates | Shared input buffers do not eliminate new output/state |
 
-“Zero-copy” should name a specific boundary and buffer. It does not mean zero allocation, zero network cost, or zero working memory.
+"Zero-copy" should name a specific boundary and buffer. It does not mean zero allocation, zero network cost, or zero working memory.
 
 **Lifetime rule:** the consumer must not outlive the owner of shared memory. Do not close/unlink a shared segment while a worker still uses it. Read-only sharing is simpler than concurrent mutation. Arrow's format does not coordinate application-level writes.
 
@@ -164,7 +164,7 @@ Use importable module-level workers and an `if __name__ == "__main__"` entry poi
 
 ### Free-threaded CPython
 
-Optional free-threaded builds exist from Python 3.13, where they were experimental; [PEP 779](https://peps.python.org/pep-0779/) made them officially supported, but still optional, in 3.14. The default 3.14 build still has a GIL, so 3.14 is not automatically “nogil” just because it is newer. Build support and runtime GIL state are different questions. Unsupported C extensions may re-enable the GIL. [Source: Python free-threading guide](https://docs.python.org/3/howto/free-threading-python.html).
+Optional free-threaded builds exist from Python 3.13, where they were experimental; [PEP 779](https://peps.python.org/pep-0779/) made them officially supported, but still optional, in 3.14. The default 3.14 build still has a GIL, so 3.14 is not automatically "nogil" just because it is newer. Build support and runtime GIL state are different questions. Unsupported C extensions may re-enable the GIL. [Source: Python free-threading guide](https://docs.python.org/3/howto/free-threading-python.html).
 
 ### Subinterpreters
 
@@ -172,7 +172,7 @@ Python 3.14 adds `concurrent.interpreters` ([PEP 734](https://peps.python.org/pe
 
 ### Evaluating free-threading
 
-Evaluate extension compatibility, lock contention, single-thread overhead, memory behavior, and actual multicore throughput. Compound business invariants still need locks/ownership even if built-in containers have internal synchronization. “The GIL protected my cache” was never a sufficient transaction protocol.
+Evaluate extension compatibility, lock contention, single-thread overhead, memory behavior, and actual multicore throughput. Compound business invariants still need locks/ownership even if built-in containers have internal synchronization. "The GIL protected my cache" was never a sufficient transaction protocol.
 
 ## 5. Memory: distinguish several measurements
 
@@ -200,9 +200,9 @@ Sources: [Memray](https://bloomberg.github.io/memray/), [py-spy](https://github.
 
 ## 6. Design a 10 GB workload under a 2 GiB limit
 
-First specify what “10 GB” means: generated CSV bytes, compressed Parquet bytes, or decoded Arrow data. These have very different working-set implications.
+First specify what "10 GB" means: generated CSV bytes, compressed Parquet bytes, or decoded Arrow data. These have very different working-set implications.
 
-Example **planning budget**, to be measured rather than trusted:
+Example planning budget, to be measured rather than trusted:
 
 | Component | Budget |
 |---|---:|
@@ -252,7 +252,7 @@ query(dataset, snapshot_id, knowledge_cutoff, instrument_ids,
       event_range, columns, batch_byte_budget) -> batch stream
 ```
 
-This is an **API sketch**, not a definition of a complete implementation.
+This is an API sketch; it does not define a complete implementation.
 
 - **Protocols:** express structural interfaces for readers, catalogs, and sinks; support test doubles without a giant inheritance hierarchy.
 - **Pydantic:** useful for runtime validation at request/configuration boundaries. Static annotations alone do not validate vendor bytes.
@@ -276,7 +276,7 @@ Avoid silently changing `latest` during a long run. Resolve a release/snapshot o
 9. Compare exact counts/aggregates and documented numeric tolerances, if floats are used.
 10. Write the bottleneck diagnosis and the measured improvement; retain a no-optimization baseline.
 
-**Success is not only “no OOM.”** The output must be correct, cancellation must clean up resources, and the queue/state must remain bounded over a long run. This lab is proposed, not a benchmark already performed.
+Avoiding OOM is only part of success: the output must also be correct, cancellation must clean up resources, and the queue/state must remain bounded over a long run. This lab is proposed, not a benchmark already performed.
 
 ## 9. Interview questions and answer cues
 
@@ -320,7 +320,7 @@ Answer aloud first, then open the cue.
 6. **How would you justify Arrow Flight?**
    <details><summary>Answer cue</summary>
 
-   With a concrete transport/interoperability need and measured throughput, ownership, security, and service complexity—not the phrase “zero-copy.”
+   With a concrete transport/interoperability need and measured throughput, ownership, security, and service complexity. The phrase "zero-copy" alone is not a justification.
 
    </details>
 

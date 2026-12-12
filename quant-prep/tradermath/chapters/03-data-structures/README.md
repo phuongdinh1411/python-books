@@ -1,4 +1,4 @@
-# Chapter 3 — Data Structures You Implement, Not Import
+# Chapter 3: data structures you implement yourself
 
 Original teaching material for the topics in Section 3 of the course outline (lessons 8–11). It isn't the course's text.
 
@@ -8,9 +8,7 @@ Reference code is in [`ch03_structures.py`](ch03_structures.py) and tests in [`t
 uv run pytest chapters/03-data-structures -v
 ```
 
-**Why "implement, not import"?** These structures are the inside of trading systems: ring buffers carry messages between threads, hash maps index orders by id, heaps track the best price and the next timer to fire, and caches hold reference data. Interviewers ask you to build them so they can see whether you understand **invariants** and **costs**, and so they can extend them live.
-
----
+**Why implement them yourself?** These structures are the inside of trading systems: ring buffers carry messages between threads, hash maps index orders by id, heaps track the best price and the next timer to fire, and caches hold reference data. Interviewers ask you to build them so they can see whether you understand **invariants** and **costs**, and so they can extend them live.
 
 ## 1. Arrays, nodes and the cost of a pointer (lesson 8)
 
@@ -52,8 +50,6 @@ Design decisions you must state (see `RingBuffer`):
 - `head + size` vs separate `head`/`tail`: with only head and tail you can't tell full from empty without wasting a slot or keeping a count.
 
 **Lock-free single-producer/single-consumer (SPSC) queue (concept).** In C++, a ring buffer where only the producer writes `tail` and only the consumer writes `head` needs no locks, just atomic loads and stores with acquire/release ordering. It's the classic low-latency inter-thread channel. In Python you'd use `queue.Queue` instead (Chapter 6).
-
----
 
 ## 2. Hash maps from the inside (lesson 9)
 
@@ -123,8 +119,6 @@ Interview follow-ups:
 - `dict` equality ignores order: `{"a": 1, "b": 2} == {"b": 2, "a": 1}` is `True`. With `collections.OrderedDict`, two ordered dicts compare equal only if their order matches too.
 - `OrderedDict` is still useful when you want to reorder entries. `move_to_end` and `popitem(last=False)` are O(1), which makes it a simple LRU cache. Plain `dict` can only pop the last item.
 - `set` does **not** use this layout and has no order guarantee. If you need an ordered set, use `dict.fromkeys(items)`.
-
----
 
 ## 3. Heaps and priority queues (lesson 10)
 
@@ -217,9 +211,7 @@ Use lazy deletion for one-off algorithms like Dijkstra on a single graph. Use th
 - **Using a stale index.** In `remove`, the moved element's index can change during the sift up, so the reference reads `pos[moved]` again before sifting down rather than reusing `i`.
 - **Forgetting to delete `pos[item]`** on remove or pop, which leaves `item in heap` returning `True` for an item that's gone.
 
----
-
-## 4. Caches: LRU, LFU, and what they really test (lesson 11)
+## 4. Caches: LRU, LFU, and what they test (lesson 11)
 
 ### LRU
 
@@ -251,13 +243,11 @@ Two variants sit next to it, with the same API:
 - **Expired entries:** they're never a hit, never refresh recency, and are treated as absent on `put`.
 - **Reclamation:** lazy. `get` and `put` drop an expired entry when they touch it, and an insert into a *full* cache first sweeps all expired entries, so a live entry is never evicted while a dead one holds a slot. Inserts into a non-full cache stay O(1). The sweep is O(n); production code would keep a min-heap by expiry, which turns it into O(log n) per expired key. One consequence to state: `len()` can count expired entries that haven't been reclaimed yet.
 
-### What they're really testing
+### What cache questions test
 
 1. Keeping **two or more structures consistent** under every path (hit, miss, update, insert, evict, expire).
 2. Precise policy decisions (ties, updates, boundaries).
 3. Whether your design survives an **extension**: TTL, a "peek at the next victim" query, byte-size capacity, thread safety (one lock around every method, then discuss lock striping and sharding).
-
----
 
 ## Exercises
 
@@ -271,4 +261,7 @@ Two variants sit next to it, with the same API:
 
 ## Mock interview (45 min)
 
-"Implement an LRU cache with `get`/`put`, O(1)." (15 min) → "Now entries expire after a per-key TTL." (15 min) → "Now it's accessed from multiple threads; make it safe and discuss contention." (10 min) → "What's the memory overhead per entry in CPython, and how would you reduce it?" (5 min: dict entry, node object, `__slots__`, or storing in parallel arrays.)
+1. "Implement an LRU cache with `get`/`put`, O(1)." (15 min)
+2. "Now entries expire after a per-key TTL." (15 min)
+3. "Now it's accessed from multiple threads; make it safe and discuss contention." (10 min)
+4. "What's the memory overhead per entry in CPython, and how would you reduce it?" (5 min: dict entry, node object, `__slots__`, or storing in parallel arrays.)

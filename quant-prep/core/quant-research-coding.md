@@ -1,8 +1,8 @@
-# Algorithms and Quant-Research Coding
+# Algorithms and quant-research coding
 
 [Guide index](guide.md) · [Local reference solutions](week-05-coding.md) · [Exercise specifications](coding-exercises.md) · [Practice and tracker](interview-practice.md)
 
-This chapter connects fourteen local coding exercises to the engineering roadmap. Their statements, solution reasoning, oracle plans, and acceptance examples live in this repository. A historical company label does not establish that an exercise will appear in your interview.
+This chapter connects fourteen local coding exercises to the engineering roadmap. Their statements, solution reasoning, oracle plans, and acceptance examples live in this repository.
 
 **Status:** practice map and numerical reasoning. The documentation harness tests the labeled examples in the six weekly guides; the fourteen additional exercises are implementation tasks, not certified implementations. Scope/provenance notes are centralized in the [guide index](guide.md) and [sources](SOURCES.md).
 
@@ -26,15 +26,15 @@ This chapter connects fourteen local coding exercises to the engineering roadmap
 | Undefined vs zero correlation | Not enough pairs or no variance vs a measured absence of linear relationship |
 | Future returns as labels vs as inputs | Expected for evaluation vs look-ahead leakage in signal construction |
 
-**Priority:** Must — Sections 2, 3, 4, 5 · Should — 6, 8 · Later — 7 and the Fenwick/segment-tree extensions
+**Priority:** Must: Sections 2, 3, 4, 5 · Should: 6, 8 · Later: 7 and the Fenwick/segment-tree extensions
 
 > **Say this in the interview:** "IC is a cross-sectional correlation computed per date and then averaged; pooling every instrument-date pair measures something else, and I can show a two-date counterexample."
 
-## 1. Choose practice by invariant, not by company tag
+## 1. Choose practice by invariant
 
 The 20-hour weekly plan splits coding into two jobs. About ten timed pattern reps a week from the [first-round track](first-round-coding.md) build breadth and speed; about two of the deep exercises below build contracts, oracles, and numerical reasoning. Spend leftover deep-exercise time on counterexamples, complexity, and spaced recall rather than extra problems.
 
-For a new pattern, first solve untimed and build a brute-force oracle. For a known pattern, spend about 5 minutes clarifying contracts/invariants, 20–25 implementing, and the remainder testing/explaining. A 45-minute two-medium mock is optional speed practice after correctness is reliable; “solve any medium in 20 minutes” is not a realistic universal readiness criterion.
+For a new pattern, first solve untimed and build a brute-force oracle. For a known pattern, spend about 5 minutes clarifying contracts/invariants, 20–25 implementing, and the remainder testing/explaining. A 45-minute two-medium mock is optional speed practice once correctness is reliable. Readiness depends on the problem mix and the round, so no single time-per-medium target applies to everyone.
 
 ## 2. Fourteen local exercises
 
@@ -55,7 +55,7 @@ Each link opens a self-contained contract, worked acceptance example, solution g
 | [Online EWMA mean and variance](coding-exercises.md#11-online-ewma-mean-and-variance) | Recursive weighted mean/central moment | Initialization, alpha, gaps, and bias correction affect equivalence | Online statistics with O(1) update state |
 | [Rolling correlation with missing values](coding-exercises.md#12-rolling-correlation-with-missing-values) | Add/remove paired observations | Same validity mask for every accumulator; constant windows undefined | Stable rolling numerical computation |
 | [Minimum swaps to sort by popularity](coding-exercises.md#13-minimum-swaps-to-sort) | Permutation cycle decomposition | L−1 swaps is exact for a fixed distinct-value target; duplicates change it | Identity versus equal-valued representations |
-| [Forbidden-pair interval counting](coding-exercises.md#14-forbidden-pair-interval-counting) | Monotone left boundary; count valid intervals | At right endpoint r, starts must be after all active forbidden-pair lower bounds | Constraint sweep, **not** a knapsack/DP exercise |
+| [Forbidden-pair interval counting](coding-exercises.md#14-forbidden-pair-interval-counting) | Monotone left boundary; count valid intervals | At right endpoint r, starts must be after all active forbidden-pair lower bounds | Constraint sweep, not a knapsack/DP exercise |
 
 Pattern depth is local: [heaps/running median](week-05-coding.md#2-running-median-two-heaps), [DAGs/critical path](week-05-coding.md#4-dag-execution-topological-order-and-critical-path), [rolling-window state](#3-rolling-windows-ordering-and-state-size), and the solution guides above. Fenwick/segment-tree extensions are optional, not prerequisites for the core route.
 

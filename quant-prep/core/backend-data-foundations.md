@@ -1,4 +1,4 @@
-# Backend, SQL, Orchestration, and Operational Foundations
+# Backend, SQL, orchestration, and operational foundations
 
 [Guide index](guide.md) · [Local practice hub](interview-practice.md)
 
@@ -26,11 +26,11 @@ Backend/API delivery, PostgreSQL, Airflow, network/security, Linux, and role-dep
 | `catchup=False` vs "no backfills" | Stops automatic historical scheduling vs manual or explicit backfills remain possible |
 | TLS vs mTLS | The server is authenticated vs both peers are authenticated; neither grants dataset access |
 
-**Priority:** Must — Sections 2, 3, 4 · Should — 1, 5, 6, 7 (Section 7's AI material is a JD requirement for the Senior SWE role; see [platform breadth](platform-breadth.md#5-working-with-ai-coding-agents))
+**Priority:** Must: Sections 2, 3, 4 · Should: 1, 5, 6, 7 (Section 7's AI material is a JD requirement for the Senior SWE role; see [platform breadth](platform-breadth.md#5-working-with-ai-coding-agents))
 
 > **Say this in the interview:** "Delivery is at-least-once, so I make the effect idempotent: the outbox row commits with the business row, and consumers deduplicate by a stable event ID."
 
-## 1. One practice service, not six disconnected demos
+## 1. One practice service for every topic
 
 Extend the [shared synthetic data contract](guide.md#shared-lab-data-contract) with a small research-data service:
 
@@ -72,7 +72,7 @@ A proposed integration suite should cover missing/expired credentials, cross-ten
 
 A fixture's final `rollback()` does not undo commits already made by application code. For commit-capable integration tests, select and verify an isolation strategy: disposable databases/schemas, deterministic cleanup, or an externally managed transaction with correctly configured savepoints. Pin the SQLAlchemy and test-plugin versions.
 
-**Interview cue:** “Each request owns its session, the database arbitrates duplicate identities, and authorization is checked against the data version being served.”
+**Interview cue:** "Each request owns its session, the database arbitrates duplicate identities, and authorization is checked against the data version being served."
 
 ## 3. PostgreSQL: correctness before index slogans
 
@@ -80,7 +80,7 @@ Read [SQL fundamentals](../../data-engineering/01-sql-fundamentals/README.md), [
 
 ### SQL exercises to connect to temporal correctness
 
-Practice joins without multiplying rows accidentally; deterministic `ROW_NUMBER()` deduplication; `LAG()` with an explicit calendar/gap policy; top-k aggregates; and rolling windows with explicit `ROWS` versus `RANGE` frames. In financial data, “previous row” is not necessarily “previous trading session.” Null and zero are different facts. The [SQL drills](sql-drills.md) give tested solutions to each of these patterns on small market-data tables.
+Practice joins without multiplying rows accidentally; deterministic `ROW_NUMBER()` deduplication; `LAG()` with an explicit calendar/gap policy; top-k aggregates; and rolling windows with explicit `ROWS` versus `RANGE` frames. In financial data, "previous row" is not necessarily "previous trading session." Null and zero are different facts. The [SQL drills](sql-drills.md) give tested solutions to each of these patterns on small market-data tables.
 
 For a tiny availability-aware query, suppose `observation_revisions` contains immutable revisions, a `logical_observation_id`, `instrument_id`, `event_time`, `available_at`, `revision_seq`, and `price_units`. The logical identity is scoped per instrument; revision sequences are unique within that identity.
 
@@ -109,7 +109,7 @@ This is a small teaching model, not complete bitemporal SQL: it assumes immutabl
 
 - A multicolumn B-tree's column order should follow actual predicates and ordering. Equality prefixes and range conditions interact; choose from plans, not a universal recipe.
 - `INCLUDE` can support an index-only scan, but PostgreSQL must also establish tuple visibility. A covering index does not guarantee no heap reads; write-heavy tables and visibility-map state matter.
-- Expression indexes can support a function predicate. A half-open timestamp range is often preferable to applying `DATE()` to each row, but “functions always prevent indexes” is false.
+- Expression indexes can support a function predicate. A half-open timestamp range is often preferable to applying `DATE()` to each row, but "functions always prevent indexes" is false.
 - Partial indexes help only when the query predicate can imply the index condition. Parameterized plans may complicate that implication.
 - Ordinary `VACUUM` makes dead-tuple space reusable; it generally does not return the whole relation's space to the OS. `ANALYZE` updates statistics. Long-lived snapshots can prevent cleanup.
 - Read Committed takes a new snapshot for each statement, so two reads in one transaction can disagree. Repeatable Read keeps the snapshot from the transaction's first statement; updating a row that a concurrent transaction changed and committed since then fails with SQLSTATE `40001`.
@@ -131,7 +131,7 @@ Read [streaming](../../data-engineering/07-streaming-data/README.md), [queues](.
 - Kafka producer idempotence protects retried sends in its supported scope, not arbitrary resubmissions from a restarted application.
 - Kafka transactions can coordinate output records and input offsets in Kafka. An external PostgreSQL/object-store effect is not automatically inside that transaction.
 - Commit consumer offsets only after the effect is durable (at-least-once). Committing first turns a crash into silent loss (at-most-once). On a rebalance, commit processed offsets when partitions are revoked (for example in a rebalance listener), or accept that the uncommitted tail is replayed to the new owner; idempotent effects make that replay safe.
-- `auto.offset.reset=earliest` applies when there is no valid committed offset (including an out-of-range one); it does not rewind every existing group. “Earliest” means the earliest retained data, not all history.
+- `auto.offset.reset=earliest` applies when there is no valid committed offset (including an out-of-range one); it does not rewind every existing group. "Earliest" means the earliest retained data, not all history.
 
 For an outbox, commit business rows **and the outbox row in one database transaction**. A relay later publishes to Kafka and marks progress. A crash after publishing but before marking can cause duplicate publication, so downstream consumers still need stable event identities and idempotency. The database commit is atomic; database commit plus Kafka publish is not one ordinary atomic operation.
 
