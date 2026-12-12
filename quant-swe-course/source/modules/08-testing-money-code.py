@@ -1,0 +1,268 @@
+MODULE = {
+    "id": "08-testing-money-code",
+    "lede": "Catch wrong answers before they reach a trader or a researcher, using slow reference versions, invariants, random inputs, and fixed clocks.",
+    "diagram": {
+        "alt": "Pipeline: generate random inputs, run the fast and slow versions, compare the outputs, and shrink any failing input to a small case.",
+        "figcaption": "Example tests check the cases you thought of. Random inputs compared against a slow, obvious version find the ones you did not.",
+        "spec": {
+            "archetype": "pipeline",
+            "title": "Differential testing in four steps",
+            "boxes": [
+                {"label": "Random inputs", "sub": "ties, blanks"},
+                {"label": "Fast + slow", "sub": "same input to both"},
+                {"label": "Compare", "sub": "stop at first mismatch"},
+                {"label": "Shrink", "sub": "[3, 3, 1] with k = 2"},
+            ],
+            "caption": "The failing case becomes a permanent example test once you have fixed the bug.",
+        },
+    },
+    "example": (
+        "Suppose your sliding-window maximum passes the three examples from the ticket, so you merge it. A week later a dashboard shows a rolling "
+        "high of 1 for a stock that traded at 3 inside the window. A test that compares your function with <code>max(values[i - k + 1 : i + 1])</code> "
+        "on 2,000 random lists would have failed in a second on the input [3, 3, 1] with a window of 2."
+    ),
+    "metaphor": (
+        "Testing against a slow version is like checking a fast mental-arithmetic trick with a calculator. You trust the trick only after it agrees "
+        "with the calculator on many random sums, including awkward ones with carries and zeros. Once it disagrees once, you have found exactly the "
+        "case where the trick breaks."
+    ),
+    "test": (
+        "Change one condition: the function now also reads <code>time.time()</code> to drop ticks older than five seconds. Predict what happens to "
+        "your random test when you run it twice, and what you must change in the function so the test gives the same result every run."
+    ),
+    "grid": [
+        ("Why do bugs ship when every test passes?",
+         ["Example tests cover only the cases the author imagined.",
+          "Bugs live in ties, empties, boundaries, and odd orderings."]),
+        ("Compare fast code with an obvious version on many random inputs.",
+         ["The slow version is easy to read and so easy to trust.",
+          "Any disagreement points at a bug in one of the two."]),
+        ("Oracles, invariants, random generators, fixtures, and injected clocks.",
+         ["An invariant is a fact that must hold after every step.",
+          "An injected clock makes time an input the test controls."]),
+        ("For every input x, fast(x) must equal slow(x).",
+         ["Write <code>assert fast(x) == slow(x)</code> inside a loop over random x.",
+          "Fix the random seed so a failure replays the same way."]),
+        ("Rolling max of [3, 3, 1] with a window of 2.",
+         ["The right answer is [3, 3] for the two full windows.",
+          "Evicting by value instead of index gives [3, 1]."]),
+        ("Differential tests fail when both versions share one misunderstanding.",
+         ["If both read the spec wrongly, they agree and both are wrong.",
+          "So also keep a few hand-written cases taken from the spec."]),
+    ],
+    "teach_back": (
+        "When I write a fast function, I also write the slowest, most obvious version I can, like calling max on every window. Then I throw "
+        "thousands of random inputs at both, with ties, empty lists, and negative numbers, and stop at the first one where they disagree. That "
+        "input is usually tiny, such as [3, 3, 1] with a window of 2, and it shows the bug at once. I pass clocks and random generators in as "
+        "arguments so every run is repeatable. The method misses bugs where the slow version got the spec wrong too, which is why I still keep "
+        "a few cases taken straight from the spec."
+    ),
+    "core": [
+        ("Oracles: a slow version you can trust", """
+A test oracle is anything that tells you the right answer. For most data code the best oracle is a short, slow implementation written for clarity:
+a nested loop, a call to <code>sorted</code>, or <code>fractions.Fraction</code> for money. It does not need to be fast, because it only runs
+in tests on small inputs.
+
+The comparison does the work. Generate inputs of size 0 to 50 with a seeded random generator, deliberately include duplicates and extreme values,
+run both versions, and stop at the first mismatch. Then shrink: delete elements from the failing input while it still fails, until it is as
+small as possible. A three-element failure such as [3, 3, 1] usually shows the cause on sight.
+"""),
+        ("Invariants and property tests", """
+Sometimes there is no slow version, but there is a fact that must always hold. A position must equal the sum of its fills. An order book's best bid
+must be below its best ask. Total P&L from your accounting code must equal the cash-flow formula. Write the fact as a function and call it after
+every step of a random sequence of operations.
+
+Property-based testing tools such as <code>hypothesis</code> automate this. You state the property, for example "for any list of fills, realized plus
+unrealized equals cash flow", and the tool generates inputs and, when one fails, shrinks it for you. So a failure report arrives as the smallest
+fill list that breaks the property, often two or three fills long.
+"""),
+        ("Determinism: make time and randomness inputs", """
+A test that reads the wall clock or an unseeded random generator gives different results on different runs, so a failure may never reproduce.
+Pass the clock in: <code>def is_stale(quote_ts, now)</code> instead of calling <code>time.time()</code> inside, and pass a
+<code>random.Random(seed)</code> instead of using the module-level functions.
+
+This is how you test the boundaries that matter. A quote that is stale "after 5 seconds" needs a test at exactly 5.000 seconds and at 4.999, and you
+can only write those if the test chooses <code>now</code>. The same habit lets a trading system replay yesterday's events and get identical output,
+which Track 3 builds on.
+"""),
+    ],
+    "small_case": """
+Here is a buggy rolling maximum that keeps values, not positions, in its deque:
+
+<pre><code>def window_max_buggy(values, k):
+    dq, out = deque(), []
+    for i, v in enumerate(values):
+        if i >= k and values[i - k] == dq[0]:
+            dq.popleft()            # evict by value: wrong when values repeat
+        while dq and dq[-1] &lt;= v:
+            dq.pop()
+        dq.append(v)
+        if i >= k - 1:
+            out.append(dq[0])
+    return out</code></pre>
+
+Run it on [3, 3, 1] with k = 2. At i = 1 the second 3 replaces the first, so the deque is [3]. At i = 2 the code sees that the value leaving the
+window, values[0] = 3, equals the front, and evicts it, even though that 3 is the copy from i = 1, still inside the window. The deque becomes
+[1], so the output is [3, 1]. The slow version gives [max(3, 3), max(3, 1)] = [3, 3]. Storing indices and evicting when
+<code>dq[0] &lt;= i - k</code> fixes it.
+""",
+    "campus": (
+        "A pull request changes how the risk service rounds notional values, and every existing test passes. You add a property test that generates "
+        "random fills and checks that the sum of per-fill notional equals the notional of the total position. It fails on two fills of 1 share at "
+        "$0.005, because each one now rounds up a cent. The author fixes the rounding before it reaches a portfolio manager's screen."
+    ),
+    "boundary": (
+        "Random comparison works when inputs are cheap to generate and a slow version exists. Concurrency bugs and timing bugs need other tools as well, "
+        "such as stress tests with many threads or deterministic simulation, because a random input alone does not control thread scheduling."
+    ),
+    "trap": """
+The tempting belief is that high line coverage means well-tested code. It is tempting because coverage is a number, it goes in dashboards, and 95%
+looks reassuring.
+
+The buggy rolling maximum shows why it misleads. A single test with [1, 2, 3] and k = 2 executes every line of that function, so coverage is 100%,
+and the test passes. The bug needs a repeated value at the moment it leaves the window, which no line-coverage tool asks about.
+
+The repair is to measure tests by the inputs they explore, not the lines they touch. Add random inputs with repeats, empties, and extremes, compare
+against an oracle, and keep every shrunk failure as a named example test.
+""",
+    "moves": [
+        ("write-the-slow-version",
+         "Write the slow version first and compare. The oracle for the rolling maximum is one line long, and comparing it with the fast version on 2,000 "
+         "random lists finds [3, 3, 1] without anyone having to think of repeated values."),
+        ("make-it-deterministic",
+         "Make time and randomness inputs. Seed the input generator so a failure replays exactly, and pass <code>now</code> into anything time-based so you "
+         "can test the stale boundary at exactly five seconds."),
+    ],
+    "recall": [
+        "What is a test oracle, and what makes a slow version a good one?",
+        "Why can a function have 100% line coverage and still be wrong?",
+        "Why should <code>is_stale</code> take <code>now</code> as an argument?",
+    ],
+    "show": (
+        "Take a function you wrote that has only example tests. Write a slow version of it, a random input generator that includes edge cases, and a "
+        "comparison loop. Run it, and if it finds nothing, try harder inputs until you are convinced it would have found a bug if one existed."
+    ),
+    "practice": {
+        "worked": """
+Function under test: <code>merge_intervals</code>, which merges overlapping [start, end) intervals. Oracle: mark every integer point covered by
+any interval in a set, then rebuild runs of consecutive points. Generator: 0 to 8 intervals with starts and ends between 0 and 20, including empty
+ones like [5, 5). Comparing on 3,000 inputs finds that the fast version returns [5, 5) as an interval of its own, while the oracle drops it,
+because an empty interval covers no points. You then decide which rule the spec wants and fix one of them.
+""",
+        "faded": {
+            "prompt": """
+Property to test: for any list of fills, a Blotter's total P&L equals <code>-sum(qty * price) + position * mark - fees</code>. Write the generator:
+each fill has a signed quantity between -100 and 100 and an integer price between 90 and 110. What edge cases should it include on purpose?
+""",
+            "solution": """
+Include a quantity of 0 if the spec allows it, a fill that exactly closes the position, a fill that flips from long to short, repeated execution ids
+to test deduplication, and an empty list of fills. Each of these exercises a different branch of the average-cost logic.
+""",
+        },
+        "independent": {
+            "prompt": """
+A function returns the top 3 stocks by volume each day, with ties broken by symbol. Write the oracle in one sentence and list three inputs a random
+generator must include.
+""",
+            "model": """
+Oracle: sort each day's rows by (-volume, symbol) and take the first three. Inputs: a day with fewer than three stocks, a day where several stocks tie
+on volume across the cut, and an empty day. A good answer makes the tie rule part of the oracle so both versions are judged on the same spec.
+""",
+        },
+        "transfer": {
+            "prompt": """
+You maintain a library that converts timestamps between time zones for a trading calendar. Describe how you would test it without hand-writing
+hundreds of cases.
+""",
+            "model": """
+Use Python's <code>zoneinfo</code> as the oracle and generate random UTC instants across many years, including the hours around daylight-saving changes.
+Add a property that converting to a zone and back returns the original instant. Keep any failure as an example test. The subject changed from money to
+time; the oracle and property ideas did not.
+""",
+        },
+    },
+    "quizzes": [
+        {
+            "q": "A rolling-maximum function passes [1, 2, 3] with k = 2 at 100% line coverage. Why can it still be wrong?",
+            "options": [
+                "Coverage counts lines run, not inputs tried, so a repeat leaving the window is untested.",
+                "Coverage tools skip deque operations, so the eviction line was never measured at all.",
+                "Coverage only counts code in the main module, so the helper functions were never run.",
+            ],
+            "correct": 0,
+            "explain": "Line coverage says each line executed at least once. It says nothing about which values went through those lines, and the bug needs a repeated value leaving the window. Coverage tools measure every line, including deque calls and helpers.",
+        },
+        {
+            "q": "Your fast and slow versions agree on 10,000 random inputs. When can both still be wrong?",
+            "options": [
+                "When both came from one misreading of the spec, so they agree on a wrong answer.",
+                "When the random seed was fixed, because a fixed seed makes the inputs too easy to pass.",
+                "When the inputs were small, because bugs only appear on lists longer than a thousand items.",
+            ],
+            "correct": 0,
+            "explain": "A differential test checks the two versions against each other, not against the spec. A shared misunderstanding passes. A fixed seed only makes runs repeatable, and most bugs show up on small inputs, which is why shrinking works.",
+        },
+        {
+            "q": "Why pass <code>now</code> into <code>is_stale(quote_ts, now)</code> instead of calling <code>time.time()</code> inside it?",
+            "options": [
+                "So a test can pick the time and check 5.000 and 4.999 seconds exactly.",
+                "So the function runs faster, because a system call to read the clock is expensive.",
+                "So the function works in other time zones, because time.time() returns local time.",
+            ],
+            "correct": 0,
+            "explain": "With time as an argument, tests control it and every run is repeatable, so boundary tests become possible. Reading the clock is cheap. time.time() returns seconds since the epoch in UTC, independent of the local zone.",
+        },
+        {
+            "q": "A property test finds that a random list of 37 fills breaks the cash-flow check. What should happen next?",
+            "options": [
+                "Shrink the list to the smallest failing case and keep it as a named example test.",
+                "Rerun with a new seed to see whether the failure was a one-off random fluke.",
+                "Widen the tolerance on the check until the 37-fill case passes like the others.",
+            ],
+            "correct": 0,
+            "explain": "A deterministic program fails the same way on the same input, so the failure is real, and a small version shows its cause. Rerunning with a new seed throws the evidence away, and widening the tolerance hides a bug in money code.",
+        },
+        {
+            "q": "There is no slow version of your order book, but you need random testing. What do you check after each random operation?",
+            "options": [
+                "Invariants such as best bid below best ask, and each order in one level.",
+                "That the operation returned without raising, since an exception is the only visible failure.",
+                "That the book's size changed by one, since every operation adds or removes a single order.",
+            ],
+            "correct": 0,
+            "explain": "When no oracle exists, invariants act as one: they catch corrupted state after any operation. Many bugs leave the book wrong without an exception. A fill can remove several orders at once, so a size change of one is not a rule.",
+        },
+    ],
+    "build": {
+        "goal": "A reusable test harness that compares a fast function with an oracle on seeded random inputs and shrinks the first failure.",
+        "steps": [
+            "Write compare(fast, slow, generate, n, seed) that runs both on n generated inputs and returns the first input where they disagree.",
+            "Write shrink(fails, x) that keeps removing one element of a failing list while it still fails, and returns the smallest version.",
+            "Use it on the buggy rolling maximum from this page and print the shrunk input.",
+            "Fix the function to store indices, rerun the harness, and add the shrunk input as a permanent example test.",
+        ],
+        "check": "the harness reports [3, 3, 1] or another three-element repeat for the buggy version, and passes 5,000 inputs for the fixed one with the same seed.",
+        "stretch": "rewrite one comparison as a hypothesis property test and compare its shrunk output with your own shrinker's.",
+        "mine": (
+            "Apply the harness to one function from your own work that has only example tests. Report how many random inputs you ran, whether it found a "
+            "bug, and the smallest failing input if it did."
+        ),
+        "rubric": [
+            ("The oracle is obviously correct", "The slow version is a few lines anyone can check by reading."),
+            ("Inputs include edge cases", "The generator makes empty, single, repeated, and extreme inputs."),
+            ("Failures replay", "The same seed gives the same first failure on every run."),
+            ("Failures shrink", "The reported failing input is at most a few elements long."),
+        ],
+        "threshold": "all four rows pass, and the harness ran on your own function.",
+        "weak": "a test file with five hand-picked examples and no generator, which only checks the cases the author already expected.",
+        "repair": "if the harness never fails on the buggy version, add repeated values to the generator and check that it can produce lists of length 3.",
+    },
+    "glossary": [
+        ("Test oracle", "Anything that gives the right answer for a test input, often a slow and simple version of the code."),
+        ("Differential testing", "Running two implementations on the same inputs and treating any disagreement as a bug."),
+        ("Property-based testing", "Stating a rule that must hold for all inputs and letting a tool search for an input that breaks it."),
+        ("Shrinking", "Reducing a failing input step by step to the smallest input that still fails."),
+        ("Invariant", "A fact about a program's state that must be true after every operation."),
+        ("Line coverage", "The share of code lines a test suite runs at least once. It says nothing about which inputs were tried."),
+    ],
+}

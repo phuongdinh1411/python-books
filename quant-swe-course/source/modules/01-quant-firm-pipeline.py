@@ -1,0 +1,288 @@
+MODULE = {
+    "id": "01-quant-firm-pipeline",
+    "lede": "Follow one closing price from a vendor's file to a change in a portfolio, and see which steps a software engineer owns.",
+    "diagram": {
+        "alt": "Four boxes left to right: vendor data, point-in-time store, alpha and simulation, portfolio and orders.",
+        "figcaption": "Each stage reads the output of the stage before it, so a wrong or late price travels all the way to an order unless some stage stops it.",
+        "spec": {
+            "archetype": "pipeline",
+            "title": "One closing price, from file to order",
+            "boxes": [
+                {"label": "Vendor file", "sub": "close 187.44 at 16:05"},
+                {"label": "Store", "sub": "stamped arrived 16:12"},
+                {"label": "Alpha + sim", "sub": "rank 3,000 stocks"},
+                {"label": "Orders", "sub": "trade next session"},
+            ],
+            "caption": "Ingest, store, compute the signal, simulate it, then trade. Engineers own every hand-off.",
+        },
+    },
+    "example": (
+        "Suppose a vendor sends the closing price of one stock, call it ACME, at 4:05 p.m. New York time on Tuesday: $187.44. "
+        "Your ingestion job saves it at 4:12 p.m. with that arrival time. Overnight, a researcher's formula ranks 3,000 stocks by "
+        "how much they fell over five days. The simulator turns those ranks into weights, and on Wednesday the trading system buys "
+        "a little more of the stocks that ranked best. ACME's price touched every one of those steps."
+    ),
+    "metaphor": (
+        "The pipeline works like a newspaper. Reporters file stories, which are the vendors sending data. Editors check each story "
+        "and stamp the time it came in, which is ingestion. Writers build the front page from the checked stories, which is the alpha. "
+        "A proofreader reads the page before it prints, which is the simulation. The presses print it, which is trading. A typo fixed "
+        "at the editor's desk costs a minute, while the same typo found after printing means pulping the whole run."
+    ),
+    "test": (
+        "Change one condition: the vendor sends Tuesday's close three hours late, at 7:05 p.m. Predict which stages still work and which "
+        "now run on Monday's price without knowing it. Then ask yourself what the store would need to record so that a simulation "
+        "replaying Tuesday next year sees the same late arrival you saw live."
+    ),
+    "grid": [
+        ("Why does a firm need engineers if researchers write the signals?",
+         ["A formula on a laptop never meets late or wrong data.",
+          "Thousands of signals need shared data, compute, and checks."]),
+        ("Data flows through stages, and each stage trusts the one before.",
+         ["Engineers make each hand-off correct, fast, and repeatable.",
+          "Researchers then spend their time on ideas instead of plumbing."]),
+        ("Five stages: ingest, store, compute the signal, simulate, trade.",
+         ["Ingest and store turn vendor files into clean history.",
+          "Signal, simulation, and trading turn that history into positions."]),
+        ("A stage may only read inputs that existed at its decision time.",
+         ["Every input must satisfy <code>available_at &lt;= decision_time</code> for its row.",
+          "One input that breaks the rule turns the backtest into fiction."]),
+        ("One stock, two closes, one rule: buy after a fall.",
+         ["Day 1 closes at 100 and day 2 closes at 97.",
+          "The rule says buy, and the buy happens on day 3."]),
+        ("The model assumes data arrives on time, once, and never changes.",
+         ["Late, duplicated, or corrected data breaks each stage differently.",
+          "Live trading adds costs and delays that a simple backtest ignores."]),
+    ],
+    "teach_back": (
+        "A quant firm is a factory that turns data into positions. Vendors send prices and company facts, engineers store them with "
+        "the time they arrived, researchers write formulas that rank stocks, a simulator replays those formulas over years of history, "
+        "and the best ones feed a portfolio that sends orders. A formula that buys stocks after a five-day fall needs five days of clean, "
+        "on-time closing prices for every stock it ranks. The picture breaks when data shows up late or gets corrected, because then the "
+        "history the simulator replays is not the history anyone saw at the time."
+    ),
+    "core": [
+        ("An alpha is a formula over data fields", """
+On WorldQuant's public BRAIN platform, a researcher writes an alpha as one expression, such as <code>rank(-ts_delta(close, 5))</code>.
+Read it from the inside out. <code>ts_delta(close, 5)</code> takes each stock's closing price today minus its close five trading days ago.
+The minus sign flips it, so a stock that fell scores high. <code>rank</code> then orders all stocks on that day from 0 for the lowest score to 1 for the highest.
+
+The expression has no loop. The platform runs it for every stock on every day of history, so the researcher thinks about the idea
+while the platform handles data, alignment, and missing values. Which means the platform's correctness decides whether every
+simulation built on it is honest. If it fills a missing price with tomorrow's value, every alpha that uses <code>close</code> cheats,
+and no error message tells anyone.
+"""),
+        ("A simulation turns a formula into a track record", """
+A simulation replays the alpha over years of history and pretends to trade it. Settings shape the result as much as the formula does.
+The universe says which stocks are eligible, for example the 3,000 most liquid US stocks. Delay 1 says that positions for a day use data
+up to the previous day's close, so a Wednesday position uses Tuesday's prices. Neutralization removes a common component, such as the
+market's average move, so the alpha bets on differences between stocks instead of on the whole market rising.
+
+The simulator reports daily profit, the Sharpe ratio, turnover, and drawdown. The Sharpe ratio is the average daily return divided by its
+standard deviation, scaled to a year. Suppose your alpha earns 0.04% a day on average with a daily standard deviation of 0.5%. Then
+0.04 / 0.5 = 0.08 per day, and multiplying by the square root of 252 trading days (about 15.87) gives an annual Sharpe of about 1.27.
+Turnover is the share of the book traded each day. At 40% turnover on a $10 million book you trade $4 million a day, so trading costs
+grow with it.
+"""),
+        ("Software engineers own the hand-offs", """
+Four kinds of engineering work sit around the formula. Data engineers ingest vendor files and keep a clean history. Platform engineers
+build the simulator and the operators researchers call. Infrastructure engineers run the compute clusters. Trading-technology engineers
+turn target positions into orders and check risk before anything reaches an exchange.
+
+Suppose 1,000 researchers each run 100 simulations a day over 3,000 stocks and 10 years, which is about
+2,520 trading days. One simulation evaluates 3,000 × 2,520 = 7.56 million stock-days. One hundred thousand simulations evaluate
+756 billion stock-days every day. So a senior engineer at a firm like this is judged on four things: time correctness, reproducible
+results, throughput at that scale, and catching bad data before it reaches a simulation.
+"""),
+    ],
+    "small_case": """
+Take three stocks and an alpha that buys yesterday's losers: <code>rank(-ts_delta(close, 1))</code>. On day 1 the closes are A = 50,
+B = 20, C = 10. On day 2 they are A = 49, B = 21, C = 10.5. So the one-day changes are A = 49 - 50 = -1, B = 21 - 20 = +1, and C = 10.5 - 10 = +0.5.
+
+The minus sign flips them to A = +1, B = -1, C = -0.5. Ranking three values gives 0, 0.5, and 1, so A gets 1, C gets 0.5, and B gets 0.
+Subtracting the average rank, 0.5, leaves A = +0.5, C = 0, B = -0.5. Those already sum to 1 in absolute value, so they are the weights:
+you hold half the book long in A and half short in B.
+
+With delay 1, these weights trade on day 3, after the day 2 closes are known. Suppose day 3 returns are A = +2%, B = +1%, C = -1%. The
+profit is 0.5 × 2% + (-0.5) × 1% + 0 × (-1%) = 1% - 0.5% = 0.5% of the book. On a $10 million book that is $50,000. C's loss does not
+touch you, because its weight was zero.
+""",
+    "campus": (
+        "In your first weeks on a research platform team, a ticket like this lands on you: simulations for 40 researchers changed overnight "
+        "and nobody changed any code. You trace one simulation back through the stages and find that a vendor re-sent two months of prices "
+        "with a corrected split factor. The simulator was fine; the history under it moved. Because you know the whole path, you find that "
+        "in an hour, and you can tell the 40 researchers exactly which dates changed."
+    ),
+    "boundary": (
+        "The five-stage picture fits a firm that trades once or a few times a day. A high-frequency market maker squeezes the stages into "
+        "one process that reacts to each market event in microseconds, and it simulates later from a recording. There, store-then-trade "
+        "becomes react-then-record, which Track 3 covers."
+    ),
+    "trap": """
+The tempting belief is that a simulation's Sharpe ratio belongs to the formula. Researchers say "my alpha has a Sharpe of 2", and that
+phrasing hides the data version and the settings that produced the number.
+
+Suppose you run <code>rank(-ts_delta(close, 5))</code> with delay 0, which lets each day's position use that same
+day's close. You get a Sharpe of 2.4. With delay 1, the same formula on the same data gives 1.1. Nothing about the idea changed; the first
+run let positions trade at a price nobody had yet when they had to decide.
+
+The repair is to report a simulation as a formula plus a data snapshot plus its settings, every time: "rank(-ts_delta(close, 5)), prices as
+of 2024-06-01, delay 1, US top 3,000, market-neutral, 5 bps cost." When two results disagree, you then compare those parts one at a time.
+""",
+    "moves": [
+        ("ask-what-was-knowable",
+         "When you review any stage, ask what was knowable at that stage's decision time. In the small case the day 3 trade uses day 2 closes, "
+         "which existed by 4 p.m. on day 2. If the simulator let day 3's trade use day 3's close, you would be earning money from prices "
+         "nobody had yet."),
+    ],
+    "recall": [
+        "Name the five stages in order and one thing that can go wrong at each.",
+        "Why does a delay-1 simulation set day 3 positions from day 2 closes?",
+        "Besides the formula, which three settings change a simulation's Sharpe ratio?",
+    ],
+    "show": (
+        "Pick a signal idea you have heard of, such as buying stocks that fell last week. Write it as a one-line formula, list the data "
+        "fields it needs, write down when each field becomes available, and name the first day a simulation may trade on it. Then find one "
+        "way the data could make the result wrong and say which stage should catch it."
+    ),
+    "practice": {
+        "worked": """
+Four stocks have these five-day price changes: W = -3, X = +2, Y = -1, Z = +4. The alpha is <code>rank(-ts_delta(close, 5))</code>.
+
+Flip the signs: W = 3, X = -2, Y = 1, Z = -4. Ranking four values gives 0, 1/3, 2/3, and 1, so W = 1, Y = 2/3, X = 1/3, Z = 0.
+Subtract the mean rank of 0.5: W = +0.5, Y = +0.167, X = -0.167, Z = -0.5. The absolute values sum to 1.333, so divide each by 1.333:
+W = +0.375, Y = +0.125, X = -0.125, Z = -0.375.
+
+Next day's returns are W = +1%, X = 0%, Y = +2%, Z = -1%. Profit is 0.375 × 1 + 0.125 × 2 + (-0.125) × 0 + (-0.375) × (-1)
+= 0.375 + 0.25 + 0 + 0.375 = 1.0% of the book. The short in Z made money because Z fell.
+""",
+        "faded": {
+            "prompt": """
+Three stocks have five-day changes P = +5, Q = -5, R = 0, and next-day returns P = -1%, Q = +3%, R = 0%. Use the same alpha.
+The flipped scores are P = -5, Q = +5, R = 0, so the ranks are Q = 1, R = 0.5, P = 0. Finish the weights and the profit yourself
+before you open the solution.
+""",
+            "solution": """
+Subtract the mean rank of 0.5: Q = +0.5, R = 0, P = -0.5. The absolute values already sum to 1, so those are the weights.
+Profit = 0.5 × 3% + 0 × 0% + (-0.5) × (-1%) = 1.5% + 0.5% = 2.0% of the book. You were long the stock that rose and short the stock that fell.
+""",
+        },
+        "independent": {
+            "prompt": """
+A researcher shows you two runs of the same alpha: Sharpe 2.4 with delay 0 and Sharpe 1.1 with delay 1. Write three or four sentences
+saying which number you would show a portfolio manager, why, and one more check you would run before trusting either.
+""",
+            "model": """
+Show the delay-1 result, because only delay 1 matches what the firm can trade: positions set from prices known before the decision.
+The drop from 2.4 to 1.1 says much of the delay-0 profit came from same-day prices, which is lookahead. Before trusting 1.1, rerun it
+with trading costs charged on turnover, because a high-turnover alpha can lose most of its Sharpe to costs. A good answer names the
+lookahead and one further check; an answer that picks 2.4 because it is higher misses the point of delay.
+""",
+        },
+        "transfer": {
+            "prompt": """
+A crypto exchange trades 24 hours a day, every day, and has no closing auction. Describe how you would define "close" and "delay 1"
+for an alpha that ranks 200 coins once a day.
+""",
+            "model": """
+Pick a fixed snapshot time, for example 00:00 UTC, and call the last trade price before it the daily close. Delay 1 then means positions
+set after the 00:00 snapshot use only data up to that snapshot, and trade during the following day. Weekends count as trading days, so a
+year has 365 of them, and the Sharpe ratio scales by the square root of 365 instead of 252. A good answer keeps the rule
+"inputs must exist before the decision" and changes only the clock it is measured on.
+""",
+        },
+    },
+    "quizzes": [
+        {
+            "q": "A delay-1 simulation sets Wednesday's positions. Which closing prices may those positions use?",
+            "options": [
+                "Closes through Tuesday, because Wednesday's close does not exist until Wednesday's trading ends.",
+                "Closes through Wednesday, because the simulation runs overnight after every price is known.",
+                "Closes through Monday, because delay 1 means skipping one whole trading day of prices.",
+            ],
+            "correct": 0,
+            "explain": "Delay 1 means the decision for a day uses data up to the previous day's close, so Wednesday uses Tuesday. The tempting second option confuses when the simulation runs with when the decision it models was made: running overnight does not let a historical Wednesday trade see Wednesday's close.",
+        },
+        {
+            "q": "In the three-stock small case, why did stock C end up with zero weight?",
+            "options": [
+                "Its rank equalled the average rank, so subtracting the mean left nothing to hold.",
+                "Its price change was positive, so the flipped signal ruled it out of the book.",
+                "Its price was the lowest, so the scaling step shrank its position down to nothing.",
+            ],
+            "correct": 0,
+            "explain": "C ranked 0.5 and the average rank was 0.5, so demeaning gave 0. A positive price change alone does not exclude a stock: B also rose, ranked lowest, and ended up short. Price level plays no part in a rank.",
+        },
+        {
+            "q": "An alpha earns 0.05% a day on average with a daily standard deviation of 1.0%. What is its annual Sharpe ratio?",
+            "options": [
+                "About 0.79, since 0.05 / 1.0 = 0.05 and 0.05 × 15.87 = 0.79.",
+                "About 0.05, since 0.05 / 1.0 = 0.05 and that ratio is already annual.",
+                "About 12.6, since 0.05 / 1.0 = 0.05 and 0.05 × 252 = 12.6.",
+            ],
+            "correct": 0,
+            "explain": "A daily ratio scales to a year by the square root of 252, about 15.87, because the mean grows with the number of days while the standard deviation grows with its square root. Multiplying by 252 scales both by the same amount, which overstates the Sharpe ratio sixteenfold.",
+        },
+        {
+            "q": "Simulations for 40 researchers changed overnight and nobody changed code. Which cause fits best?",
+            "options": [
+                "A vendor corrected historical data, so the history under every simulation moved.",
+                "The simulator drew a new random seed, so every result shifted a little overnight.",
+                "The alphas were overfit, so their results drifted as the market moved overnight.",
+            ],
+            "correct": 0,
+            "explain": "A simulation replays fixed history, so with fixed code it changes only when its inputs change, and a vendor correction is the usual input change. Daily simulations are deterministic, so a seed is unlikely; and overfitting makes live results disappoint, it does not rewrite a backtest of the past.",
+        },
+        {
+            "q": "Why does a platform team watch turnover when researchers mostly look at the Sharpe ratio?",
+            "options": [
+                "Turnover sets trading cost, so a high-turnover alpha can lose its Sharpe once costs apply.",
+                "Turnover counts the stocks an alpha holds, so it sets the universe the simulator must load.",
+                "Turnover counts formula recomputations, so it sets how much the compute cluster will cost.",
+            ],
+            "correct": 0,
+            "explain": "Turnover is the share of the book traded each day, and every trade pays spread and fees. An alpha that trades 80% of its book daily needs far more edge per trade than one that trades 10%. The number of stocks held and the compute schedule are separate settings.",
+        },
+        {
+            "q": "A vendor file loads twice and both copies land in the store. What does an alpha built on daily volume see?",
+            "options": [
+                "Summed fields such as daily volume double, so ranks built on volume can shift.",
+                "Nothing changes, because a rank keeps only the order and duplicates keep the order.",
+                "The simulation stops, because the platform rejects any day with two rows per stock.",
+            ],
+            "correct": 0,
+            "explain": "If the duplicate covers only some stocks, their volume doubles while others stay the same, so the order changes and so do the ranks. A rank ignores scale only when every value is scaled equally. Unless someone built a uniqueness check, nothing stops the load.",
+        },
+    ],
+    "build": {
+        "goal": "A short Python script that runs all five stages on fake data and proves its positions never see the future.",
+        "steps": [
+            "Generate daily closes for 10 stocks over 60 days with a seeded random walk, so every run is the same.",
+            "Compute <code>-ts_delta(close, 5)</code>, rank it across stocks each day, demean it, and scale it so absolute weights sum to 1.",
+            "Apply delay 1 by shifting weights one day, then compute daily profit as the sum of weight times next-day return, and the Sharpe ratio.",
+            "Write a test that changes every price on day 30 and asserts that the weights for day 30 do not change.",
+        ],
+        "check": "your test passes with delay 1 and fails when you set delay to 0, which proves the test can see lookahead.",
+        "stretch": "charge 5 basis points per side on each day's traded value (turnover times book) and report how far the Sharpe ratio falls.",
+        "mine": (
+            "Replace the fake prices with two years of real daily closes for 20 stocks you follow, from any free export you can get. "
+            "Run the alpha with delay 0 and delay 1, and write one paragraph explaining the gap to a teammate who has not taken this course."
+        ),
+        "rubric": [
+            ("Positions use only past prices", "The day-30 test passes with delay 1 and fails with delay 0."),
+            ("Weights are well formed", "Each day's weights sum to 0 and their absolute values sum to 1."),
+            ("The Sharpe ratio is computed correctly", "You divide mean by standard deviation and multiply by the square root of 252."),
+            ("The write-up names the cause", "Your paragraph says the delay-0 gain came from same-day prices."),
+        ],
+        "threshold": "all four rows pass. The first row is not optional, because it is the one that protects real money.",
+        "weak": "a script that prints a Sharpe ratio of 3 on random prices with no test, which is almost certainly lookahead.",
+        "repair": "if the day-30 test fails with delay 1, redo the small case on this page by hand and compare each day's weights with your code before moving on.",
+    },
+    "glossary": [
+        ("Alpha", "A formula that scores stocks each day, so a portfolio can buy the high scores and sell the low ones."),
+        ("Universe", "The set of stocks a simulation may hold on a given day, such as the 3,000 most traded US stocks."),
+        ("Delay", "How many days pass between the data a position uses and the day it trades. Delay 1 uses yesterday's close."),
+        ("Sharpe ratio", "Average daily return divided by its standard deviation, times the square root of 252 to make it yearly."),
+        ("Turnover", "The share of the portfolio's value traded each day. Higher turnover means higher trading costs."),
+        ("Neutralization", "Subtracting a shared part of the signal, such as the market average, so the alpha bets only on differences between stocks."),
+    ],
+}

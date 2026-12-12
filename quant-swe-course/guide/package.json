@@ -1,0 +1,16 @@
+{
+  "name": "quant-swe-course-guide",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "cd .. && python3 build.py",
+    "check": "node tests/static-check.js --strict",
+    "check:strict": "node tests/static-check.js --strict",
+    "smoke": "playwright test",
+    "test": "npm run check && npm run smoke",
+    "serve": "python3 -m http.server 8765 --bind 127.0.0.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.58.0"
+  }
+}

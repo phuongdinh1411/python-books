@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Quant Software Engineer</title>
+    <link rel="stylesheet" href="./css/styles.css">
+  </head>
+  <body>
+    <a class="skip-link" href="#content">Skip to the lesson</a>
+    <header class="topbar">
+      <button class="icon-button sidebar-toggle" type="button" aria-label="Open course outline" aria-expanded="false" aria-controls="course-sidebar" data-sidebar-toggle>
+        <span class="hamburger" aria-hidden="true"></span>
+      </button>
+      <a class="brand" href="./" data-route="home">
+        <span class="brand-mark" aria-hidden="true">QS</span>
+        <strong data-course-title>Quant Software Engineer</strong>
+      </a>
+      <nav class="top-nav" aria-label="Sections">
+        <a href="./?view=problems" data-route="problems">Problems</a>
+        <a href="./" data-route="home">Concepts</a>
+        <a href="./?view=patterns" data-route="patterns">Patterns</a>
+        <a href="./?view=labs" data-route="labs">Labs</a>
+        <a href="./?view=glossary" data-route="glossary">Glossary</a>
+      </nav>
+      <div class="progress-pill" data-progress-pill>0 done</div>
+    </header>
+    <div class="course-layout">
+      <aside class="course-sidebar" id="course-sidebar" aria-label="Course outline">
+        <nav class="outline-nav" data-outline-nav aria-label="Course outline"></nav>
+        <div class="sidebar-foot">
+          <label class="progress-label" for="course-progress">Course progress</label>
+          <progress id="course-progress" value="0" max="1" aria-label="Course completion progress" data-progress></progress>
+          <p data-progress-text>Nothing complete yet</p>
+          <a class="continue-link" href="./" data-continue-link>Continue</a>
+        </div>
+      </aside>
+      <div class="sidebar-scrim" hidden data-sidebar-scrim></div>
+      <main class="content" id="content" tabindex="-1" aria-live="polite" data-content></main>
+    </div>
+    <script type="module" src="./js/app.js"></script>
+  </body>
+</html>
