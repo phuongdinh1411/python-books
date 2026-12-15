@@ -269,3 +269,10 @@ a paused or cut-off leader wakes up and keeps writing. It complements fencing to
 storage reject it if it still gets a write through.
 """),
 ]
+
+PROBLEM["interview"].append(('Two replicas apply the same log in the same order and still drift apart. What can cause that?', r"""
+Something in processing that is not part of the log. Common causes are reading the wall clock, using randomness without a logged seed,
+iterating a set or dict whose order differs between processes, floating-point results that depend on thread count, configuration loaded
+from local files, and different code versions. Find the first divergent event by comparing state hashes after every N events, then remove
+the input: put times, seeds, and config versions into the log, sort before iterating, and refuse to replay with a different version.
+"""))

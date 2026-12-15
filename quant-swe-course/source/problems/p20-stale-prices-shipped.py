@@ -276,3 +276,10 @@ differs from the previous day's. It checks that row counts and price changes fal
 when any check fails. Add freshness monitoring on the published dataset, and a regression test using the bad file.
 """),
 ]
+
+PROBLEM["interview"].append(('How do you tell consumers that a dataset they already used was bad?', r"""
+Mark the version as bad in the catalog, so new reads fail or warn, and publish a corrected version with a new version id. Use lineage to
+find every job and person that read the bad version, notify them directly with the time range, the fields affected, and the fixed
+version, and rerun or flag the derived outputs. Say plainly what is known and what is still being checked. Afterwards, add the missing
+check to the pipeline and record the incident with the date range, so future backtests can exclude it.
+"""))

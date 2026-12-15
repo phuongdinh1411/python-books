@@ -403,3 +403,64 @@ it, and resync from a snapshot. Log the event with sequence numbers. If the cros
 real for a moment, so the rule depends on the source, and you count how often it happens.
 """),
 ]
+
+MODULE["deeper"].append(("An order's life as a state machine", r"""
+From the sender's side, an order moves through states, and the venue's messages move it along. In FIX terms, a NewOrderSingle goes out
+and the order is pending new. An ExecutionReport acknowledges it (new) or rejects it. Fills make it partially filled and then filled. A
+cancel request makes it pending cancel, and the venue answers with canceled or with an OrderCancelReject.
+
+Most bugs come from messages that cross on the wire. You send a cancel for an order with 300 shares left, and on the wire it crosses a fill for those 300. The
+venue fills the order, then rejects your cancel because nothing is left to cancel. Your system must accept the fill while the order is
+pending cancel, and must treat the reject that follows as normal. Code that assumes "I sent a cancel, so the order is gone" reports a
+position 300 shares smaller than the real one.
+
+```python
+class Order:
+    WORKING = {"new", "partially_filled"}
+
+    def __init__(self, qty: int):
+        self.qty, self.filled, self.status = qty, 0, "pending_new"
+
+    def _expect(self, allowed: set[str]) -> None:
+        if self.status not in allowed:
+            raise ValueError(f"unexpected event in state {self.status}")
+
+    def on_ack(self) -> None:
+        self._expect({"pending_new"})
+        self.status = "new"
+
+    def on_fill(self, n: int) -> None:
+        self._expect(self.WORKING | {"pending_cancel"})
+        self.filled += n
+        if self.filled > self.qty:
+            raise ValueError("overfill")
+        if self.filled == self.qty:
+            self.status = "filled"
+        elif self.status != "pending_cancel":
+            self.status = "partially_filled"
+
+    def request_cancel(self) -> None:
+        self._expect(self.WORKING)
+        self.status = "pending_cancel"
+
+    def on_canceled(self) -> None:
+        self._expect({"pending_cancel"})
+        self.status = "canceled"
+
+    def on_cancel_reject(self) -> None:
+        self._expect({"pending_cancel", "filled"})
+        if self.status == "pending_cancel":         # still working after all
+            self.status = "partially_filled" if self.filled else "new"
+```
+
+Run the race: ack, a fill of 200, a cancel request, a fill of 300, then the cancel reject. The order ends filled with 500 shares, which
+matches the venue. Writing the allowed transitions down turns a surprise into an error you can log. Check your venue's rules too,
+since some send a fill with no separate ack, and an amend adds a pending replace state of its own.
+"""))
+
+MODULE["interview"].append(("A cancel and a fill cross on the wire. What states does your order go through, and what must the system get right?", r"""
+The order is working, you send a cancel and move it to pending cancel, then a fill arrives for the remaining quantity and the order becomes
+filled. The venue then sends a cancel reject, which must be accepted as normal for a filled order. The position must include the fill even
+though a cancel was requested, so fills are applied in every state where the venue may still trade the order. Model the states and allowed
+transitions explicitly, log any event that arrives in an unexpected state, and reconcile with the venue's drop copy at the end of the day.
+"""))

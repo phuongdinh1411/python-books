@@ -401,3 +401,53 @@ duplicate work and possibly a rebalance loop. Shrink the batches, raise the inte
 and keep writes idempotent so the reprocessing is harmless.
 """),
 ]
+
+MODULE["deeper"].append(("Windows and watermarks: closing a bar when data arrives late", r"""
+A stream processor that builds one-minute bars must decide when the 10:00 bar is finished. Messages arrive out of order, so the first
+trade stamped 10:01:00 does not prove that every 10:00 trade has arrived. A watermark is the processor's claim that no more events
+older than a given time are expected. A simple one is the latest event time seen minus an allowed lateness. A window closes when the
+watermark passes its end.
+
+```python
+from collections import defaultdict
+
+class BarBuilder:
+    def __init__(self, width_s: int = 60, lateness_s: int = 5):
+        self.width, self.lateness = width_s, lateness_s
+        self.open: dict[int, list[tuple[int, int]]] = defaultdict(list)
+        self.watermark = float("-inf")
+        self.late = 0
+
+    def on_trade(self, ts: int, price: int) -> list[tuple]:
+        start = ts - ts % self.width
+        if start + self.width <= self.watermark:
+            self.late += 1                     # its window already closed
+            return []
+        self.open[start].append((ts, price))
+        self.watermark = max(self.watermark, ts - self.lateness)
+        bars = []
+        for s in sorted(self.open):
+            if s + self.width > self.watermark:
+                break
+            px = [p for _, p in sorted(self.open.pop(s))]   # event-time order
+            bars.append((s, px[0], max(px), min(px), px[-1]))
+        return bars
+```
+
+Feed it trades at seconds 0, 30, 59, 62, 58, and 66. The trade at 58 arrives after one at 62 but within the 5-second lateness, so it
+joins the first bar. The first bar closes when the trade at 66 moves the watermark to 61. Its close is the price at 59 even though 58
+arrived last, because the bar sorts by event time. A trade stamped 3 that arrives after the second bar closed is counted as late and
+dropped.
+
+Name the trade-offs. A longer lateness catches more stragglers and delays every bar by that much. Late
+events can be dropped and counted, sent to a side output, or used to issue a corrected bar that consumers must handle. And a quiet
+symbol never advances its own watermark, so real systems also advance it on a timer or from the feed's heartbeat. Frameworks such as
+Flink and Kafka Streams provide these pieces, but they leave the lateness and the late-event policy to you.
+"""))
+
+MODULE["interview"].append(("How do you build one-minute bars from a stream when some trades arrive late?", r"""
+Assign each trade to a window by its event time, not arrival time, and close a window when a watermark passes its end, for example the
+latest event time minus five seconds of allowed lateness. Inside the window, order trades by event time so the open and close are right.
+Decide what happens to trades after their window closed: drop and count them, or publish a corrected bar with a version number. Advance
+the watermark on a timer or heartbeat for quiet symbols, and watch the late count, since a jump means a clock or feed problem upstream.
+"""))

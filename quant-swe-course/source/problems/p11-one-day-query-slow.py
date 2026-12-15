@@ -228,7 +228,7 @@ columns on one day under date folders reads 3.12 × 10^6 × 3 × 8 = 75 MB. Over
 }
 
 PROBLEM["deeper"] = [
-    ("Filters that quietly turn pruning off", r"""
+    ("Filters that turn pruning off without warning", r"""
 Pruning works only when the engine can compare your filter with the partition value directly. Several harmless-looking filters stop it.
 Wrapping the partition column in a function, such as <code>WHERE year(date) = 2024</code> or <code>WHERE CAST(date AS VARCHAR) LIKE
 '2024-05%'</code>, can make some engines evaluate the function on every partition's rows rather than on the folder names. Comparing a
@@ -278,3 +278,10 @@ all columns, or files that are not sorted by the filter column all make it scan 
 bytes on every new query that will run often.
 """),
 ]
+
+PROBLEM["interview"].append(('Why can adding more partitions make queries slower?', r"""
+Each partition holds its own files, so finer partitions mean more and smaller files. The engine then spends its time listing directories,
+opening files, and reading footers, and small files compress worse and give each scan task too little work. Query planning on a table
+format also reads more metadata. Partition only on columns that most queries filter on, aim for files of a few hundred megabytes, sort
+within files for the other filters, and run compaction to merge small files.
+"""))

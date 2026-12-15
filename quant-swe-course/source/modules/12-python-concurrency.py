@@ -420,3 +420,44 @@ of pickling and pipes stays small next to 50 ms. Collect results with <code>as_c
 each task's output idempotent so a retry is safe. With 16 cores, expect roughly 10,000 × 0.05 / 16 ≈ 31 seconds plus overhead.
 """),
 ]
+
+MODULE["deeper"].append(("How a process pool starts its workers: fork, spawn, and forkserver", r"""
+<code>multiprocessing</code> can start a worker in three ways, and the choice explains several mysterious hangs.
+
+With <code>fork</code>, the child is a copy of the parent's memory, so it starts fast and inherits everything already loaded. But only
+the thread that called fork exists in the child. If another thread held a lock at that moment, such as the logging module's lock, an
+allocator lock inside a C library, or a database client's connection lock, the child gets the lock in its locked state and nobody will
+ever release it. The child hangs on its first log line. Since Python 3.12, forking a process that has more than one thread emits a
+DeprecationWarning about this.
+
+With <code>spawn</code>, the child is a fresh interpreter that imports your main module and receives its task by pickling. It is slower
+to start and every argument must pickle, but it inherits no locks and no threads. It is the default on macOS and Windows. Because the
+child imports your main module, the script needs the usual guard, or each child would start its own pool:
+
+```python
+import multiprocessing as mp
+
+def score(alpha_id: str) -> float:
+    ...
+
+if __name__ == "__main__":
+    ctx = mp.get_context("spawn")
+    with ctx.Pool(processes=8) as pool:
+        results = pool.map(score, alpha_ids, chunksize=16)
+```
+
+With <code>forkserver</code>, a small clean server process starts early, before your program creates threads, and forks workers from
+itself. It keeps most of fork's speed without inheriting your threads. Python 3.14 made it the default on Linux in place of fork.
+
+For a service that uses threads, gRPC, or a database pool, ask for spawn or forkserver through <code>get_context</code>. Code that
+worked with fork can break under the new default if it relied on globals set up in the parent, so load what each worker needs in an
+<code>initializer</code>.
+"""))
+
+MODULE["interview"].append(("Why can forking a process that has threads deadlock, and what do you do about it?", r"""
+fork copies memory but only the calling thread. A lock held by another thread at that moment, such as a logging or allocator lock, is
+copied in its locked state, and no thread in the child will release it, so the child blocks forever the first time it needs that lock.
+Use the spawn or forkserver start method through multiprocessing.get_context, which is the default on macOS and, since 3.14, forkserver
+on Linux. Create pools before starting threads if you must fork, and load per-worker state in an initializer instead of relying on
+inherited globals.
+"""))

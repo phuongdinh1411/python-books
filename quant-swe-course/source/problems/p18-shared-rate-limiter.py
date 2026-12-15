@@ -299,3 +299,10 @@ to the limit, give batches a short expiry, and return or drop unused tokens. The
 batches, which you can state as a number.
 """),
 ]
+
+PROBLEM["interview"].append(('Compare a token bucket with a fixed-window counter for a venue limit of 100 orders a second.', r"""
+A fixed-window counter resets every second, so a client can send 100 orders at 0.99 s and 100 more at 1.01 s, 200 within 20 ms, which may
+breach the venue's own measure. A token bucket refills continuously, so it caps both the burst, by bucket size, and the long-run rate, by
+refill rate. A sliding window also works, at higher memory cost. Match the venue's exact definition, set the internal limit a little below
+it, and do the refill and take as one atomic step in the shared store.
+"""))

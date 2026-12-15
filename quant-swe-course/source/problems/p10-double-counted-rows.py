@@ -287,3 +287,10 @@ Every writer obeys a database constraint, including scripts written next year an
 loader and races with concurrent writers that check at the same moment. The database also enforces it atomically with the insert.
 """),
 ]
+
+PROBLEM["interview"].append(('Two loaders insert the same fill at the same moment. Does a unique constraint still stop the duplicate?', r"""
+Yes. The unique index is checked at insert time inside the database, so when two transactions insert the same key, the second waits for
+the first to commit and then fails with a unique violation, or does nothing if you wrote INSERT ... ON CONFLICT DO NOTHING. A check in the
+loader such as "select, and insert if missing" does not give this guarantee, because both loaders can run the select before either inserts.
+Handle the conflict as a normal outcome and count it, so retries stay quiet but a surge of duplicates is visible.
+"""))

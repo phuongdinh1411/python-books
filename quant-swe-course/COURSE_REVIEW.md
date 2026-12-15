@@ -14,6 +14,18 @@ The new material follows the same rules as the old: every number has its inputs,
 
 The build also had a bug: a code block with a blank line inside it was split into paragraphs, which mangled the snippets in module 06 and problem p03. `paras()` in `build.py` now pulls `<pre>` blocks and fenced code out before splitting, and escapes fenced code itself.
 
+## Enrichment pass
+
+A third pass filled gaps that a senior loop probes and the first two passes skipped. Every module gained one deeper subsection and one interview question, and every problem gained one interview question, which brings the total to 215 questions. The new subsections are: neutralization in module 01, time-weighted and money-weighted returns (02), exact split ratios with `Fraction` (03), as-of lookups with `bisect` (04), union-find for identifier groups (05), decorators and `functools.wraps` (06), lazy frames in Polars (07), testing code that threads share (08), structured log lines (09), runs that disagree in the last digits (10), memory-mapped files (11), the fork, spawn, and forkserver start methods (12), HTTPS connection cost (13), SQL window functions (14), deletes in Iceberg (15), timestamp units and their ranges (16), partial reruns of a task graph (17), windows and watermarks (18), Lamport and vector clocks (19), the order state machine and the cancel and fill race (20), stop orders and cascades (21), replaying old logs with new code (22), logging on the hot path (23), a task scheduler (24), spot capacity (25), a firm-wide price service (26), and the first ninety days (27).
+
+Every new code sample was run, on CPython 3.15 or, for pandas 3.1 and Polars, through `uv run --with`. The Iceberg procedures and the `requests` adapter were written against their documented APIs and were not executed. Running the samples changed the text in four places:
+- A barrier and `sys.setswitchinterval(1e-6)` alone did not expose a lost update on CPython 3.12 to 3.15. A pause hook between the read and the write did, with 2,098 of 16,000 updates kept, so module 08 teaches the hook.
+- `QueueHandler` still formats each record on the calling thread, at about 4.5 µs per call against 7.7 µs for a file handler, so module 23 records raw tuples instead, at about 0.07 µs.
+- Polars keeps a date filter after `pct_change().over("symbol")` because moving it earlier would change the first return of the period. Module 07 uses that plan as the example.
+- pandas 3 parses `9999-12-31` to microseconds without error. Forcing nanoseconds still raises `OutOfBoundsDatetime`, and module 16 says both.
+
+The new prose went through the same humanizer pass and static checks as the rest of the course. The pass also removed two leftover uses of "quietly" (problem p11's heading and an answer in module 27).
+
 ## Subject Matter Expert review
 
 Reviewer stance: a senior engineer who has worked on a quant research platform and on trading technology.

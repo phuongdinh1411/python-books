@@ -274,3 +274,10 @@ not cross and rests, and a tie at one price with two resting orders. Assert each
 simulated fills with real execution reports for the same orders and times.
 """),
 ]
+
+PROBLEM["interview"].append(('Why does the incoming order get the price improvement, not the order that was resting?', r"""
+The resting order set its price first and offered to trade at it, so it trades at exactly the price it asked for. The incoming order said
+it was willing to pay up to its limit, and the engine fills it at the better prices already in the book. That rule rewards posting
+liquidity with priority and gives takers the best price available. In a simulator, fill an aggressive order at each resting level's
+price, and fill a passive order only at its own limit.
+"""))

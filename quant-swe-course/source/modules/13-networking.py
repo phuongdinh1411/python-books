@@ -424,3 +424,36 @@ buffers are large enough. Any packet loss shrinks the congestion window and cuts
 often use several parallel connections.
 """),
 ]
+
+MODULE["deeper"].append(("What a new HTTPS connection costs", r"""
+A request on a fresh HTTPS connection waits for several round trips before the first byte of the answer. TCP's handshake takes one.
+TLS 1.3 adds one more to agree on keys, and TLS 1.2 adds two. Then the request and response take one. With TLS 1.3 that is about three
+round trips for the first request, against one for a request on a connection that is already open. Add a DNS lookup if the name is not
+cached, and a few milliseconds of CPU for the key exchange and certificate checks.
+
+Inside one data center the round trip is about 0.5 ms, so a new connection costs a millisecond or two, which matters only at high rates.
+Between London and New York the round trip is about 70 ms, so a fresh connection makes each request cost about 210 ms instead of 70 ms.
+A loop of 1,000 calls takes 1,000 × 0.21 s = 210 seconds, about three and a half minutes, on new connections and 70 seconds on one kept-alive
+connection. Twenty pooled connections in parallel bring it to about 1,000 / 20 × 0.07 = 3.5 seconds.
+
+```python
+import requests
+from requests.adapters import HTTPAdapter
+
+session = requests.Session()
+session.mount("https://", HTTPAdapter(pool_connections=4, pool_maxsize=20))
+# reuse session for every call; one thread pool of 20 workers shares it
+```
+
+Some clients open a new connection on every call by default, including <code>urllib.request.urlopen</code> and a bare
+<code>requests.get</code>. Opening thousands of short connections causes a second problem: each closed connection sits in TIME_WAIT on the
+side that closed it for a minute or more, and a busy client can run out of local ports. Keep connections in a pool, set timeouts for
+connecting and reading separately, and measure connection setup apart from server time when a call is slow.
+"""))
+
+MODULE["interview"].append(("A job makes 1,000 HTTPS calls to an API in another region and takes over three minutes. What do you check?", r"""
+Whether each call opens a new connection. With a 70 ms round trip, TCP and TLS 1.3 setup add about two round trips, so each call costs
+about 210 ms and 1,000 calls take 210 seconds in series. Reuse connections with a session and a pool, which brings each call to about one
+round trip, then run calls concurrently, for example 20 at a time, which brings the job to a few seconds. Also check DNS caching, the
+vendor's rate limit, and whether a batch endpoint exists, since one call for 1,000 items beats any client tuning.
+"""))

@@ -456,3 +456,48 @@ constant. Also when the consumer may stop early, because the producer does no wa
 <code>len</code>, indexing, or more than one pass, and say that a generator can be consumed only once.
 """),
 ]
+
+MODULE["deeper"].append(("Decorators, and what functools.wraps keeps", r"""
+A decorator is a function that takes a function and returns a replacement. <code>@retry(times=3)</code> above a definition means
+<code>fetch = retry(times=3)(fetch)</code>, and it runs once, when the module is imported. A decorator with arguments therefore has three
+layers: the outer call takes the arguments, the middle one takes the function, and the inner one runs on every call.
+
+```python
+import functools, time
+
+def retry(times: int = 3, delay: float = 0.5, on: tuple = (ConnectionError,)):
+    def decorate(fn):
+        @functools.wraps(fn)
+        def wrapper(*args, **kwargs):
+            for attempt in range(1, times + 1):
+                try:
+                    return fn(*args, **kwargs)
+                except on:
+                    if attempt == times:
+                        raise
+                    time.sleep(delay * 2 ** (attempt - 1))
+        return wrapper
+    return decorate
+
+@retry(times=3, delay=0.2)
+def fetch_universe(day: str) -> list[str]:
+    "Download the trading universe for one day."
+    ...
+```
+
+Without <code>functools.wraps</code>, the decorated function's <code>__name__</code> is "wrapper" and its docstring is gone, so logs,
+tracebacks, and profilers all name the wrong thing. <code>wraps</code> copies the name, qualified name, module, and docstring, and it
+sets <code>__wrapped__</code> to the original, which <code>inspect.signature</code> and test code use to reach the undecorated function.
+
+Stacked decorators apply bottom up, so <code>@a</code> over <code>@b</code> gives <code>a(b(f))</code>, and
+a timing decorator above a retry decorator measures all the attempts together. Catch only the errors that are worth retrying, because
+catching <code>Exception</code> retries bugs too. And only retry calls that are safe to repeat, which for an order submission means the
+request carries an idempotency key.
+"""))
+
+MODULE["interview"].append(("Write a decorator that retries a function on connection errors. What must it preserve?", r"""
+Three layers: retry(times, delay) returns decorate(fn), which returns wrapper(*args, **kwargs). The wrapper loops over attempts, returns
+on success, catches only the listed exception types, sleeps with exponential backoff, and re-raises on the last attempt. Use
+functools.wraps so the name, docstring, and __wrapped__ survive for logs and tests. Then add the judgment: retry only idempotent calls,
+add jitter so many clients do not retry in step, and cap the total time so a caller is not blocked for minutes.
+"""))

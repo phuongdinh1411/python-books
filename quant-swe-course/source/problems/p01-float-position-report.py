@@ -277,3 +277,10 @@ check that flags <code>float(</code> and float literals in those packages. Keep 
 <code>fractions.Fraction</code> on random fills. Together they catch both a new float and a wrong total.
 """),
 ]
+
+PROBLEM["interview"].append(('Where in the system should integer ticks turn back into decimal prices, and why there?', r"""
+At the edges where a person or an outside system reads the value: the report renderer, the UI, and the outbound file or API, each with a
+stated rounding rule. Everything inside, including storage, P&L, and comparisons, stays in integers, so totals are exact and two systems
+agree. Converting earlier spreads float values into code that then compares or sums them, which is how the drift comes back. Keep the scale
+next to the value, for example in the instrument's reference data, so the edge knows how many decimals to print.
+"""))

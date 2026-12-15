@@ -387,3 +387,33 @@ mistake you catch and fix yourself as a good sign. Keep the rest of the board, a
 change touches, and use the remaining time on the focus area.
 """),
 ]
+
+MODULE["deeper"].append(("Worked prompt: a firm-wide price service", r"""
+"Design a service that gives every research tool and dashboard the latest price of any instrument." Ask first: how many instruments,
+how fresh, how many clients, and whether clients need every tick or only the latest value. Assume 50,000 instruments, 20 updates a
+second on average per instrument, 2,000 clients, and a staleness target of 100 ms.
+
+The numbers decide the shape. 50,000 × 20 = 1 million updates a second, and at about 50 bytes each that is 50 MB/s coming in. Sending
+every update to every client would be 2,000 × 50 MB/s = 100 GB/s, which no fan-out tier should attempt. Two choices bring it down.
+Clients subscribe to the symbols they use, say 500 on average. And the service conflates: it sends a client the latest value of each
+subscribed symbol at most every 100 ms, so a client never receives a stale update it would only overwrite. That is 500 × 10 × 50 bytes
+= 250 KB/s per client and 500 MB/s, about 4 Gbit/s, in total, spread over a handful of gateway nodes.
+
+The pipeline: feed handlers normalize vendor and exchange data onto one sequenced stream. Gateway nodes consume the whole stream and
+keep the latest value and sequence number per symbol in memory, which is 50,000 small records. A client connects, subscribes, receives a
+snapshot of its symbols with their sequence numbers, then deltas. If a gap appears, it asks for a fresh snapshot. A recorder writes the
+full stream to Parquet for history, and the live service never serves history queries.
+
+Then the focus areas. A slow client must not slow the others, so each client gets a bounded per-symbol slot that conflation overwrites
+and a disconnect when it stays behind. Staleness must be visible, so every value carries its source time and the gateway flags symbols
+whose feed has gone quiet. And a gateway failure is cheap, because clients reconnect to another node and take a new snapshot. State the
+guarantee plainly: latest value within 100 ms, not every tick. A consumer that needs every tick, such as the recorder, reads the
+sequenced stream directly.
+"""))
+
+MODULE["interview"].append(("Estimate the bandwidth to push every price update for 50,000 instruments to 2,000 clients. What do you change?", r"""
+At 20 updates a second per instrument and about 50 bytes each, the input is 1 million updates and 50 MB a second, and broadcasting all of it
+to 2,000 clients is about 100 GB a second. So clients subscribe only to the symbols they need and the service conflates, sending at most the
+latest value per symbol every 100 ms. With 500 symbols per client that is about 250 KB a second each and 500 MB a second in total, spread
+over several gateways. Clients that need every tick read the sequenced stream instead.
+"""))

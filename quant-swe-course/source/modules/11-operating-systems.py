@@ -380,3 +380,36 @@ atomic rename on the same filesystem. Fsync the directory so the rename survives
 one. On object storage, which has no rename, write to a new key and publish by updating a pointer or a table snapshot.
 """),
 ]
+
+MODULE["deeper"].append(("Memory-mapped files and sharing data between processes", r"""
+Twenty worker processes that each read the same 4 GB returns matrix into memory use 80 GB. If they map the file instead, the kernel
+loads each page once into the page cache and every process sees the same physical pages:
+
+```python
+import numpy as np
+
+returns = np.load("returns.npy", mmap_mode="r")   # maps the file, reads nothing yet
+window = returns[-20:, :]                         # touches only those pages
+```
+
+The kernel reads a page from disk the first time any process touches it, then serves it from memory to all of them. Opening with
+<code>mmap_mode="r"</code> also stops a worker from changing shared data by accident, since a write raises an error.
+
+Layout decides how many pages a query touches. Pages are usually 4 KB. Take 5,000 stocks over 2,520 days of float64. Stored with one
+row per day, the last 20 days are 20 × 5,000 × 8 bytes = 800 KB in one block. Stored with one row per stock, the same 20 days are 160
+bytes at the end of each of 5,000 rows, and each sits in a different page, so the kernel reads about 5,000 pages, or 20 MB, to give you
+800 KB. Store the matrix in the order your common queries read it.
+
+Sharing also confuses monitoring. Resident set size counts shared pages in every process that touched them, so 20 workers can
+each show 4 GB while the machine uses about 4 GB in total; read the proportional set size, Pss in
+<code>/proc/&lt;pid&gt;/smaps_rollup</code>, to split shared pages fairly. And sharing through <code>fork</code> works for NumPy buffers,
+but Python objects stop being shared as soon as the child touches them, because changing a reference count writes to the page and
+the kernel copies it. Calling <code>gc.freeze()</code> before forking helps a little; a mapped file avoids the problem.
+"""))
+
+MODULE["interview"].append(("Twenty worker processes each load the same 4 GB read-only file. How do you avoid using 80 GB?", r"""
+Memory-map the file read-only, for example with numpy.load(mmap_mode="r") or the mmap module, so the kernel keeps one copy in the page
+cache and maps it into every process. Store it in the order the workers read it so each query touches few pages. When you check the
+result, read PSS instead of RSS, because RSS counts shared pages once per process. Avoid relying on fork to share Python objects,
+since reference count updates copy their pages; shared memory or a mapped file of plain arrays shares reliably.
+"""))

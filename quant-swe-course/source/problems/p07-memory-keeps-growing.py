@@ -278,3 +278,10 @@ Use a native-aware profiler such as memray, check thread count and allocator are
 suspect library. Restarting workers after N tasks contains it while you find the cause.
 """),
 ]
+
+PROBLEM["interview"].append(('Memory grows in production on Linux but stays flat on your Mac with the same code. What could differ?', r"""
+The allocator and the workload. glibc's malloc keeps separate arenas per thread and returns freed memory to the system reluctantly, so a
+threaded service can fragment and grow RSS without any Python leak; tracemalloc then looks flat. Try limiting arenas with MALLOC_ARENA_MAX,
+or a different allocator such as jemalloc, and compare. Also check what differs in the data: production may see more distinct keys, so a
+cache that never fills on a laptop keeps growing. Compare tracemalloc snapshots and RSS on the same input before blaming either.
+"""))

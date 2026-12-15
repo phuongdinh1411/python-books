@@ -277,3 +277,10 @@ That stage was a small share of the total, so Amdahl's law capped the gain. If t
 tenfold speedup gives about 1 / (0.911 + 0.0089) ≈ 1.087. Profile again to find the stage that now dominates and work on that one.
 """),
 ]
+
+PROBLEM["interview"].append(('How do you profile a function that runs inside a multiprocessing pool?', r"""
+Profiling the parent shows it waiting on results. Profile inside the workers instead: wrap the task function so it runs under cProfile
+and dumps a stats file per process, then merge the files with pstats. Alternatively, attach py-spy to a worker's process id, or run
+py-spy record with the subprocesses option to sample all workers at once. Also time the overhead outside the task, pickling arguments and
+results, because with small tasks that overhead can be where the time goes.
+"""))

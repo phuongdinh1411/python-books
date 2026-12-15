@@ -404,3 +404,35 @@ settings, and snapshot id, so the same request returns the same stored result. T
 gets the same numbers, and any difference points at a specific changed input.
 """),
 ]
+
+MODULE["deeper"].append(("From scores to weights: ranking and neutralization", r"""
+An alpha's raw output is a score per stock per day, and the scores have no units. One alpha might output values between 0 and 1, another
+between -500 and 300. Before the simulator can hold positions, it turns scores into weights, and the usual steps are rank, neutralize,
+and scale.
+
+```python
+import pandas as pd
+
+def to_weights(alpha: pd.Series, group: pd.Series) -> pd.Series:
+    ranked = alpha.rank(pct=True)                        # 0 to 1, ties share a rank
+    neutral = ranked - ranked.groupby(group).transform("mean")
+    return neutral / neutral.abs().sum()                 # gross exposure of 1
+```
+
+Take four stocks on one day: AAA and BBB in tech with scores 0.9 and 0.1, CCC and DDD in banks with 0.5 and 0.4. The ranks are 1.0,
+0.25, 0.75, and 0.5. Both groups have a mean rank of 0.625, so the neutral values are +0.375 and -0.375 in tech, +0.125 and -0.125 in
+banks. Their absolute values already sum to 1, so those are the weights. Each group's weights sum to zero, which means a day when all
+tech stocks rise 3% adds nothing to P&L. The book only makes money if AAA beats BBB or CCC beats DDD.
+
+Ranking throws away the size of a score and keeps its order, so one wild value cannot put half the book in one stock. Neutralization
+removes the part of the return that the whole group shares. Scaling to a fixed gross makes alphas comparable and makes the simulated
+book a known size. As the engineer, check the edge cases: a group with one stock gets a weight of zero, a stock with a missing score
+must drop out before ranking, and a day with no valid scores must produce no positions instead of a division by zero.
+"""))
+
+MODULE["interview"].append(("What does neutralizing an alpha by industry do to its weights, and why would a researcher want it?", r"""
+It subtracts each industry's average score, or average rank, from every stock in that industry, so the weights inside each industry
+sum to zero. The book is then long the stocks the alpha likes most within each industry and short the ones it likes least. A move
+that lifts a whole industry adds nothing to P&L, so what remains is the alpha's skill at picking stocks within an industry. Mention
+the edge cases: an industry with one stock gets zero weight, and the grouping must use the industry as of that day.
+"""))

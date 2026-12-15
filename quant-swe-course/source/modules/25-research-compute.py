@@ -400,3 +400,30 @@ preemption warning arrives, and make the checkpoint itself atomic, writing to a 
 the save leaves the previous checkpoint intact.
 """),
 ]
+
+MODULE["deeper"].append(("Using cheap capacity that can disappear", r"""
+Cloud providers sell spare capacity at a large discount, which AWS calls spot instances and advertises at up to 90% off. The catch is
+that they can take a machine back at short notice: about two minutes on AWS and about 30 seconds on Google Cloud and Azure. Research
+backtests suit this well, because a result that arrives an hour late is still useful, but only if the platform plans for the
+interruption.
+
+Start from the expected loss. Say a 6-hour backtest checkpoints every 15 minutes and a restart costs 3 minutes. An interruption loses
+on average half an interval plus the restart, 7.5 + 3 = 10.5 minutes. If a machine is reclaimed about once every 20 hours, a 6-hour job
+expects 6 / 20 = 0.3 interruptions, so about 0.3 × 10.5 ≈ 3 minutes of extra work, under 1% of the job. At a 70% discount the job costs
+roughly a third of the on-demand price even after the rework. Without checkpoints, each interruption loses on average 3 hours, and the
+numbers stop working for long jobs.
+
+The design follows from that. Keep tasks short or checkpointed, so a lost machine costs minutes. Catch the interruption notice, write a
+final checkpoint, and release the job's lease so another worker can pick it up at once. Spread the fleet over several instance types and
+zones, because reclaims tend to hit one type at a time. Keep work with a deadline, such as the nightly production run and the
+scheduler itself, on on-demand machines, and let the queue spill research jobs onto spot capacity. Track the interruption rate and the
+rework per job, since both change with demand in the region.
+"""))
+
+MODULE["interview"].append(("Spot capacity is about 70% cheaper but can be reclaimed with two minutes' notice. How do you use it for backtests?", r"""
+Run interruptible research work on it and keep deadline work and the control plane on on-demand machines. Make every task short or
+checkpointed, so expected rework stays small; for example, 15-minute checkpoints and one reclaim per 20 machine-hours cost about 3 minutes
+of rework on a 6-hour job. Handle the notice by writing a final checkpoint and releasing the lease so the job is requeued at once, and
+rely on idempotent publication so a duplicate attempt cannot publish twice. Spread across instance types and zones, and monitor
+interruption rate and rework.
+"""))

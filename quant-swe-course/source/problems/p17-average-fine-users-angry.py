@@ -264,3 +264,10 @@ rate hides queueing at peaks; real data sizes and cache misses; background work 
 noisy neighbours. Send on a fixed schedule, replay recorded production traffic, and run long enough to include background events.
 """),
 ]
+
+PROBLEM["interview"].append(('How do you run a load test that does not hide latency the way a closed loop does?', r"""
+Send requests on a fixed schedule, an open loop, instead of waiting for each reply before sending the next. Measure each request's latency
+from its scheduled send time, so a stall counts against every request that should have been sent during it. Tools such as wrk2 and k6's
+constant-arrival-rate executor do this. Run several rates up to and past expected peak, record full histograms, and report p99 and p99.9 at
+each rate, since the knee of that curve tells you how much headroom is left.
+"""))

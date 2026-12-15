@@ -383,3 +383,40 @@ and never normalize with statistics computed over the whole history. Then test: 
 earlier feature value changes.
 """),
 ]
+
+MODULE["deeper"].append(("Lazy frames: describing the query before running it", r"""
+pandas runs each line as you write it, so every intermediate DataFrame is built in memory. Polars, and DuckDB through SQL, also offer a
+lazy mode: you describe the whole computation, an optimizer rewrites it, and only then does anything run.
+
+```python
+import polars as pl
+
+daily = (
+    pl.scan_parquet("prices/*.parquet")
+      .sort(["symbol", "date"])
+      .with_columns(ret=pl.col("close").pct_change().over("symbol"))
+      .filter(pl.col("date") >= pl.date(2024, 1, 1))
+      .select("date", "symbol", "ret")
+)
+print(daily.explain())        # the plan, before any data is read
+result = daily.collect()      # now it runs, on all cores
+```
+
+<code>scan_parquet</code> reads nothing yet. The plan shows the optimizer reading only the three columns the query uses, so a fourth
+column such as volume never leaves the disk. It also shows a decision you should be able to explain: the date filter stays after the
+return calculation. Moving it first would make the first return of 2024 null, because the 29 December close would be gone. The optimizer
+only moves a filter where it cannot change the answer, and a window over rows inside each group is a place where it can.
+<code>.over("symbol")</code> works like <code>groupby().transform</code> in pandas.
+
+Reach for a lazy engine when the data is larger than you want in memory, when a pipeline reads many files but few columns, or when a
+groupby is slow on one core. Stay with pandas when the data is small, when other libraries expect pandas objects, or when the team's
+code and tests already depend on pandas behavior. Polars has no index, so code that relies on index alignment must say its join keys
+outright.
+"""))
+
+MODULE["interview"].append(("When would you use Polars or DuckDB instead of pandas for a research job?", r"""
+When the job reads more data than fits comfortably in memory, touches few columns of wide files, or spends its time in groupbys on one
+core. Their lazy plans push column selection and safe filters into the file reader and run on all cores. I would keep pandas for small
+data, for code that other libraries consume as pandas objects, and where the existing tests pin pandas behavior. Before switching, I
+would run both versions on the same input and compare the outputs, because null handling and type rules differ between the libraries.
+"""))

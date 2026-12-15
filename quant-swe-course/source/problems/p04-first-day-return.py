@@ -277,3 +277,10 @@ features such as returns, lags, and rolling windows group by stock. Mixing them 
 else, so name the grouping in the feature's docstring.
 """),
 ]
+
+PROBLEM["interview"].append(('How do you compute returns correctly when a stock has missing days, such as a trading halt?', r"""
+Decide what the return should cover. pct_change on rows gives the move since the last available close, so a return after a five-day halt
+covers five days, which may be right for P&L and wrong for a daily volatility estimate. To get one-day returns, reindex each stock onto the
+trading calendar first, so missing days become NaN and the return after the gap is NaN too. Never forward-fill prices before computing
+returns, since that invents zero returns. Group by stock in both cases so one stock's last price never meets the next stock's first.
+"""))

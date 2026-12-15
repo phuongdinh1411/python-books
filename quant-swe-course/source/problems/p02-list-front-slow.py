@@ -281,3 +281,10 @@ frames in a list and concatenate once, or read the whole folder with one Parquet
 most time in concat and with timing at two sizes.
 """),
 ]
+
+PROBLEM["interview"].append(('You need a FIFO queue of orders that also supports cancelling any order by id. What do you use?', r"""
+A deque of order ids plus a dict from id to order. Enqueue appends to the deque and adds to the dict; cancel deletes from the dict in O(1);
+dequeue pops from the left and skips ids no longer in the dict. That is lazy deletion, and it keeps every operation O(1) amortized. If
+cancels are frequent, the deque fills with dead ids, so compact it when they outnumber live ones. An OrderedDict also works, since it
+removes any key in O(1) and pops the oldest with popitem(last=False).
+"""))

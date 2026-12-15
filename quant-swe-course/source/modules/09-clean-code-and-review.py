@@ -412,3 +412,42 @@ behavior changes in separate commits. Before switching production, run old and n
 it to take several small pull requests rather than one large one.
 """),
 ]
+
+MODULE["deeper"].append(("Log lines that answer the next question", r"""
+Someone reads your log at 3 a.m. with one question: what happened to this order, this file, or this job? A log line helps if it can be
+found by the id they have and if it says what was tried and what came back. Write one event per line, with fields a tool can filter:
+
+```python
+import json, logging
+
+class JsonFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        event = {"ts": self.formatTime(record), "level": record.levelname,
+                 "logger": record.name, "msg": record.getMessage()}
+        event.update(getattr(record, "fields", {}))
+        if record.exc_info:
+            event["error"] = self.formatException(record.exc_info)
+        return json.dumps(event)
+
+log = logging.getLogger("oms")
+log.warning("order rejected", extra={"fields": {
+    "client_order_id": "S7-20240301-0042", "strategy": "S7", "symbol": "AAPL",
+    "reason": "price_band", "limit_cents": 19500, "band_high_cents": 19210, "attempt": 1}})
+```
+
+That line names the order by the id the trader has, gives the reason as a stable code you can count, and includes both numbers that
+made the check fail, so nobody has to rerun the job to see them. The message stays the same for every rejection, which lets you
+search and graph it.
+
+Log an error once, where it is handled. Code that logs and re-raises at every layer prints the same failure five times, and the reader
+cannot tell whether five things broke. Use levels for what someone must do: ERROR when a person must act, WARNING for something handled
+but worth counting, INFO for normal milestones such as "loaded 4,812 rows from vendor file X". Never log secrets, full account numbers,
+or whole payloads by default. And put the run id or request id on every line, so one search finds the whole story.
+"""))
+
+MODULE["interview"].append(("What would you put in the log line for a failed order submission?", r"""
+A stable event name, the ids someone will search by (client order id, strategy, symbol, and the request or run id), the attempt number,
+the stage that failed, a reason code from a fixed list, and the values that caused it, such as the limit price and the band. Write it as
+structured fields, such as JSON, so it can be filtered and counted, and log it once where the error is handled. Leave out credentials and
+full payloads, and set the level by whether a person must act now.
+"""))

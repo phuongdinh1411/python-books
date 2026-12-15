@@ -393,3 +393,42 @@ the caller's p60 or so is already near 10 ms. Reduce fan-out, set back-end targe
 short delay, and set a timeout with a partial answer if the product allows it.
 """),
 ]
+
+MODULE["deeper"].append(("Logging on the hot path", r"""
+Logging causes many of the latency spikes in trading code. It formats a string, takes a lock, and may write to a file,
+and any one of those can stall. On one laptop with CPython 3.15, these lines cost, per call:
+
+```python
+log.info("sent %s", order)       # FileHandler at INFO: about 7.7 µs
+log.debug(f"sent {order}")       # DEBUG disabled, f-string: about 0.45 µs
+log.debug("sent %s", order)      # DEBUG disabled, lazy args: about 0.08 µs
+```
+
+The f-string builds the text before <code>debug</code> can check the level, so even a disabled line costs over five times as much as
+the lazy form. Use <code>%s</code> arguments, or guard expensive messages with <code>log.isEnabledFor(logging.DEBUG)</code>.
+
+A <code>QueueHandler</code> moves the file write to a listener thread, but it measured about 4.5 µs per call, because it formats the
+record before putting it on the queue. For the order path, record raw fields and build the text somewhere else:
+
+```python
+import collections, time
+
+events = collections.deque(maxlen=1_000_000)     # bounded; drops the oldest when full
+
+def on_order_sent(order_id: int, qty: int, px_ticks: int) -> None:
+    events.append((time.time_ns(), order_id, qty, px_ticks))   # about 0.07 µs
+```
+
+A background thread pops tuples and writes formatted lines in large batches. A deque with <code>maxlen</code> drops old
+entries without telling anyone, which suits debugging context and is wrong for an audit trail; for audit records, use a bounded queue,
+count drops, and alarm on them. The writer thread still competes for the GIL, so under a strict latency target, move the writer to a separate process
+and pass it records through a pipe or shared memory. Your numbers will differ by machine, so measure them in your own environment with the same
+timing harness you use for the order path.
+"""))
+
+MODULE["interview"].append(("The order path logs every order with the logging module. What does it cost and what would you change?", r"""
+Each call formats a string, takes the handler's lock, and writes, which costs microseconds on a good day and milliseconds when the disk
+or a lock stalls, and it shows up in the tail. Use lazy %s arguments so disabled levels cost almost nothing. On the hot path, append raw
+fields to a bounded in-memory buffer and let another thread or process format and write them in batches. Count anything dropped, keep
+audit records on a path that cannot drop, and measure the before and after with a latency histogram, not an average.
+"""))

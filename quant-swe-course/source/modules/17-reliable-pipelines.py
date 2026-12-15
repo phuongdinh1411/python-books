@@ -400,3 +400,52 @@ holding their start or publishing a status, rather than letting them run on yest
 vendor, with the arrival times you logged.
 """),
 ]
+
+MODULE["deeper"].append(("Pipelines as graphs: dependencies and partial reruns", r"""
+A nightly pipeline is a graph of tasks, where each task runs when its inputs exist. Orchestrators such as Airflow, Dagster, and Prefect
+store that graph and the state of each task for each date. The graph pays off on a bad night: when one task fails, you rerun that
+task and everything downstream of it, and leave the rest alone.
+
+```python
+from graphlib import TopologicalSorter
+
+deps = {
+    "load_prices": set(),
+    "adjust": {"load_prices"},
+    "features": {"adjust"},
+    "risk": {"adjust"},
+    "report": {"risk"},
+    "publish": {"features", "risk"},
+}
+
+def rerun_plan(deps: dict[str, set[str]], failed: str) -> list[str]:
+    children: dict[str, set[str]] = {t: set() for t in deps}
+    for task, parents in deps.items():
+        for p in parents:
+            children[p].add(task)
+    todo, stack = {failed}, [failed]
+    while stack:
+        for child in children[stack.pop()]:
+            if child not in todo:
+                todo.add(child)
+                stack.append(child)
+    return list(TopologicalSorter({t: deps[t] & todo for t in todo}).static_order())
+
+print(rerun_plan(deps, "risk"))     # ['risk', 'report', 'publish']
+```
+
+<code>features</code> is not in the plan, because nothing it reads changed. That saving only holds if each task writes its output for
+one date, replaces it whole, and reads only its declared inputs. A task that appends, or reads a table that is not in the graph, makes a
+partial rerun unsafe, and the team falls back to rerunning everything.
+
+Start a task when its input partition exists and passes its audit, not at a fixed clock time, and
+give that wait a deadline that pages someone. And run backfills through the same graph, one date per run with a concurrency limit, so
+history is built by the same code and checks as tonight's data.
+"""))
+
+MODULE["interview"].append(("Your nightly pipeline has 40 tasks and one fails at 03:00. How should the rerun work?", r"""
+Fix or retry the failed task, then rerun it and only its downstream tasks for that date, in dependency order, leaving finished upstream
+and sibling tasks alone. That is safe only if every task is idempotent per date: it overwrites its partition, reads declared inputs, and
+publishes after an audit. Downstream consumers should see the previous good version until the rerun publishes. Record the rerun in the
+run history, and if the deadline is at risk, tell the users which outputs will be late.
+"""))

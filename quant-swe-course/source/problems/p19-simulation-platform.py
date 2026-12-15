@@ -283,3 +283,10 @@ bug before release. Release to a small group first, keep the old version selecta
 so any later question can be answered by rerunning the same version.
 """),
 ]
+
+PROBLEM["interview"].append(('Researchers submit 2 million 4-second simulations a day, mostly during working hours. How many cores do you need?', r"""
+Total work is 2 million × 4 s = 8 million core-seconds. Spread over an 8-hour working day of 28,800 seconds, that is about 280 cores busy on
+average. Demand is bursty, with sweeps submitted at once, so plan for a peak of two to three times the average, around 600 to 850 cores, or
+let queues absorb peaks and use cheaper capacity for them. Then check the assumptions: whether results are cached, whether jobs need memory
+that limits packing, and what wait time researchers will accept.
+"""))

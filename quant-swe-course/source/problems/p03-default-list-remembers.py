@@ -284,3 +284,10 @@ imported. Use <code>at=None</code> and set <code>at = datetime.now(timezone.utc)
 can control the time. Ruff's rule B008 flags calls like this in default values, so turn it on in CI.
 """),
 ]
+
+PROBLEM["interview"].append(('Why does a list defined as a class attribute behave like a mutable default argument?', r"""
+A class body runs once, so tags = [] at class level creates one list stored on the class. Every instance that reads self.tags without
+assigning it finds that same list through attribute lookup, and self.tags.append changes it for all of them. Assigning self.tags = ...
+creates an instance attribute and hides the shared one, which makes the bug look intermittent. Create mutable state in __init__, or use
+dataclasses.field(default_factory=list), which the dataclass decorator requires for exactly this reason.
+"""))

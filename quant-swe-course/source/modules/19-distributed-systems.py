@@ -406,3 +406,47 @@ moves only the partitions it takes over, about 1/n of the data. Copy those parti
 ownership in the routing metadata, and replay writes that arrived during the copy. Throttle the copy so normal traffic is not hurt.
 """),
 ]
+
+MODULE["deeper"].append(("Logical clocks: ordering events without trusting wall time", r"""
+Wall clocks on two machines disagree by microseconds at best and by seconds on a bad day, so their timestamps cannot say which event
+came first. A Lamport clock orders events by what could have caused what. Each process keeps a counter. It adds one for every local
+event and stamps every message it sends. A receiver sets its counter to the larger of its own value and the message's stamp, then adds
+one.
+
+```python
+class LamportClock:
+    def __init__(self) -> None:
+        self.time = 0
+
+    def tick(self) -> int:                 # a local event, or just before a send
+        self.time += 1
+        return self.time
+
+    def receive(self, sent_at: int) -> int:
+        self.time = max(self.time, sent_at) + 1
+        return self.time
+
+a, b = LamportClock(), LamportClock()
+t_send = a.tick()            # A sends an order, stamped 1
+b.tick(); b.tick()           # B handles two local events: 1, 2
+t_recv = b.receive(t_send)   # B receives the order: max(2, 1) + 1 = 3
+```
+
+The guarantee runs one way. If event x could have caused event y, through a chain of messages, then x's stamp is smaller than y's. The
+reverse does not hold: B's local event stamped 2 has a larger stamp than A's send stamped 1, yet neither caused the other. Lamport stamps
+give a total order that respects cause, which is enough for a shared log or for breaking ties the same way on every node, where ties are
+broken by process id.
+
+To detect that two events were concurrent, each process keeps a vector with one counter per process. Event x happened before y if every
+entry of x's vector is at most y's and one is smaller; if neither vector dominates, the events were concurrent, which is how some
+leaderless stores detect conflicting writes. Vectors grow with the number of processes, so large systems use other tools. Hybrid
+logical clocks, used by CockroachDB, pair the wall time with a small counter. Their stamps stay close to real time and still respect
+cause. And when one service sequences everything, as a matching engine does, its sequence number is the order and no clock is needed.
+"""))
+
+MODULE["interview"].append(("How do Lamport clocks order events, and what can they not tell you?", r"""
+Each process increments a counter on every event, stamps outgoing messages, and on receipt sets its counter to the maximum of its own and
+the message's stamp plus one. So if one event could have caused another, its stamp is smaller, and ties broken by process id give every
+node the same total order. They cannot tell you that two events were concurrent, since a smaller stamp does not imply cause. For that you
+need vector clocks, and for stamps close to real time, hybrid logical clocks.
+"""))

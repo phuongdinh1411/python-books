@@ -401,3 +401,40 @@ pointer. The research job pinned a snapshot when it started and keeps reading ex
 and it can be rerun later against the same snapshot id, as long as that snapshot has not been expired.
 """),
 ]
+
+MODULE["deeper"].append(("Deleting rows from files that never change", r"""
+Parquet files are immutable, so a table format deletes rows in one of two ways. Copy-on-write rewrites every data file that contains a
+deleted row, without those rows, and commits a snapshot that points at the new files. Reads stay fast, but deleting 10 rows from a
+1 GB file rewrites 1 GB. Merge-on-read writes a small delete file that lists the removed rows, by position or by key, and readers
+apply it while scanning. Deletes are cheap and reads get slower as delete files pile up, until a compaction rewrites the data. In
+Iceberg the choice is a table property, <code>write.delete.mode</code>, set per table from how often you delete against how often you
+read.
+
+A delete is not gone when the statement returns. The old snapshots still point at the old files, so time travel can read the deleted
+rows until those snapshots expire:
+
+```sql
+DELETE FROM research.trades WHERE client_id = 'C042';
+
+CALL catalog.system.expire_snapshots(
+  table => 'research.trades',
+  older_than => TIMESTAMP '2024-06-01 00:00:00');
+
+CALL catalog.system.remove_orphan_files(table => 'research.trades');
+```
+
+Expiry removes data files that no remaining snapshot needs. The orphan cleanup removes files left behind by writes that failed before
+they committed. After both, the rows are gone from this table. They may still sit in a backup, a copy someone exported, or a feature
+built from them. A legal deletion request therefore needs a list of every copy, which is the lineage problem from the pipelines module.
+
+This also sets a trade-off you should state in a design: a long snapshot retention keeps research reproducible, and a short one makes
+deletes final sooner.
+"""))
+
+MODULE["interview"].append(("How do you delete one client's data from an Iceberg table, and when is it gone for good?", r"""
+Run a DELETE, which commits a new snapshot through copy-on-write rewrites or merge-on-read delete files. The rows remain readable through
+older snapshots, so expire snapshots older than the deletion and remove orphan files; only then are the data files gone. Then handle the
+copies outside the table, such as backups, exports, and derived features, using lineage to find them. Point out the conflict with
+reproducibility: keeping snapshots for a year lets researchers rerun old results, but it also delays deletion by a year, so a deletion
+policy may need its own expiry step.
+"""))

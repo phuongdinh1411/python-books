@@ -450,3 +450,38 @@ long blocks others. Add a version column and update with <code>WHERE version = ?
 writers fight over the same rows, such as a hot position, pessimistic locks avoid a storm of retries.
 """),
 ]
+
+MODULE["deeper"].append(("Window functions for time series in SQL", r"""
+Many research questions compare a row with its neighbours: today's close with yesterday's, or a value with its trailing average. Window
+functions answer them in one pass, without a self-join. <code>PARTITION BY</code> restarts the calculation for each stock, and
+<code>ORDER BY</code> inside the window defines "previous".
+
+```sql
+SELECT symbol, day, close_cents,
+       close_cents * 1.0
+         / LAG(close_cents) OVER (PARTITION BY symbol ORDER BY day) - 1 AS ret,
+       AVG(close_cents) OVER (PARTITION BY symbol ORDER BY day
+                              ROWS BETWEEN 19 PRECEDING AND CURRENT ROW) AS avg_20,
+       COUNT(*) OVER (PARTITION BY symbol ORDER BY day
+                      ROWS BETWEEN 19 PRECEDING AND CURRENT ROW) AS n_20
+FROM closes;
+```
+
+On a stock with closes of 10,000, 10,200, and 9,996 cents, <code>ret</code> is NULL, then +2%, then -2%. The first row has no previous
+close, and a NULL is the right answer there. The <code>* 1.0</code> is there because some databases truncate integer division.
+
+<code>ROWS</code> counts rows, while <code>RANGE</code> with an interval counts
+time, so a 20-row window spans more than 20 calendar days whenever a stock missed days. Pick the one your definition means. The first
+19 rows of each stock average fewer than 20 values, so return the count beside the average and treat rows with
+<code>n_20 &lt; 20</code> as missing. And <code>LAG</code> uses the previous row, not the previous trading day, so a stock that was halted
+for a week gets a one-row return that covers a week. Join to a trading calendar first if that matters.
+
+An index on <code>(symbol, day)</code> lets the database read rows already in window order instead of sorting them.
+"""))
+
+MODULE["interview"].append(("Write SQL that gives each stock's daily return from a table of closes. What can go wrong?", r"""
+Use LAG(close) OVER (PARTITION BY symbol ORDER BY day) and divide, multiplying by 1.0 first if the column is an integer. The first row of
+each stock is NULL, which is correct. Problems to raise: LAG follows rows, so a missing day silently turns a two-day move into one return;
+duplicate rows for one day give a zero return and a wrong one; prices must be adjusted for splits or a split looks like a 50% loss; and
+without an index on (symbol, day) the database sorts the whole table.
+"""))

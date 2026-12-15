@@ -274,3 +274,10 @@ each declaring its lookback. A platform-wide delay setting. An automatic perturb
 which data versions each simulation used, so a later fix can find affected results.
 """),
 ]
+
+PROBLEM["interview"].append(('An alpha uses quarterly earnings. Which timestamp do you join on, and why?', r"""
+The time the number became available to you, such as the filing or announcement time plus your vendor's delay, not the end of the fiscal
+quarter it describes. A quarter ending 31 March may be reported in late April and revised later, so joining on the period end gives the
+backtest results weeks before anyone knew them. Use a point-in-time store with the first-available time and later revisions, join with
+available_at <= decision_time, and apply your market's session rules to after-close announcements.
+"""))

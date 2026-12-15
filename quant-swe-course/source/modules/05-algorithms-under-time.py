@@ -460,3 +460,48 @@ If there is time, write a brute force and compare on a few hundred random small 
 where they differ. Say this plan aloud even if you only run part of it, because it shows how you would work on real code.
 """),
 ]
+
+MODULE["deeper"].append(("Union-find for grouping things that are the same", r"""
+Some problems give you pairs that say "these two belong together" and ask for the groups. Vendor A says ticker AAPL is ISIN
+US0378331005, vendor B says CUSIP 037833100 is the same ISIN, and you need every identifier for one company. Union-find, also called a
+disjoint-set structure, answers this with two operations: <code>find</code> returns a group's representative, and <code>union</code>
+merges two groups.
+
+```python
+class UnionFind:
+    def __init__(self):
+        self.parent: dict[str, str] = {}
+        self.size: dict[str, int] = {}
+
+    def find(self, x: str) -> str:
+        self.parent.setdefault(x, x)
+        self.size.setdefault(x, 1)
+        while self.parent[x] != x:
+            self.parent[x] = self.parent[self.parent[x]]   # path halving
+            x = self.parent[x]
+        return x
+
+    def union(self, a: str, b: str) -> None:
+        ra, rb = self.find(a), self.find(b)
+        if ra == rb:
+            return
+        if self.size[ra] < self.size[rb]:
+            ra, rb = rb, ra
+        self.parent[rb] = ra                              # small tree under big
+        self.size[ra] += self.size[rb]
+```
+
+With union by size and path halving, each operation costs close to O(1) amortized, so n links take about O(n). The same structure
+counts connected components, detects a cycle when a union finds both ends already joined, and builds Kruskal's minimum spanning tree.
+
+In an interview, mention the limit that matters in real data: union-find can merge and never split. Tickers get reused, so the same
+ticker can point at two companies ten years apart. A security master therefore stores links with validity dates and rebuilds the
+groups for each date, instead of keeping one structure forever.
+"""))
+
+MODULE["interview"].append(("You get pairs of identifiers that vendors say refer to the same security. How do you group them?", r"""
+Treat each identifier as a node and each pair as an edge, then find connected components with union-find, using union by size and path
+compression, which is close to O(1) per operation. A BFS over an adjacency list also works in O(n + m). Then raise the data problems:
+links are only true over a date range because tickers get reused, so group per date; and one bad link can merge two companies, so
+report groups that contain two different ISINs and send them for review.
+"""))

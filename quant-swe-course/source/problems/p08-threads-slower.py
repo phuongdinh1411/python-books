@@ -268,3 +268,10 @@ overhead per task dominates, which <code>chunksize</code> fixes. Whether the poo
 And whether the work is limited by memory bandwidth or disk, which more processes do not fix.
 """),
 ]
+
+PROBLEM["interview"].append(("Would free-threaded Python have fixed this lesson's slowdown?", r"""
+Probably for the pure-Python loop, since the free-threaded build lets threads run bytecode on several cores at once. But single-threaded
+code runs somewhat slower in that build, any shared object the threads update becomes a point of contention, and every C extension in
+use must support free threading. So measure on that build before switching. On the default build, the dependable fixes are still processes
+for Python CPU work or moving the loop into native code such as NumPy.
+"""))

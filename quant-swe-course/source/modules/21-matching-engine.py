@@ -434,3 +434,49 @@ participant reserve a place in the queue with a small order and grow it later, a
 keeps priority, because it only helps those behind.
 """),
 ]
+
+MODULE["deeper"].append(("Stop orders: orders that wait for a trigger", r"""
+A stop order does not rest in the visible book. A sell stop at 99.50 waits until a trade prints at or below 99.50, then enters as a
+market or limit order. A buy stop waits for a trade at or above its trigger. The engine keeps stops apart from the book and checks them
+after every trade.
+
+```python
+import heapq
+
+class StopBook:
+    def __init__(self) -> None:
+        self.buys: list[tuple[int, int, "Order"]] = []    # lowest trigger on top
+        self.sells: list[tuple[int, int, "Order"]] = []   # highest trigger on top
+
+    def add(self, order: "Order", seq: int) -> None:
+        if order.side == "buy":
+            heapq.heappush(self.buys, (order.trigger, seq, order))
+        else:
+            heapq.heappush(self.sells, (-order.trigger, seq, order))
+
+    def triggered(self, last_price: int) -> list["Order"]:
+        fired = []
+        while self.buys and self.buys[0][0] <= last_price:
+            fired.append(heapq.heappop(self.buys)[2])
+        while self.sells and -self.sells[0][0] >= last_price:
+            fired.append(heapq.heappop(self.sells)[2])
+        return fired
+```
+
+The sequence number in each tuple breaks ties between equal triggers by arrival, and it stops <code>heapq</code> from ever comparing two
+<code>Order</code> objects. Cancels use the lazy deletion from the order book section.
+
+Triggering can cascade. A triggered sell stop becomes a market sell, which trades and can print a lower price,
+which triggers the next stop. The engine processes this cascade in a loop, one triggered order at a time in a fixed order, until no new
+stop fires. The order must be fixed by trigger price and arrival so a replay gives the same fills. A cascade can move the price a long
+way in one burst. That is why venues pair stops with protections such as price bands, limits on how far one order may trade, and short
+trading pauses, and why many brokers turn a stop into a stop limit. Test the cascade directly: put five sell stops one tick apart under
+a thin book, print one trade at the top trigger, and assert the final fills and the order in which the stops fired.
+"""))
+
+MODULE["interview"].append(("How do stop orders fit into a matching engine, and what is a stop cascade?", r"""
+Stops wait outside the book, in two heaps keyed by trigger price, buy stops lowest first and sell stops highest first, with a sequence number
+for ties. After each trade, the engine pops every stop whose trigger the last price reached and submits it as a market or limit order.
+Those orders can trade at new prices and trigger more stops, which is a cascade. Process triggered orders in a deterministic order until
+none remain, so replay matches, and bound the damage with price bands or stop limits. Test it with a stack of stops under a thin book.
+"""))

@@ -384,3 +384,41 @@ and use <code>heapreplace</code> when the new one is bigger. Time is O(n log 100
 tie breaker, and that <code>heapq.nlargest</code> does the same thing for an iterable.
 """),
 ]
+
+MODULE["deeper"].append(("Looking up a value as of a time", r"""
+"What was the price at 10:00?" is one of the most common questions on a research platform. The answer is the last update at or before
+10:00, not the nearest one, because the nearest one may come from the future. With updates sorted by time, <code>bisect_right</code>
+answers it in O(log n):
+
+```python
+from bisect import bisect_right
+
+times = [93000, 94500, 100200, 110000]        # HHMMSS, sorted
+prices = [18712, 18730, 18695, 18760]         # cents
+
+def price_as_of(t: int) -> int:
+    i = bisect_right(times, t) - 1            # last update at or before t
+    if i < 0:
+        raise LookupError(f"no price at or before {t}")
+    return prices[i]
+
+assert price_as_of(100000) == 18730           # 10:02 is in the future
+assert price_as_of(94500) == 18730            # an update exactly at t counts
+```
+
+The choice between <code>bisect_right</code> and <code>bisect_left</code> decides whether an update stamped exactly at t is visible.
+Pick the rule on purpose and write it down, usually <code>available_at <= t</code>. Raise an error before the first update; returning
+the first price would leak a later value into the past.
+
+Keep two parallel lists, or one list of times and an index into arrays, so the search compares integers. A list of
+<code>(time, price)</code> tuples works too but compares tuples. If updates arrive out of order, <code>insort</code> keeps the list
+sorted at O(n) per insert, which is fine for thousands of points and wrong for millions. For many lookups in sorted order, walk both
+lists with two pointers in O(n + m), which is what <code>pandas.merge_asof</code> does.
+"""))
+
+MODULE["interview"].append(("Given sorted price update times, return the price in effect at time t. What edge cases do you raise?", r"""
+Use bisect_right on the times and step back one index, which gives the last update at or before t in O(log n). Edge cases: t before
+the first update, which should raise or return None instead of a future price; an update stamped exactly at t, where you state whether
+it counts; duplicate timestamps, where the last one should win; and a very old last update, where you may want a staleness limit. For
+many queries already sorted by time, a two-pointer merge in O(n + m) beats repeated binary search.
+"""))

@@ -294,3 +294,10 @@ backwards and filter by desk, which reads many entries for other desks. An index
 time order, so the query reads exactly the rows it returns.
 """),
 ]
+
+PROBLEM["interview"].append(('The planner chooses a sequential scan even though a matching index exists. When is that the right choice?', r"""
+When the query reads a large share of the table. An index lookup costs random reads, one per matching row in the worst case, while a
+sequential scan reads pages in order, so past a few percent of the rows the scan is cheaper. It can also be wrong, when statistics are
+stale and the planner overestimates the matches. Compare the estimated and actual row counts in EXPLAIN ANALYZE; if they differ a lot, run
+ANALYZE or raise the statistics target on that column before forcing anything.
+"""))

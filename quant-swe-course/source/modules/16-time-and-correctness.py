@@ -430,3 +430,29 @@ two events closer together than that error have an unknown order. Use a single s
 numbers or a sequencer in your own system, and keep local timestamps for measuring latency within one host.
 """),
 ]
+
+MODULE["deeper"].append(("Storing time as numbers, and where the ranges end", r"""
+Under the hood, most systems store a timestamp as an integer count since 1970-01-01 UTC. The unit decides the range. pandas' default
+<code>datetime64[ns]</code> counts nanoseconds in an int64, which reaches from 1677-09-21 to 2262-04-11. That is wide enough for market
+data and too narrow for one common habit: bitemporal tables often mark an open-ended row with <code>valid_to = 9999-12-31</code>.
+
+pandas 3 parses that string to a microsecond column, which has room for year 9999. Code that forces nanoseconds, such as
+<code>astype("datetime64[ns]")</code>, raises <code>OutOfBoundsDatetime</code>, and older pandas versions raised it on plain parsing.
+Mixing a microsecond column with a nanosecond one in a join can also fail or convert in ways that surprise you. Pick one unit per
+dataset, write it in the schema, and use NULL for "no end" if your tools allow it.
+
+Floats are a worse choice. Epoch seconds today are about 1.7 × 10^9, and a float64 at that size has a spacing of about 2.4 × 10^-7
+seconds, so float seconds cannot hold nanoseconds at all and drift at the microsecond level. Exchange feeds send nanoseconds, so store
+them as int64 nanoseconds, or as a timestamp type with nanosecond unit in Parquet.
+
+Python's <code>datetime</code> holds microseconds, so converting a nanosecond timestamp to a <code>datetime</code> drops the last three
+digits. Two events 400 ns apart become equal, and a sort by that field may reorder them. Keep the integer, or keep a sequence number
+next to the timestamp, wherever order inside one microsecond matters.
+"""))
+
+MODULE["interview"].append(("A vendor file uses 9999-12-31 for rows with no end date. What can break when you load it?", r"""
+Any step that stores the column as nanoseconds in int64, such as pandas datetime64[ns], overflows, because that type ends in April 2262;
+the load raises OutOfBoundsDatetime or, in some tools, wraps to a wrong date. pandas 3 parses it to microseconds, but a later cast or a
+join with a nanosecond column can still fail. Choose one unit for the dataset, map the sentinel to NULL or to a documented maximum, and
+add a load test with that exact row so a library upgrade cannot change the behavior silently.
+"""))

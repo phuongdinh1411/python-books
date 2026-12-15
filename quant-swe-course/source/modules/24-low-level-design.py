@@ -485,3 +485,59 @@ Subclassing the scheduler for each policy multiplies classes when a second axis 
 rule.
 """),
 ]
+
+MODULE["deeper"].append(("A task scheduler with a heap and an injected clock", r"""
+"Design a scheduler that runs jobs at given times and supports cancel" is a common low-level design prompt, and it tests whether you
+pick the right structure and keep time out of the logic. A min-heap ordered by run time gives the next job in O(1) and inserts in
+O(log n). Cancel by removing the job from a dict and leaving its heap entry to be skipped later, the same lazy deletion used for order
+books.
+
+```python
+import heapq, itertools
+from typing import Callable
+
+class Scheduler:
+    def __init__(self, clock: Callable[[], float]):
+        self.clock = clock
+        self.heap: list[tuple[float, int]] = []
+        self.jobs: dict[int, Callable[[], None]] = {}
+        self.ids = itertools.count()
+
+    def schedule(self, at: float, fn: Callable[[], None]) -> int:
+        job_id = next(self.ids)            # also breaks ties: first in, first run
+        self.jobs[job_id] = fn
+        heapq.heappush(self.heap, (at, job_id))
+        return job_id
+
+    def cancel(self, job_id: int) -> bool:
+        return self.jobs.pop(job_id, None) is not None
+
+    def run_due(self) -> int:
+        now, ran = self.clock(), 0
+        while self.heap and self.heap[0][0] <= now:
+            _, job_id = heapq.heappop(self.heap)
+            fn = self.jobs.pop(job_id, None)
+            if fn is None:
+                continue                   # cancelled earlier
+            fn()
+            ran += 1
+        return ran
+```
+
+Because the clock is a parameter, a test passes a function that returns a number it controls, sets it to 10, calls
+<code>run_due</code>, and checks which jobs ran, with no sleeping. The job id doubles as a tie-breaker, so two jobs at the same time run
+in the order they were scheduled, and the heap never compares functions.
+
+Then extend it the way an interviewer will push. A thread that runs the loop waits on a <code>threading.Condition</code> until the next
+job's time, and <code>schedule</code> notifies it when a new job is earlier than the current head. A job that raises must not kill the
+loop, so catch, log, and continue. A slow job delays every job behind it, so hand jobs to a worker pool and keep the loop for timing
+only. Recurring jobs schedule their next run from the planned time, not from when they finished, so they do not drift. And many
+cancelled entries can bloat the heap, so rebuild it when dead entries outnumber live ones.
+"""))
+
+MODULE["interview"].append(("Design a scheduler that runs jobs at given times and supports cancel. What structures and what tests?", r"""
+A min-heap of (run_time, job_id) and a dict from job_id to job. Schedule pushes in O(log n); run_due pops while the head is due; cancel
+removes from the dict and the stale heap entry is skipped when popped. Inject the clock so tests set the time instead of sleeping, and
+test ordering, ties, cancel before and after due time, and a job that raises. Then cover the threaded version: a condition variable woken
+when an earlier job arrives, a worker pool so slow jobs do not delay others, and recurring jobs scheduled from planned time.
+"""))

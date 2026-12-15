@@ -389,3 +389,43 @@ scale 10^-4 is safe with room to spare, while 10^-6 is not. Say that NumPy wraps
 check on the largest product.
 """),
 ]
+
+MODULE["deeper"].append(("Exact ratios for splits and adjustment factors", r"""
+Corporate actions arrive as ratios: a 3-for-2 split, a 1-for-10 reverse split, a rights issue. Researchers want history on today's
+basis, so the platform multiplies old prices by a cumulative adjustment factor, the product of every ratio since that date. Store those
+ratios as floats and the round trips stop being exact:
+
+```python
+>>> 100.0 * (2 / 3) * (3 / 2)
+99.99999999999999
+```
+
+That is a 3-for-2 split followed by a 2-for-3 reverse split, which should leave the price unchanged. The error is tiny, but it breaks
+equality checks, makes "unadjust then readjust" change prices, and shows up as a diff in the reconciliation that someone has to explain.
+
+Store each ratio as two integers, a numerator and a denominator, and compute factors with <code>fractions.Fraction</code>, which keeps
+them exact:
+
+```python
+from fractions import Fraction
+
+factor = Fraction(2, 3) * Fraction(3, 2)
+assert factor == 1
+
+price_ticks = 10_013                         # $100.13 in cents
+adjusted = Fraction(price_ticks) * Fraction(1, 3)
+print(adjusted)                              # 10013/3, exact
+```
+
+Keep the factor exact through the whole chain and round only once, when you produce the number a person or a model reads. Then decide
+and document that rounding rule, such as half-even to the price's tick. Fractions are slow in loops, so for a vectorized adjustment
+over millions of rows, store the cumulative factor per stock and date as an exact pair. Then convert each factor to float once, at the
+last step, so the error is one rounding instead of twenty.
+"""))
+
+MODULE["interview"].append(("How would you store split ratios so that a chain of twenty corporate actions stays exact?", r"""
+Store each ratio as an integer numerator and denominator, never as a float, and compute cumulative factors with exact rational
+arithmetic, such as Python's Fraction or integer multiplication followed by reducing with gcd. Keep the exact factor in the table and
+convert to float only when applying it to a column of prices. A float such as 2/3 is rounded on entry, so a chain of factors can drift,
+and 100.0 × (2/3) × (3/2) already gives 99.99999999999999. Exact factors also make the adjustment reversible, which reconciliation needs.
+"""))

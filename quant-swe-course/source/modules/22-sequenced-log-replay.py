@@ -396,3 +396,30 @@ at exactly that point, so one bad message takes down the whole system and recove
 keeps all replicas in the same state and gives the client a reason code.
 """),
 ]
+
+MODULE["deeper"].append(("Replaying an old log with new code", r"""
+Replay is exact only if the same code processes the same log. The day you fix a bug in the matching logic, last month's log, replayed
+through the new engine, produces different fills from the ones clients received. Whether that is right depends on why you are
+replaying.
+
+For recovery and for a standby that must match the primary, the replaying code must behave exactly like the code that wrote the
+state. So each snapshot and each log segment records the engine version that produced it, and a node refuses to apply a log written
+by a version it does not match. Upgrades happen at a boundary, usually between sessions: the old version finishes the day and writes a
+snapshot, and the new version starts the next day from that snapshot. A standby running new code beside an old primary in the middle of
+the day is the setup in which the two copies drift apart.
+
+For investigation, replaying old logs through new code is a good test of a fix. Run yesterday's log through both versions and compare the
+outputs event by event. Every difference should be an instance of the bug you fixed. A difference anywhere else is a change you did not
+mean to make. Label these runs as what-if results and keep them out of the official record. The official record is what the engine
+sent at the time, and the log is the proof of it.
+
+The same rule covers configuration. Tick sizes, price bands, and symbol lists that change by date must come from the log or from a
+versioned file named in the snapshot. If they come from today's config file, a replay of last March applies this year's rules.
+"""))
+
+MODULE["interview"].append(("You fixed a bug in the engine. Should replaying last month's log use the old code or the new code?", r"""
+For recovery or rebuilding the official state, the old code, because the record must match what clients were sent; snapshots and logs
+should carry the engine version so a mismatch is refused. For checking the fix, replay through both versions and diff the outputs: every
+difference should be a case of the bug, and anything else is an unintended change. Roll the new version out at a session boundary from a
+snapshot, and version date-dependent configuration with the log so replays use the rules that applied then.
+"""))

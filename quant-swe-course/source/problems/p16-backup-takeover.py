@@ -279,3 +279,10 @@ any acknowledgement. The recovery time objective is how long takeover may take, 
 the backup must reach, and pushes toward a hot standby that is already caught up.
 """),
 ]
+
+PROBLEM["interview"].append(('How long should a backup wait before deciding the primary is dead?', r"""
+Long enough that a pause, such as a garbage collection, a network blip, or a slow disk, does not trigger a false failover, and short enough
+to meet the recovery time target. Measure the longest normal heartbeat gap and set the timeout a few times above it, for example 1 to 3
+seconds when heartbeats arrive every 100 ms. Whatever the value, assume it will sometimes be wrong, so the takeover must fence the old
+primary with a higher epoch. Then a primary that is slow but still alive cannot keep accepting orders.
+"""))

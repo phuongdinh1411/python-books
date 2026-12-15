@@ -403,3 +403,46 @@ fill was booked to another account, which would show as an opposite break elsewh
 adjust either side until you know the cause, and record the cause so you can add a check that catches it next time.
 """),
 ]
+
+MODULE["deeper"].append(("Returns when money moves in and out", r"""
+A strategy's capital changes: a team adds funds after a good quarter, or risk cuts the allocation. A return over a period with a cash
+flow inside it has two honest answers, and they measure different things.
+
+Take a month. The book starts at $100. It loses 10% in the first half, to $90. Then $90 of new capital arrives, so the book holds
+$180, and it gains 5% in the second half, ending at $189.
+
+The time-weighted return links the returns of the sub-periods between cash flows: 0.90 × 1.05 - 1 = -5.5%. It ignores how much money
+was in the book, so it measures the strategy's decisions. Compare strategies and managers with this one.
+
+The money-weighted return asks what return on the money invested explains the ending value. You put in $190 and have $189, so you lost
+$1. The Modified Dietz shortcut divides the gain by the average capital, here $100 + $90 × 0.5 = $145, which gives -1 / 145 = -0.69%. The
+exact internal rate of return gives almost the same figure. It is much smaller than -5.5% because most of the money arrived after the
+loss. Use it to describe what the capital as a whole earned.
+
+```python
+def time_weighted(sub_period_returns: list[float]) -> float:
+    growth = 1.0
+    for r in sub_period_returns:
+        growth *= 1 + r
+    return growth - 1
+
+def modified_dietz(start: float, end: float, flows: list[tuple[float, float]]) -> float:
+    # flows: (amount, fraction of the period still left when it arrived)
+    gain = end - start - sum(amount for amount, _ in flows)
+    capital = start + sum(amount * left for amount, left in flows)
+    return gain / capital
+
+assert round(time_weighted([-0.10, 0.05]), 4) == -0.055
+assert round(modified_dietz(100, 189, [(90, 0.5)]), 4) == -0.0069
+```
+
+For the time-weighted version you need the book's value at every cash flow, so the P&L system must mark the book at the moment
+capital moves as well as at the close.
+"""))
+
+MODULE["interview"].append(("A strategy's capital doubled halfway through a losing month. Which return do you report, and why?", r"""
+It depends on the question. To judge the strategy, report the time-weighted return: compound the return before the inflow with the
+return after it, so the size of the inflow does not matter. To describe what the capital earned, report the money-weighted return,
+for example Modified Dietz, which weights each dollar by how long it was invested. In this case the money-weighted loss is smaller,
+because most of the capital arrived after the loss. Say which one you report and why, because they can differ by several points.
+"""))

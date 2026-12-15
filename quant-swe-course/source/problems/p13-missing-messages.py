@@ -270,3 +270,10 @@ fast enough. A bigger buffer absorbs short bursts, but a reader that is slower o
 the read loop and move work off it.
 """),
 ]
+
+PROBLEM["interview"].append(('Why not switch the market data feed to TCP so nothing is ever lost?', r"""
+TCP turns loss into delay. One lost packet holds back every message behind it until the retransmit arrives, which can be many
+milliseconds, and a slow subscriber makes the sender buffer for it. For a feed sent to thousands of subscribers, multicast UDP sends each
+packet once and keeps every subscriber equally current. So exchanges keep UDP and add sequence numbers, A and B lines, and a retransmit or
+snapshot service for gaps. TCP is used for the recovery channel, where reliability matters more than delay.
+"""))

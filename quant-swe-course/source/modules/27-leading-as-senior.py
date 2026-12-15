@@ -361,7 +361,7 @@ applied it on a later project.
     ("How do you decide between a research team's urgent request and a reliability project already in progress?", r"""
 Put both in the same terms: cost of delay for the request, such as researcher-days blocked, and the risk carried by pausing reliability
 work, such as incident probability and impact. Check whether the request can be met at lower scope or by someone else. Make the
-trade-off visible to both stakeholders and your manager rather than deciding quietly. Protect a fixed share of capacity for reliability
+trade-off visible to both stakeholders and your manager instead of deciding it alone. Protect a fixed share of capacity for reliability
 so this is not decided from scratch each time, and give a dated plan for whatever you defer.
 """),
     ("A strong engineer on your team keeps shipping without tests and argues it slows them down. What do you do?", r"""
@@ -371,3 +371,30 @@ any change to money or data paths, and make it easier to meet by fixing slow too
 If it continues, escalate with your manager, because the team's standard has to apply to everyone.
 """),
 ]
+
+MODULE["deeper"].append(("Your first ninety days", r"""
+Senior hires are judged early on whether they learn the system before changing it. A plan with three stages works well, and saying it
+in an interview shows you have done this before.
+
+In the first month, learn how the work flows. Get a local build running and ship one small change through the full path, from review
+to deploy, so you find the slow and fragile steps yourself. Read the last few incident reviews, which show where the system
+hurts. Meet the researchers and traders who use your team's work and ask each one what they wait for and what they no longer trust.
+Write down what surprises you, because after six weeks you will stop noticing it.
+
+In the second month, take on a problem the team already knows about and finish it. Pick one with a clear measure, such as a nightly job
+that misses its deadline twice a week, or a test suite that fails one run in twenty. Agree the measure with your manager before you
+start, and report it after.
+
+In the third month, propose something larger, built from what you learned: the two or three problems you heard from several users, with
+numbers where you have them. Present options with their costs, ask for the decision you need, and name what you would stop doing to
+make room. By then you also know who decides what, so you can bring the proposal to the right people.
+
+Throughout, take on-call shifts as soon as you are allowed, because a page shows you how the system fails and who you call when it does.
+"""))
+
+MODULE["interview"].append(("What would you do in your first three months on our research platform team?", r"""
+First month: get a change through the full build and deploy path, read recent incident reviews, and meet the researchers who use the
+platform to learn what they wait for and what they distrust. Second month: finish one known problem with a clear measure agreed with my
+manager, such as a job that misses its deadline. Third month: propose a larger improvement based on what several users reported, with
+options, costs, and what we would stop doing. I would also join on-call early, because it shows where the system fails.
+"""))

@@ -384,3 +384,43 @@ which peer it is waiting on. Capture the evidence before restarting, then fix th
 problem, and add the timeout everywhere that call pattern appears.
 """),
 ]
+
+MODULE["deeper"].append(("When two runs disagree in the last digits", r"""
+The same backtest gives a Sharpe of 1.2731 on your laptop and 1.2729 on the cluster. Nothing crashed, so most people shrug, but a
+platform that cannot repeat its own numbers cannot tell a real change from noise. Floating-point addition is not associative, so
+anything that changes the order of a sum changes the last digits:
+
+```python
+import random, math
+
+random.seed(7)
+xs = [random.uniform(-1e6, 1e6) for _ in range(100_000)]
+
+def loop_sum(values):
+    total = 0.0
+    for v in values:
+        total += v
+    return total
+
+print(loop_sum(xs) - loop_sum(sorted(xs)))    # about 6.5e-05, not zero
+print(math.fsum(xs) - math.fsum(sorted(xs)))  # 0.0, exactly rounded
+```
+
+The usual sources of a changed order are a parallel reduction that splits work differently on more cores, a BLAS library that picks a
+different kernel or thread count, a groupby whose output order changed between library versions, and iteration over a set of strings.
+String hashes are randomized per process, so <code>for s in symbols_set</code> visits symbols in a different order on each run unless
+<code>PYTHONHASHSEED</code> is fixed. Less often it is a float32 column somewhere, or a different library version with a new algorithm.
+
+Treat it like any other bug. Save the intermediate outputs of each stage on both machines and find the first stage where they differ.
+Then pin one thing at a time: sort before reducing, set <code>OMP_NUM_THREADS=1</code> and the BLAS thread count, fix the hash seed,
+and pin library versions in a lock file. Decide which numbers must match exactly, such as positions, share counts, and fills in
+integer ticks, and which may differ within a stated tolerance, such as a correlation to 1e-9. Write both rules into the regression tests.
+"""))
+
+MODULE["interview"].append(("The same backtest gives slightly different P&L on a laptop and on the cluster. How do you track it down?", r"""
+First decide whether it matters: integer quantities and fills must match exactly, while float analytics may differ within a tolerance.
+To find the cause, dump each stage's output on both machines and compare them to find the first stage that differs. Common causes are
+summation order changed by parallelism or thread count, BLAS kernels, set iteration over strings with randomized hashes, and different
+library versions. Fix the order where it matters, for example by sorting before a reduction or using math.fsum, pin thread counts and
+versions, and add a test that compares against a stored result.
+"""))

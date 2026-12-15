@@ -283,3 +283,10 @@ tolerance, after sorting. Report keys missing on either side separately from val
 ends and holidays, and in shadow mode on live data before switching.
 """),
 ]
+
+PROBLEM["interview"].append(('Your differential test passes on thousands of random inputs, but production still finds a mismatch. Why?', r"""
+The random inputs did not look like production. Uniform random data rarely produces ties, duplicates, empty groups, NaN, huge values, or
+the long sorted runs real data has, and those are where fast versions take shortcuts. Fix the generator: add the edge cases on purpose,
+draw sizes and values from distributions seen in production, and include inputs captured from real runs. Then add the failing production
+case as a fixed regression test. Hypothesis helps, because it tries boundary values first and shrinks a failure to a small example.
+"""))

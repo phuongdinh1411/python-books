@@ -405,3 +405,45 @@ sent exactly once when a limit is breached, or that a retry stops after three at
 outcome and survives refactors. Either way, inject the dependency so the test does not need to patch module internals.
 """),
 ]
+
+MODULE["deeper"].append(("Testing code that threads share", r"""
+A race only shows up when a thread switch lands at the wrong moment. CPython switches threads at a few points, so a stress test can run
+for a long time without one landing there. This class loses updates in principle:
+
+```python
+import threading
+
+class Position:
+    def __init__(self, pause=lambda: None):
+        self.qty = 0
+        self.lock = threading.Lock()
+        self._pause = pause                  # a seam for tests, a no-op in production
+
+    def add_unsafe(self, n: int) -> None:
+        current = self.qty
+        self._pause()
+        self.qty = current + n
+
+    def add(self, n: int) -> None:
+        with self.lock:
+            self.qty += n
+```
+
+Eight threads that each call <code>add_unsafe(1)</code> 20,000 times, started together with a <code>threading.Barrier</code>, still gave the
+right total of 160,000 on CPython 3.12 to 3.15 when tested, even with <code>sys.setswitchinterval(1e-6)</code>. With
+<code>pause=lambda: time.sleep(0)</code>, which gives up the GIL between the read and the write, 8 threads of 2,000 calls ended at about
+2,100 instead of 16,000. The locked <code>add</code> was exact either way.
+
+So a good concurrency test widens the race window on purpose, through a seam like <code>pause</code> or by
+patching a call inside the critical section. It starts all threads at the same moment with a barrier, so they overlap, and it checks an
+invariant at the end, such as the total, instead of a sequence of events. For logic you can separate from threads, test the logic on
+one thread and keep the threaded part thin. Then remove the lock and run the test again: if it still passes, it cannot catch the bug.
+"""))
+
+MODULE["interview"].append(("How would you test that a class is thread-safe?", r"""
+First find the invariant, such as "the position equals the sum of all fills". Then start many threads together with a barrier, have each
+call the methods many times, and check the invariant at the end. Because CPython rarely switches threads inside a short critical section,
+widen the window on purpose with a test seam that sleeps or yields between the read and the write, and check that the test fails without
+the lock. Run the test under free-threaded Python too if you ship on it, and keep the shared surface small so most logic can be tested
+on one thread.
+"""))
