@@ -12,8 +12,8 @@ COURSE = {
         "build the software fundamentals a quant firm relies on and interviews "
         "for: exact numbers, the right data structures, Python internals, "
         "concurrency, networks, databases, data that never leaks the future, "
-        "and the matching, low-latency, and design work that senior and lead "
-        "rounds probe."
+        "the APIs, pipelines, observability, and delivery practices a data "
+        "platform runs on, and the design work that senior and lead rounds probe."
     ),
     "bigQuestion": (
         "How do you build software that turns market data into decisions "
@@ -130,6 +130,28 @@ TRACKS = [
              ["incident command", "RFC", "STAR story"]),
         ],
     },
+    {
+        "id": "platform",
+        "title": "Track 4: Data platform engineering",
+        "blurb": "APIs, observability and incident analysis, large-scale batch processing, caching and service boundaries, and shipping software safely",
+        "modules": [
+            ("28-api-design", "Designing REST and gRPC APIs",
+             "design APIs other teams can page, retry, and keep using after you change them",
+             ["backward compatibility", "idempotency key", "cursor pagination"]),
+            ("29-observability", "Observability and root-cause analysis",
+             "find where time and errors go with metrics, logs, and traces, and set targets users feel",
+             ["distributed tracing", "SLO", "error budget"]),
+            ("30-batch-at-scale", "Large-scale batch processing and data modelling",
+             "run Spark-style jobs without skew and model data as facts and dimensions",
+             ["shuffle", "data skew", "star schema"]),
+            ("31-caching-and-services", "Caching, service boundaries, and events",
+             "pick a caching strategy that stays correct and split services by data ownership",
+             ["cache-aside", "cache stampede", "event-driven"]),
+            ("32-shipping-software", "Shipping software: CI/CD, containers, and AI agents",
+             "build repeatably, gate every change, deploy reversibly, and use coding agents safely",
+             ["lock file", "canary release", "expand and contract"]),
+        ],
+    },
 ]
 
 PROBLEM_TRACKS = [
@@ -169,6 +191,15 @@ PROBLEM_TRACKS = [
             ("p18-shared-rate-limiter", "How would you build a rate limiter that many services share?", "hard"),
             ("p19-simulation-platform", "How would you design a simulation platform for thousands of researchers?", "capstone"),
             ("p20-stale-prices-shipped", "A dataset shipped yesterday's prices as today's. What do you do in the first hour?", "capstone"),
+        ],
+    },
+    {
+        "id": "p-platform",
+        "title": "Problems 4: Data platform",
+        "problems": [
+            ("p21-rename-broke-jobs", "Why did a one-word rename in our API break eleven jobs our tests never saw?", "working"),
+            ("p22-which-call-is-slow", "The report endpoint takes four seconds. Which of its six calls is slow?", "hard"),
+            ("p23-one-task-runs-for-an-hour", "Why does one task of my Spark job run for an hour while the other 199 finish in a minute?", "hard"),
         ],
     },
 ]

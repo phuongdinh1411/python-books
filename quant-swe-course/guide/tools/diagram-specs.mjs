@@ -988,6 +988,185 @@ export const SPECS = {
     ],
     "caption": "Separate \"I decided\" from \"we shipped\", and give every number a baseline and a period."
   },
+  "28-api-design": {
+    "archetype": "matrix",
+    "title": "Which API changes break old clients",
+    "rows": [
+      "Add optional field",
+      "Rename a field",
+      "Change int to string",
+      "Reuse a proto tag"
+    ],
+    "cols": [
+      "REST + JSON",
+      "gRPC + proto"
+    ],
+    "cells": [
+      [
+        "safe",
+        "safe"
+      ],
+      [
+        "breaks",
+        "code breaks"
+      ],
+      [
+        "breaks",
+        "breaks"
+      ],
+      [
+        "n/a",
+        "bad data"
+      ]
+    ],
+    "rowTitle": "Change",
+    "colTitle": "Effect on a client built last year",
+    "caption": "Treat every field you ship as a promise. Add new fields; never repurpose old ones."
+  },
+  "29-observability": {
+    "archetype": "sequence",
+    "title": "One traced request, 1,840 ms end to end",
+    "actors": [
+      "Gateway",
+      "Catalog",
+      "Postgres",
+      "Object store"
+    ],
+    "messages": [
+      {
+        "from": 0,
+        "to": 1,
+        "label": "GET snapshot (trace 9c1e)"
+      },
+      {
+        "from": 1,
+        "to": 2,
+        "label": "query: 12 ms"
+      },
+      {
+        "from": 1,
+        "to": 3,
+        "label": "list files: 1,790 ms"
+      },
+      {
+        "from": 1,
+        "to": 0,
+        "label": "200 OK"
+      }
+    ],
+    "caption": "The database looked guilty; the trace shows the time went to listing 40,000 small files."
+  },
+  "30-batch-at-scale": {
+    "archetype": "barsToValue",
+    "title": "200 tasks, one stage, one hot key",
+    "barsTitle": "task durations (a few of 200)",
+    "bars": [
+      0.05,
+      0.06,
+      0.05,
+      0.07,
+      0.95
+    ],
+    "value": "stage time 58 min",
+    "valueSub": "set by the slowest task",
+    "notes": [
+      "Even split: about 1.4 min per task",
+      "Salting the hot key spreads it over 20 tasks"
+    ],
+    "caption": "Look at the task duration spread before adding executors; more executors cannot split one task."
+  },
+  "31-caching-and-services": {
+    "archetype": "topology",
+    "title": "One owner, many copies",
+    "nodes": [
+      {
+        "id": "api",
+        "label": "API service",
+        "col": 0,
+        "row": 0
+      },
+      {
+        "id": "cache",
+        "label": "Redis cache",
+        "col": 1,
+        "row": 0
+      },
+      {
+        "id": "ref",
+        "label": "Ref data service",
+        "col": 0,
+        "row": 2
+      },
+      {
+        "id": "pg",
+        "label": "PostgreSQL",
+        "col": 1,
+        "row": 2
+      },
+      {
+        "id": "bus",
+        "label": "Kafka: changes",
+        "col": 2,
+        "row": 1
+      },
+      {
+        "id": "idx",
+        "label": "Search index",
+        "col": 2,
+        "row": 2
+      }
+    ],
+    "edges": [
+      {
+        "from": "api",
+        "to": "cache"
+      },
+      {
+        "from": "api",
+        "to": "ref"
+      },
+      {
+        "from": "ref",
+        "to": "pg"
+      },
+      {
+        "from": "ref",
+        "to": "bus"
+      },
+      {
+        "from": "bus",
+        "to": "cache"
+      },
+      {
+        "from": "bus",
+        "to": "idx"
+      }
+    ],
+    "caption": "Writes go to the owner only. Every copy learns of a change from its event."
+  },
+  "32-shipping-software": {
+    "archetype": "pipeline",
+    "title": "From commit to production",
+    "boxes": [
+      {
+        "label": "Checks",
+        "sub": "ruff, mypy, 90 s"
+      },
+      {
+        "label": "Tests",
+        "sub": "pytest, 4 min"
+      },
+      {
+        "label": "Image",
+        "sub": "locked deps, tagged"
+      },
+      {
+        "label": "Canary",
+        "sub": "5%, watch SLO"
+      }
+    ],
+    "caption": "Fast checks first. The canary compares error rate and latency with the old version before the rest of traffic moves."
+  },
   "p01-float-position-report": {
     "archetype": "barsToValue",
     "title": "Why 0.1 + 0.1 + 0.1 - 0.3 is not zero",
@@ -1684,5 +1863,103 @@ export const SPECS = {
       }
     ],
     "caption": "The loader's code was read only after downstream use had been paused."
+  },
+  "p21-rename-broke-jobs": {
+    "archetype": "sequence",
+    "title": "A rename caught before merge",
+    "actors": [
+      "Pull request",
+      "CI check",
+      "Released"
+    ],
+    "messages": [
+      {
+        "from": 0,
+        "to": 1,
+        "label": "rename as_of"
+      },
+      {
+        "from": 1,
+        "to": 2,
+        "label": "diff against v1.8"
+      },
+      {
+        "from": 2,
+        "to": 1,
+        "label": "as_of removed"
+      },
+      {
+        "from": 1,
+        "to": 0,
+        "label": "fail: add, do not rename"
+      }
+    ],
+    "caption": "Adding snapshot_time next to as_of passes the same check."
+  },
+  "p22-which-call-is-slow": {
+    "archetype": "scorecard",
+    "title": "Where the 3,988 ms went",
+    "rows": [
+      {
+        "label": "Fan-out calls",
+        "score": 3350,
+        "max": 3988
+      },
+      {
+        "label": "Positions",
+        "score": 400,
+        "max": 3988
+      },
+      {
+        "label": "Limits",
+        "score": 200,
+        "max": 3988
+      },
+      {
+        "label": "Auth",
+        "score": 30,
+        "max": 3988
+      },
+      {
+        "label": "Database write",
+        "score": 8,
+        "max": 3988
+      }
+    ],
+    "caption": "Milliseconds per step of one slow request. The busiest service, PostgreSQL, has the shortest bar."
+  },
+  "p23-one-task-runs-for-an-hour": {
+    "archetype": "matrix",
+    "title": "Three ways to run the slow join",
+    "rows": [
+      "Now, 200 cores",
+      "400 cores",
+      "Broadcast, 200 cores"
+    ],
+    "cols": [
+      "Largest task",
+      "Median task",
+      "Stage time"
+    ],
+    "cells": [
+      [
+        "607M rows",
+        "7M rows",
+        "58 min"
+      ],
+      [
+        "604M rows",
+        "3.5M rows",
+        "about 57 min"
+      ],
+      [
+        "10M rows",
+        "10M rows",
+        "under 1 min"
+      ]
+    ],
+    "rowTitle": "Setup",
+    "colTitle": "Join stage of the nightly volume job",
+    "caption": "Read the largest and median task together before you change the cluster size."
   }
 };

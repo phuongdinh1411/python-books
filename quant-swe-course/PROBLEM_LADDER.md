@@ -422,3 +422,66 @@ source file are still in preparation and appear under Planned.
   changed_assumption: "The platform exists and something has gone wrong in production; the task now is to lead the response and prevent a repeat."
   modules: ["27-leading-as-senior", "17-reliable-pipelines"]
 ```
+
+## p21-rename-broke-jobs: Why did a one-word rename in our API break eleven jobs our tests never saw?
+
+```yaml
+- id: p21-rename-broke-jobs
+  title: "Why did a one-word rename in our API break eleven jobs our tests never saw?"
+  track: "Problems 4: Data platform"
+  difficulty: working
+  learner_need: "Change an API that other teams depend on without breaking clients you cannot see, and catch unsafe changes before they merge."
+  starting_intuition: "If every test passes and the field has a better name, the change is safe to ship."
+  prerequisite_check: "You can read a JSON response and a small Python client that parses it."
+  hidden_concepts: ["clients you cannot see", "tests that only check the new code", "adding instead of replacing"]
+  expert_terms_introduced: ["backward compatibility", "consumer-driven contract"]
+  artifact: "A schema check in CI that fails on removed or renamed fields, plus a migration plan that ships the rename without breaking any client."
+  safety_level: normal
+  unsafe_boundary: ""
+  safe_redirect: ""
+  extends_from: "p20-stale-prices-shipped"
+  changed_assumption: "The data is right now; the change that hurt people is to the shape of the API that serves it."
+  modules: ["28-api-design", "08-testing-money-code"]
+```
+
+## p22-which-call-is-slow: The report endpoint takes four seconds. Which of its six calls is slow?
+
+```yaml
+- id: p22-which-call-is-slow
+  title: "The report endpoint takes four seconds. Which of its six calls is slow?"
+  track: "Problems 4: Data platform"
+  difficulty: hard
+  learner_need: "Find which of many downstream calls makes a request slow, using evidence from one request instead of guesses from averages."
+  starting_intuition: "The service that looks busiest on the dashboards, usually the database, is the one making requests slow."
+  prerequisite_check: "You know that one API request can call other services and a database, and you can add up a few durations."
+  hidden_concepts: ["one request's timeline", "calls that run in parallel", "the chain of waits that sets the total"]
+  expert_terms_introduced: ["distributed trace", "critical path"]
+  artifact: "A timeline of one slow request with each call's start and duration, the chain of calls that sets the total, and the fix that shortens it, with before and after numbers."
+  safety_level: normal
+  unsafe_boundary: ""
+  safe_redirect: ""
+  extends_from: "p21-rename-broke-jobs"
+  changed_assumption: "The API's shape is stable; the question now is why one endpoint is slow when every service it calls looks healthy."
+  modules: ["29-observability", "10-debugging-and-profiling"]
+```
+
+## p23-one-task-runs-for-an-hour: Why does one task of my Spark job run for an hour while the other 199 finish in a minute?
+
+```yaml
+- id: p23-one-task-runs-for-an-hour
+  title: "Why does one task of my Spark job run for an hour while the other 199 finish in a minute?"
+  track: "Problems 4: Data platform"
+  difficulty: hard
+  learner_need: "Diagnose a distributed batch job where one task runs far longer than the rest, and fix the data layout instead of buying more machines."
+  starting_intuition: "A big job that got slow needs more machines, because the work will spread across them."
+  prerequisite_check: "You know that a distributed job splits rows across many workers, and you can divide a row count by a number of workers."
+  hidden_concepts: ["rows per key decide work per task", "the slowest task sets the stage time", "copying the small side instead of moving the big one"]
+  expert_terms_introduced: ["data skew", "salting"]
+  artifact: "Task-level numbers for the slow stage before and after a fix, with an estimate that predicted the slow task before you changed anything."
+  safety_level: normal
+  unsafe_boundary: ""
+  safe_redirect: ""
+  extends_from: "p22-which-call-is-slow"
+  changed_assumption: "The slow work is now a nightly batch job across many machines instead of one request across many services."
+  modules: ["30-batch-at-scale", "15-columnar-storage"]
+```

@@ -2,7 +2,7 @@
 export const course = {
   "title": "Quant Software Engineer",
   "slug": "quant-swe-course",
-  "promise": "build the software fundamentals a quant firm relies on and interviews for: exact numbers, the right data structures, Python internals, concurrency, networks, databases, data that never leaks the future, and the matching, low-latency, and design work that senior and lead rounds probe.",
+  "promise": "build the software fundamentals a quant firm relies on and interviews for: exact numbers, the right data structures, Python internals, concurrency, networks, databases, data that never leaks the future, the APIs, pipelines, observability, and delivery practices a data platform runs on, and the design work that senior and lead rounds probe.",
   "bigQuestion": "How do you build software that turns market data into decisions without lying about time, money, or speed?",
   "habits": [
     "Ask what was knowable at the moment of the decision",
@@ -355,6 +355,73 @@ export const course = {
           "status": "ready"
         }
       ]
+    },
+    {
+      "id": "platform",
+      "title": "Track 4: Data platform engineering",
+      "blurb": "APIs, observability and incident analysis, large-scale batch processing, caching and service boundaries, and shipping software safely",
+      "modules": [
+        {
+          "id": "28-api-design",
+          "title": "Designing REST and gRPC APIs",
+          "summary": "design APIs other teams can page, retry, and keep using after you change them",
+          "concepts": [
+            "backward compatibility",
+            "idempotency key",
+            "cursor pagination"
+          ],
+          "file": "28-api-design.html",
+          "status": "ready"
+        },
+        {
+          "id": "29-observability",
+          "title": "Observability and root-cause analysis",
+          "summary": "find where time and errors go with metrics, logs, and traces, and set targets users feel",
+          "concepts": [
+            "distributed tracing",
+            "SLO",
+            "error budget"
+          ],
+          "file": "29-observability.html",
+          "status": "ready"
+        },
+        {
+          "id": "30-batch-at-scale",
+          "title": "Large-scale batch processing and data modelling",
+          "summary": "run Spark-style jobs without skew and model data as facts and dimensions",
+          "concepts": [
+            "shuffle",
+            "data skew",
+            "star schema"
+          ],
+          "file": "30-batch-at-scale.html",
+          "status": "ready"
+        },
+        {
+          "id": "31-caching-and-services",
+          "title": "Caching, service boundaries, and events",
+          "summary": "pick a caching strategy that stays correct and split services by data ownership",
+          "concepts": [
+            "cache-aside",
+            "cache stampede",
+            "event-driven"
+          ],
+          "file": "31-caching-and-services.html",
+          "status": "ready"
+        },
+        {
+          "id": "32-shipping-software",
+          "title": "Shipping software: CI/CD, containers, and AI agents",
+          "summary": "build repeatably, gate every change, deploy reversibly, and use coding agents safely",
+          "concepts": [
+            "lock file",
+            "canary release",
+            "expand and contract"
+          ],
+          "file": "32-shipping-software.html",
+          "status": "ready"
+        }
+      ]
     }
   ],
   "problemTracks": [
@@ -573,6 +640,42 @@ export const course = {
           "learnerNeed": "Lead the first hour of a data incident calmly, then make sure the same failure cannot ship silently again.",
           "prerequisite": "You have followed the modules on reliable pipelines and leadership, or know how a nightly load and a release work.",
           "artifact": "An incident timeline for the first hour, a status message, and a blameless review with three actions, each with an owner and a check that proves it works."
+        }
+      ]
+    },
+    {
+      "id": "p-platform",
+      "title": "Problems 4: Data platform",
+      "problems": [
+        {
+          "id": "p21-rename-broke-jobs",
+          "title": "Why did a one-word rename in our API break eleven jobs our tests never saw?",
+          "difficulty": "working",
+          "file": "p21-rename-broke-jobs.html",
+          "status": "ready",
+          "learnerNeed": "Change an API that other teams depend on without breaking clients you cannot see, and catch unsafe changes before they merge.",
+          "prerequisite": "You can read a JSON response and a small Python client that parses it.",
+          "artifact": "A schema check in CI that fails on removed or renamed fields, plus a migration plan that ships the rename without breaking any client."
+        },
+        {
+          "id": "p22-which-call-is-slow",
+          "title": "The report endpoint takes four seconds. Which of its six calls is slow?",
+          "difficulty": "hard",
+          "file": "p22-which-call-is-slow.html",
+          "status": "ready",
+          "learnerNeed": "Find which of many downstream calls makes a request slow, using evidence from one request instead of guesses from averages.",
+          "prerequisite": "You know that one API request can call other services and a database, and you can add up a few durations.",
+          "artifact": "A timeline of one slow request with each call's start and duration, the chain of calls that sets the total, and the fix that shortens it, with before and after numbers."
+        },
+        {
+          "id": "p23-one-task-runs-for-an-hour",
+          "title": "Why does one task of my Spark job run for an hour while the other 199 finish in a minute?",
+          "difficulty": "hard",
+          "file": "p23-one-task-runs-for-an-hour.html",
+          "status": "ready",
+          "learnerNeed": "Diagnose a distributed batch job where one task runs far longer than the rest, and fix the data layout instead of buying more machines.",
+          "prerequisite": "You know that a distributed job splits rows across many workers, and you can divide a row count by a number of workers.",
+          "artifact": "Task-level numbers for the slow stage before and after a fix, with an estimate that predicted the slow task before you changed anything."
         }
       ]
     }

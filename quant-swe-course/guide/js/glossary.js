@@ -989,5 +989,215 @@ export const glossary = [
     "term": "Shadow mode",
     "definition": "Running a new system on real inputs without acting on its outputs, to compare it with the current one.",
     "module": "27-leading-as-senior"
+  },
+  {
+    "id": "resource",
+    "term": "Resource",
+    "definition": "A named thing an API exposes, such as a dataset or a job, identified by a URL.",
+    "module": "28-api-design"
+  },
+  {
+    "id": "backward-compatible",
+    "term": "Backward compatible",
+    "definition": "A change after which clients written against the old API still work without edits.",
+    "module": "28-api-design"
+  },
+  {
+    "id": "tolerant-reader",
+    "term": "Tolerant reader",
+    "definition": "A client that ignores fields it does not know, so new fields do not break it.",
+    "module": "28-api-design"
+  },
+  {
+    "id": "cursor-pagination",
+    "term": "Cursor pagination",
+    "definition": "Paging by the last key seen instead of a row count, so pages stay stable and fast.",
+    "module": "28-api-design"
+  },
+  {
+    "id": "protocol-buffers",
+    "term": "Protocol Buffers",
+    "definition": "A schema language and binary format that identifies each field by a number.",
+    "module": "28-api-design"
+  },
+  {
+    "id": "deadline",
+    "term": "Deadline",
+    "definition": "In gRPC, the absolute time by which a call must finish, passed on to every downstream call.",
+    "module": "28-api-design"
+  },
+  {
+    "id": "span",
+    "term": "Span",
+    "definition": "One timed unit of work inside a trace, such as an HTTP call or a query, with attributes.",
+    "module": "29-observability"
+  },
+  {
+    "id": "trace",
+    "term": "Trace",
+    "definition": "The tree of spans for one request across every service it touched.",
+    "module": "29-observability"
+  },
+  {
+    "id": "slo",
+    "term": "SLO",
+    "definition": "Service level objective: a target share of good events over a window, such as 99.9% in 28 days.",
+    "module": "29-observability"
+  },
+  {
+    "id": "error-budget",
+    "term": "Error budget",
+    "definition": "The share of bad events an SLO allows; spending it is the signal to work on reliability.",
+    "module": "29-observability"
+  },
+  {
+    "id": "burn-rate",
+    "term": "Burn rate",
+    "definition": "How fast the error budget is being used, relative to spending it evenly over the window.",
+    "module": "29-observability"
+  },
+  {
+    "id": "cardinality",
+    "term": "Cardinality",
+    "definition": "The number of distinct label combinations a metric has, each stored as a separate series.",
+    "module": "29-observability"
+  },
+  {
+    "id": "blameless-review",
+    "term": "Blameless review",
+    "definition": "An incident write-up that asks why the system allowed a failure instead of who caused it.",
+    "module": "29-observability"
+  },
+  {
+    "id": "shuffle",
+    "term": "Shuffle",
+    "definition": "Moving rows between machines so that all rows with the same key end up in the same task.",
+    "module": "30-batch-at-scale"
+  },
+  {
+    "id": "stage",
+    "term": "Stage",
+    "definition": "In Spark, the group of tasks between two shuffles, which runs one task per partition.",
+    "module": "30-batch-at-scale"
+  },
+  {
+    "id": "data-skew",
+    "term": "Data skew",
+    "definition": "Uneven rows per key, which makes one partition and its task much larger than the rest.",
+    "module": "30-batch-at-scale"
+  },
+  {
+    "id": "broadcast-join",
+    "term": "Broadcast join",
+    "definition": "A join that copies the small table to every executor so the big table is not shuffled.",
+    "module": "30-batch-at-scale"
+  },
+  {
+    "id": "salting",
+    "term": "Salting",
+    "definition": "Adding a random suffix to a hot key so its rows spread over several tasks.",
+    "module": "30-batch-at-scale"
+  },
+  {
+    "id": "star-schema",
+    "term": "Star schema",
+    "definition": "A model with a central fact table of events joined to small dimension tables that describe them.",
+    "module": "30-batch-at-scale"
+  },
+  {
+    "id": "grain",
+    "term": "Grain",
+    "definition": "What one row of a fact table means, such as one trade or one instrument per day.",
+    "module": "30-batch-at-scale"
+  },
+  {
+    "id": "slowly-changing-dimension",
+    "term": "Slowly changing dimension",
+    "definition": "A dimension that keeps old versions of a row with valid-from and valid-to dates.",
+    "module": "30-batch-at-scale"
+  },
+  {
+    "id": "cache-aside",
+    "term": "Cache-aside",
+    "definition": "Reading the cache first and, on a miss, reading the source and filling the cache.",
+    "module": "31-caching-and-services"
+  },
+  {
+    "id": "write-through",
+    "term": "Write-through",
+    "definition": "Updating the cache and the source together on every write.",
+    "module": "31-caching-and-services"
+  },
+  {
+    "id": "ttl",
+    "term": "TTL",
+    "definition": "Time to live: how long a cached value may be used before it expires.",
+    "module": "31-caching-and-services"
+  },
+  {
+    "id": "cache-stampede",
+    "term": "Cache stampede",
+    "definition": "Many requests missing the same key at once and all hitting the source.",
+    "module": "31-caching-and-services"
+  },
+  {
+    "id": "single-flight",
+    "term": "Single-flight",
+    "definition": "Letting one request per key fetch a missing value while others wait for its result.",
+    "module": "31-caching-and-services"
+  },
+  {
+    "id": "modular-monolith",
+    "term": "Modular monolith",
+    "definition": "One deployable service split into modules that own their data and talk through interfaces.",
+    "module": "31-caching-and-services"
+  },
+  {
+    "id": "saga",
+    "term": "Saga",
+    "definition": "A multi-step business process across services, with a compensating action for each step that may need undoing.",
+    "module": "31-caching-and-services"
+  },
+  {
+    "id": "lock-file",
+    "term": "Lock file",
+    "definition": "A file that pins the exact version and hash of every dependency so builds repeat.",
+    "module": "32-shipping-software"
+  },
+  {
+    "id": "continuous-integration",
+    "term": "Continuous integration",
+    "definition": "Running the same checks automatically on every change before it merges.",
+    "module": "32-shipping-software"
+  },
+  {
+    "id": "canary-release",
+    "term": "Canary release",
+    "definition": "Sending a small share of traffic to a new version and comparing it with the old before going further.",
+    "module": "32-shipping-software"
+  },
+  {
+    "id": "feature-flag",
+    "term": "Feature flag",
+    "definition": "A switch that turns code on or off at run time, separating deploy from release.",
+    "module": "32-shipping-software"
+  },
+  {
+    "id": "expand-and-contract",
+    "term": "Expand and contract",
+    "definition": "Changing a schema in steps so old and new code both work at every moment.",
+    "module": "32-shipping-software"
+  },
+  {
+    "id": "infrastructure-as-code",
+    "term": "Infrastructure as code",
+    "definition": "Describing servers, networks, and services in versioned files that a tool applies.",
+    "module": "32-shipping-software"
+  },
+  {
+    "id": "multi-stage-build",
+    "term": "Multi-stage build",
+    "definition": "A Dockerfile that builds in one image and copies only the results into a smaller runtime image.",
+    "module": "32-shipping-software"
   }
 ];

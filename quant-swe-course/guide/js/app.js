@@ -106,13 +106,13 @@ function renderHome() {
       <p class="promise">This course will ${escapeHtml(course.promise)}</p>
       <p class="big-question">${escapeHtml(course.bigQuestion)}</p>
       <div class="path-choice" data-path-choice>
-        <a href="./?view=problems"><strong>Start with problems</strong>Twenty real questions, from a report showing 0.30000000000000004 to designing a simulation platform. Terms arrive when a problem needs them.</a>
-        <a href="#tracks"><strong>Start with concepts</strong>Twenty-seven modules in three tracks, from exact numbers and data structures to distributed systems and leading incidents. Each problem links to the modules it uses.</a>
+        <a href="./?view=problems"><strong>Start with problems</strong>Twenty-three real questions, from a report showing 0.30000000000000004 to a Spark job stuck on one task. Terms arrive when a problem needs them.</a>
+        <a href="#tracks"><strong>Start with concepts</strong>Thirty-two modules in four tracks, from exact numbers and data structures to distributed systems, APIs, observability, and shipping safely. Each problem links to the modules it uses.</a>
       </div>
     </section>
     <section class="section course-map" data-course-map>
       <h2>The journey</h2>
-      <img src="assets/course-visual-models.svg" alt="Three tracks: foundations, research platform toolkit, advanced systems and the lead role">
+      <img src="assets/course-visual-models.svg" alt="Four tracks: programming foundations, systems fundamentals, advanced systems and the senior role, data platform engineering">
     </section>
     <section class="section" id="tracks">
       <h2>Concept modules</h2>

@@ -26,11 +26,17 @@ Every new code sample was run, on CPython 3.15 or, for pandas 3.1 and Polars, th
 
 The new prose went through the same humanizer pass and static checks as the rest of the course. The pass also removed two leftover uses of "quietly" (problem p11's heading and an answer in module 27).
 
+## Job posting pass
+
+A fourth pass checked the course against the [WorldQuant Senior Software Engineer posting](https://job-boards.greenhouse.io/worldquant/jobs/4672066006) for Hanoi and Ho Chi Minh City. That role is on a data platform team that builds ETL systems, APIs, and messaging layers. The course already covered its Python, database, pipeline, streaming, and distributed-systems requirements. Six requirements had no lesson: REST and gRPC API design, observability and post-mortems, CI/CD and containers, caching strategies and service decomposition, Spark-scale processing and data modelling, and working with AI coding agents. The pass added Track 4, "Data platform engineering", with modules 28 to 32, and a fourth problem track with p21 (a rename that broke eleven jobs), p22 (finding the slow call in a fan-out with a trace), and p23 (a Spark job held up by one hot key). `JOB_MATCH.md` maps each line of the posting to lessons, and the learning guide now marks the trading-systems lessons as optional for this role.
+
+These code samples were run: the FastAPI catalog in module 28, through `uv run --with fastapi`, which confirmed that a row inserted ahead of the cursor does not repeat or skip any original row and that a reused idempotency key with a different body returns 422; the OpenTelemetry span and JSON log formatter in module 29; the hash-bucket skew simulation in module 30, with a largest bucket of 606,705 rows against a median of 6,999, falling to 37,606 after a 20-way salt; and the single-flight cache in module 31, which made 500 loads for 20,000 requests over 500 cold keys. The PySpark, Dockerfile, GitHub Actions, and `.proto` samples were written against their documented APIs and not executed.
+
 ## Subject Matter Expert review
 
 Reviewer stance: a senior engineer who has worked on a quant research platform and on trading technology.
 
-**Coverage.** The 27 modules cover what senior and lead loops probe: data structures, algorithms, and Python internals for coding rounds; operating systems, concurrency, networking, databases, storage, pipelines, messaging, and distributed systems for depth and design rounds; matching, replay, and low latency for trading-systems rounds; and low-level design, system design, and leadership for senior rounds. The 20 problems exercise the same topics through concrete failures.
+**Coverage.** The 32 modules cover what senior and lead loops probe: data structures, algorithms, and Python internals for coding rounds; operating systems, concurrency, networking, databases, storage, pipelines, messaging, and distributed systems for depth and design rounds; matching, replay, and low latency for trading-systems rounds; low-level design, system design, and leadership for senior rounds; and APIs, observability, batch processing, caching, and delivery for data platform rounds. The 23 problems exercise the same topics through concrete failures.
 
 **Facts checked by running code or recomputing:**
 - Every arithmetic example was recomputed. Examples include the Sharpe ratio (0.08 × 15.87 = 1.27), the P&L cash-flow check ($747), Amdahl's law (1 / (0.9 + 0.01) = 1.10), Little's law (4.2 × 120 ≈ 500 cores), bandwidth-delay (64 KB over 70 ms ≈ 7.5 Mbit/s), Parquet bytes read (75 MB versus 629 GB), quorum sizes, and latency percentiles.

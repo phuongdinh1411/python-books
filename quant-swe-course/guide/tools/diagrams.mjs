@@ -402,11 +402,12 @@ for (const [id, spec] of Object.entries(SPECS)) {
 // it at another course's labels is a visible mismatch on the home page. Labels
 // are kept short so they fit; the engine wraps anything long.
 const COURSE_VISUAL = {
-  archetype: "pipeline", title: "Quant Software Engineer in three tracks",
+  archetype: "pipeline", title: "Quant Software Engineer in four tracks",
   boxes: [
-    { label: "Foundations", sub: "markets, time, money, Python" },
-    { label: "Research toolkit", sub: "point-in-time data, signals" },
-    { label: "Advanced systems", sub: "matching, latency, design" },
+    { label: "Foundations", sub: "numbers, Python, tests" },
+    { label: "Systems", sub: "OS, data, pipelines" },
+    { label: "Advanced", sub: "design, latency, lead" },
+    { label: "Data platform", sub: "APIs, traces, Spark" },
   ],
   caption: "Problems run alongside: each one links to the modules it needs.",
 };

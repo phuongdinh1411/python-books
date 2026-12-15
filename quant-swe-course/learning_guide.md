@@ -1,10 +1,10 @@
 # Learning guide
 
-How to work through the course for a senior or lead software engineering loop at a quant research firm.
+How to work through the course for the WorldQuant Senior Software Engineer posting in Hanoi and Ho Chi Minh City, a data platform role. `JOB_MATCH.md` maps every line of the posting to the lessons that cover it.
 
 ## Before you start
 
-Ask the recruiter which rounds the loop has, how long each one is, which language you may use, and whether there is an online test. Write the answers down. The plan below assumes a timed coding round, a Python and systems depth round, a system design round about a research or trading platform, and a leadership round.
+Ask the recruiter which rounds the loop has, how long each one is, which language you may use, and whether there is an online test. Write the answers down. The plan below assumes an online or live coding round, a Python and systems depth round, a system design round about a data platform, and a leadership and incident round.
 
 ## How to study one lesson
 
@@ -18,27 +18,28 @@ Ask the recruiter which rounds the loop has, how long each one is, which languag
 
 ## A twelve-week plan
 
-Keep the order and change the dates to fit your schedule. Each week pairs concept modules with the problems that use them.
+Keep the order and change the dates to fit your schedule. Each week pairs concept modules with the problems that use them. Modules 20, 21, and 23 and problems 13, 15, and 16 are about trading systems, which this posting does not mention, so the plan makes them optional.
 
 | Week | Concept modules | Problems | Also |
 |---|---|---|---|
 | 1 | 1 to 4: the domain, P&L, exact numbers, data structure costs | 1, 2 | Start a mistake log: date, lesson, what you got wrong, the fix. |
 | 2 | 5, 6: algorithms under a time limit, Python internals | 3 | Two timed coding problems a day, 45 minutes each. |
-| 3 | 7, 8: vectorized code, testing | 4, 5 | Read all ten pattern cards once. |
-| 4 | 9, 10: clean code and review, debugging and profiling | 6, 7 | Review one real pull request with the ranked format. |
-| 5 | 11, 12: operating systems, concurrency | 8 | One mock coding round with a timer. |
-| 6 | 13, 14: networking, databases | 9, 13 | Run the bandwidth lab with your own network numbers. |
-| 7 | 15, 16: storage, time and correctness | 11, 12 | Three of the pattern drills. |
-| 8 | 17, 18: reliable pipelines, messaging | 10 | Kill your own loader at every step and retry it. |
-| 9 | 19, 20, 21: distributed systems, the order book, the matching engine | 14, 15 | Build the matching engine from a blank file in under 60 minutes. |
-| 10 | 22, 23: replay, low latency | 16, 17 | The rest of the pattern drills. |
-| 11 | 24, 25: low-level design, research compute | 18 | Two low-level design mocks, 40 minutes each. |
-| 12 | 26, 27: system design, leadership | 19, 20 | Full mock loop: coding, design, leadership. Then redo your three weakest lessons. |
+| 3 | 7, 8, 9: vectorized code, testing, clean code and review | 4, 5 | Review one real pull request with the ranked format. |
+| 4 | 10, 11, 12: debugging and profiling, operating systems, concurrency | 6, 7, 8 | One mock coding round with a timer. |
+| 5 | 13, 14: networking, databases | 9 | Read a query plan for three slow queries from your own work. |
+| 6 | 15, 16, 17: storage, time and correctness, reliable pipelines | 10, 11, 12 | Kill your own loader at every step and retry it. |
+| 7 | 18, 19: messaging, distributed systems | 14 | Read all ten pattern cards once, and do three drills. |
+| 8 | 28, 29: API design, observability and root-cause analysis | 21, 22 | Write an OpenAPI spec before code for one small service. |
+| 9 | 30, 31: batch at scale, caching and services | 23 | Run the skew experiment from module 30's build. |
+| 10 | 32, 22, 24: shipping software, replay, low-level design | 18 | Two low-level design mocks, 40 minutes each. Set up CI for one project. |
+| 11 | 25, 26: research compute, system design | 19 | Two design mocks: a vendor ingestion platform and a dataset catalog. |
+| 12 | 27: leadership | 17, 20 | Full mock loop: coding, design, incident story. Then redo your three weakest lessons. Optional: 20, 21, 23, problems 13, 15, 16. |
 
 ## How you know you are ready
 
 - You pass every lesson's rubric at its stated pass mark.
 - You can explain each of the ten patterns with an example from your own work.
 - You finish two medium coding problems in 45 minutes with tests, three times in a row.
-- You can run a 45-minute design for a research simulation platform, with capacity numbers and failure modes, without notes.
-- You have five leadership stories with numbers you can defend under follow-up questions.
+- You can run a 45-minute design for a data platform, such as ingesting 1,000 vendor datasets a night with a catalog API, with capacity numbers, failure modes, an SLO, and a rollout plan, without notes.
+- You have five leadership stories with numbers you can defend under follow-up questions, including one incident with its root cause and the actions that came out of it.
+- You can explain how you use AI coding agents at work and the guardrails you keep around them.

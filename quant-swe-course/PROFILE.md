@@ -6,10 +6,10 @@ Resolved intake settings for this course. The static check reads the YAML block 
 
 | Setting | Value | Notes |
 |---|---|---|
-| Subject and scope | Software fundamentals for engineers at a quant firm, beginner to advanced | A short domain tour, then numbers, data structures, algorithms, Python internals, testing, debugging, operating systems, concurrency, networks, databases, storage, data correctness, pipelines, messaging, distributed systems, matching engines, replay, low latency, design, and leadership. Finance appears only where a topic needs it. |
+| Subject and scope | Software fundamentals for engineers at a quant firm, beginner to advanced | A short domain tour, then numbers, data structures, algorithms, Python internals, testing, debugging, operating systems, concurrency, networks, databases, storage, data correctness, pipelines, messaging, distributed systems, matching engines, replay, low latency, design, leadership, API design, observability, large-scale batch processing, caching and service boundaries, and shipping software. Finance appears only where a topic needs it. |
 | Audience | The learner: a senior software engineer at an IT company | Strong general engineering; new to trading and quant research. Prior knowledge is not re-taught. |
-| Goal | Pass the senior/lead software engineer loop at WorldQuant | The loop is assumed to include timed coding, Python depth, system design for research platforms, and leadership rounds. Confirm the real rounds with the recruiter. |
-| Size | 27 modules in 3 tracks (10, 9, 8) plus 20 problems (7, 7, 6) | Refocused on software fundamentals after stage 1. The two finance modules already written (returns and P&L, the order book) were kept and placed in the tracks where they fit, which takes the count from 25 to 27. |
+| Goal | Pass the senior/lead software engineer loop at WorldQuant, aimed at the [Senior Software Engineer posting](https://job-boards.greenhouse.io/worldquant/jobs/4672066006) in Hanoi and Ho Chi Minh City | That posting is a data platform role: ETL systems, APIs, databases, observability, CI/CD, and AI coding agents. The loop is assumed to include coding, Python depth, system design for a data platform, and leadership and incident rounds. Confirm the real rounds with the recruiter. `JOB_MATCH.md` maps the posting to lessons. |
+| Size | 32 modules in 4 tracks (10, 9, 8, 5) plus 23 problems (7, 7, 6, 3) | Refocused on software fundamentals after stage 1, which took the count to 27. Track 4 (data platform engineering) and problems 21 to 23 were added after a review against the posting, which found no lessons on API design, observability, CI/CD, caching, or Spark-scale processing. |
 | Depth and tone | Rigorous, plain-spoken, practitioner | Low latency and matching engines are covered at interview depth, not production depth. |
 | Course mode | `hybrid` | Problem ladder plus concept modules. The home page offers both. |
 | Thinking patterns | Enabled, 10 patterns, 7 drills, own page | |
@@ -38,8 +38,8 @@ Resolved intake settings for this course. The static check reads the YAML block 
 
 ```yaml
 course_mode: hybrid
-module_count: 27
-track_split: [10, 9, 8]
+module_count: 32
+track_split: [10, 9, 8, 5]
 anchor_label: "Where this shows up"
 anchor_domain: "quant firm engineering work"
 formal_card_heading: "Write the Rule Down"
@@ -49,15 +49,15 @@ canonical_tokens: []
 image_provider: svg
 problem_first:
   enabled: true
-  problem_count: 20
-  problem_track_split: [7, 7, 6]
+  problem_count: 23
+  problem_track_split: [7, 7, 6, 3]
   diagnostic:
-    real_goal: "Pass the senior/lead software engineer loop at WorldQuant and be effective in the first months of the job."
+    real_goal: "Pass the WorldQuant Senior Software Engineer (data platform) loop in Vietnam and be effective in the first months of the job."
     current_level: working
     known_terms: [big O, hash table, transaction, queue, cache, Docker, REST]
     math_comfort: algebra
     domain_contexts: [research platform engineering, trading technology, data engineering, interviews]
-    preferred_problem_domains: [fill reports, backtests, vendor data, latency, incidents, design rounds]
+    preferred_problem_domains: [fill reports, backtests, vendor data, APIs, batch jobs, latency, incidents, design rounds]
     time_budget: "Not fixed. The learner asked for the best content and will fit it into their schedule."
     depth: practitioner
     safety_boundaries: [education only, no market manipulation, no trading advice]
