@@ -1,0 +1,22 @@
+{
+  "title": "Python books",
+  "intro": "Courses and study guides built from the Python books in this repository. Each one runs in the browser and saves your progress locally.",
+  "sites": [
+    {
+      "slug": "quant-swe",
+      "source": "quant-swe-course/guide",
+      "title": "Quant Software Engineer",
+      "description": "Software fundamentals a quant firm relies on and interviews for: exact numbers, Python internals, databases, pipelines, distributed systems, APIs, observability, and system design.",
+      "meta": "32 modules, 23 problems",
+      "status": "live"
+    },
+    {
+      "slug": "high-performance-python",
+      "source": "",
+      "title": "High Performance Python",
+      "description": "How to make Python meet a speed or memory target without guessing: profile, find the bottleneck, change one thing, and measure again.",
+      "meta": "Based on the third edition",
+      "status": "soon"
+    }
+  ]
+}
