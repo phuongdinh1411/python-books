@@ -267,3 +267,139 @@ fees separate and puts funding next to fees.
         ("Log return", "The natural log of end price over start price. Log returns add up over time."),
     ],
 }
+
+MODULE["deeper"] = [
+    ("First-in, first-out lots", r"""
+Average cost blends every share into one price. First-in, first-out (FIFO) keeps each buy as its own lot and closes the oldest lot
+first. Run the page's example under FIFO. You hold a lot of 100 at $50 and a lot of 100 at $52. Selling 150 at $55 closes all of the
+first lot, (55 - 50) × 100 = $500, and 50 shares of the second, (55 - 52) × 50 = $150. Realized profit is $650 instead of $600.
+The 50 shares left cost $52, so unrealized profit at a $54 mark is (54 - 52) × 50 = $100 instead of $150.
+
+Total P&L is 650 + 100 - 3 = $747 under both methods. Only the split between realized and unrealized changes. That gives you a second
+test oracle: any two cost methods must agree on total P&L for every fill sequence.
+
+```python
+from collections import deque
+
+def fifo_sell(lots: deque, qty: int, price: float) -> float:
+    # lots holds [shares, cost] pairs, oldest on the left.
+    realized = 0.0
+    while qty > 0:
+        shares, cost = lots[0]
+        take = min(shares, qty)
+        realized += (price - cost) * take
+        qty -= take
+        if take == shares:
+            lots.popleft()
+        else:
+            lots[0][0] -= take
+    return realized
+
+lots = deque([[100, 50.0], [100, 52.0]])
+print(fifo_sell(lots, 150, 55.0), list(lots))  # 650.0 [[50, 52.0]]
+```
+
+This sketch handles a long position only. A full version also handles a sale bigger than every lot, which opens a short lot at the
+sale price, the same flip you saw with average cost.
+"""),
+    ("P&L in more than one currency", r"""
+A US fund that holds a Tokyo stock earns or loses money from two sources: the stock's yen price and the dollar value of the yen.
+Suppose you hold 1,000 shares at ¥2,000, so the position is worth ¥2,000,000. At 150 yen per dollar that is $13,333.33.
+
+The yen weakens to 155 per dollar while the price stays at ¥2,000. The position is now worth 2,000,000 / 155 = $12,903.23, a loss of
+$430.10 with no change in the stock. Then the price rises to ¥2,100, and the position is worth 2,100,000 / 155 = $13,548.39. Total
+P&L in dollars is 13,548.39 - 13,333.33 = $215.06.
+
+Reports split that number so each desk can see its part. The local part is the ¥100,000 price gain converted at the new rate, which is
+$645.16. The currency part is the starting value revalued at the new rate, which is -$430.10. They sum to $215.06. Store prices in the
+instrument's own currency and keep FX rates as a separate dated series. A table that stores prices already converted to dollars
+cannot answer "how much of this loss came from the yen?" and has to be rebuilt each time a rate is corrected.
+"""),
+    ("Risk numbers built from returns", r"""
+Volatility is the standard deviation of returns. A daily volatility of 1% scales to about 1% × √252 = 15.9% a year, because
+independent daily moves add in variance, and variance grows with the number of days. The same square root turns a daily Sharpe into
+an annual one.
+
+Drawdown is the drop from the highest value reached so far. The maximum drawdown over a period is the worst such drop. Take an equity
+curve of 100, 120, 90, 130, 104. The running peaks are 100, 120, 120, 130, 130, and the drops from peak are 0%, 0%, -25%, 0%, -20%.
+So the maximum drawdown is -25%, even though the curve ends higher than it started. You can compute it in one pass:
+
+```python
+def max_drawdown(equity: list[float]) -> float:
+    peak, worst = equity[0], 0.0
+    for value in equity:
+        peak = max(peak, value)
+        worst = min(worst, value / peak - 1)
+    return worst
+
+assert max_drawdown([100, 120, 90, 130, 104]) == -0.25
+```
+
+Researchers look at drawdown because two strategies with the same Sharpe can feel very different to run. One that loses 25% before
+recovering may be shut down by a risk manager long before the recovery comes.
+"""),
+    ("Choosing the mark price", r"""
+Unrealized P&L depends on the price you mark at, and there is more than one choice. The last trade price is easy to get, but for a
+thinly traded stock the last trade may be from 10:02 in the morning. The midpoint of the closing bid and ask reflects where the market
+stood at the close even when nothing traded. Many US and European venues run a closing auction, and its price is the official close
+that indices and funds use.
+
+Pick one rule, write it down, and apply it to every position. Mixing rules creates P&L that comes from the accounting change and not
+from the market. Suppose you mark a stock at its last trade of $20.00 on Monday and at a mid of $20.15 on Tuesday. The report shows a
+gain of $0.15 a share on a day the stock did not trade.
+
+Also record the time of the mark. A price that is three days old because a vendor feed stopped is still a number, and the report will
+show it without complaint. A check that flags any mark older than the latest session catches the stale feed on day one.
+"""),
+    ("Reconciling with the broker", r"""
+Your own position table is a model of the truth. The broker or prime broker statement is what the outside world thinks you hold.
+Each morning, teams compare the two by account and instrument. Any difference is a break, and each break needs a cause before trading
+starts.
+
+Most breaks have one of a few causes. A fill arrived at the broker but not in your system, often after a dropped connection. A fill
+was booked to the wrong account. A split was applied on one side but not the other, so the broker shows four times your shares. A
+trade on the last day of a month settles two days later, so cash and position move on different dates.
+
+```python
+def breaks(ours: dict, theirs: dict) -> dict:
+    keys = ours.keys() | theirs.keys()
+    return {k: (ours.get(k, 0), theirs.get(k, 0))
+            for k in keys if ours.get(k, 0) != theirs.get(k, 0)}
+
+ours = {("ACC1", 100231): 500, ("ACC1", 100877): -200}
+theirs = {("ACC1", 100231): 500, ("ACC1", 100877): -100, ("ACC2", 100231): 50}
+print(breaks(ours, theirs))
+# {('ACC1', 100877): (-200, -100), ('ACC2', 100231): (0, 50)}
+```
+
+Notice the union of keys. A comparison that loops only over your own positions never sees a holding that exists only at the broker.
+"""),
+]
+
+MODULE["interview"] = [
+    ("Code a position tracker that handles a sale larger than the position.", r"""
+Keep <code>position</code> and <code>avg_cost</code>. On a fill with signed quantity <code>q</code>: if the position is flat or
+<code>q</code> has the same sign, update the average as a weighted mean. Otherwise the fill reduces the position. Close
+<code>min(|q|, |position|)</code> shares and realize <code>(price - avg_cost) × closed × sign(position)</code>. If shares are left
+over, the position flips, and the new average cost is the fill price. If the position lands at exactly zero, reset the average. State
+the tests you would write: add, partial close, exact close, flip both ways, and the cash-flow oracle on random sequences.
+"""),
+    ("Why do researchers use log returns, and when are they the wrong choice?", r"""
+Log returns add over time, so the return over a month is the sum of the daily log returns, and sums are easy to vectorize and to
+aggregate. They are also close to simple returns for small moves. They are the wrong choice when you combine stocks on one day,
+because a portfolio's simple return is the weighted average of its stocks' simple returns and the same is not true for log returns.
+They also mislead for large moves: a stock that halves has a simple return of -50% and a log return of about -69%.
+"""),
+    ("Compute the maximum drawdown of an equity curve in one pass.", r"""
+Track the running peak and the worst ratio of current value to peak. Each step updates the peak with <code>max</code> and the worst
+drawdown with <code>min(worst, value / peak - 1)</code>. That is O(n) time and O(1) space. Mention the edge cases: an empty list, a
+curve that never falls (drawdown 0), and a curve that starts at zero or goes negative, where the ratio is undefined and you report
+the drop in dollars instead.
+"""),
+    ("The morning reconciliation shows we hold 400 more shares than the broker says. What do you check?", r"""
+Look for a recent corporate action first, because a split or a stock dividend creates exactly this kind of round difference. Then
+compare fills for that instrument and account from the last two sessions on both sides, matching on execution id. Check whether a
+fill was booked to another account, which would show as an opposite break elsewhere. Check settlement dates around month end. Do not
+adjust either side until you know the cause, and record the cause so you can add a check that catches it next time.
+"""),
+]

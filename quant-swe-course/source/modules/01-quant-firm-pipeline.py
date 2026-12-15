@@ -286,3 +286,121 @@ year has 365 of them, and the Sharpe ratio scales by the square root of 365 inst
         ("Neutralization", "Subtracting a shared part of the signal, such as the market average, so the alpha bets only on differences between stocks."),
     ],
 }
+
+MODULE["deeper"] = [
+    ("The stages, one at a time", r"""
+A research platform has six stages, and each one has a contract with the next. Ingestion pulls vendor files and checks that they
+arrived complete. Normalization maps every vendor's identifiers onto one internal id and applies corporate actions. The feature
+layer computes fields such as returns, volume averages, and sector labels. The simulator evaluates alphas over history. Portfolio
+construction combines many alphas into one target book under risk limits. Execution turns the change in target positions into orders.
+
+Write down, for each stage, what goes in, what comes out, and what "done" means. For ingestion, "done" might mean the file's row
+count matches the vendor's manifest, every required column is present, and the file's checksum was recorded. For the feature layer
+it might mean every field for date D was written with an <code>available_at</code> no later than the time the simulator is allowed
+to read it. These contracts are where most production bugs live, because each team tests its own stage and assumes the one before
+it behaved.
+
+A useful habit is to give every stage's output a version. If the feature layer writes <code>features/v=2024-06-03T02:10Z/</code>
+instead of overwriting <code>features/latest/</code>, a simulation can record exactly which inputs it used, and you can rerun it
+next year and get the same answer.
+"""),
+    ("Identifiers and the security master", r"""
+Tickers are labels, and labels change. Facebook's shares traded as <code>FB</code> until June 2022 and as <code>META</code> after.
+A ticker can also be reused: once a company delists, the exchange may hand its symbol to a different firm years later. If your
+history is keyed by ticker, a join can splice two unrelated companies into one price series, and the alpha will "trade" a return
+that never existed.
+
+The fix is a security master: a table that gives each instrument a permanent internal id and records every external identifier it
+had, with the dates each one was valid. Vendors use CUSIP, ISIN, SEDOL, FIGI, and their own codes, and they do not agree on when a
+change took effect. A row in the master looks like this:
+
+```text
+internal_id  id_type  id_value  valid_from   valid_to
+100231       ticker   FB        2012-05-18   2022-06-08
+100231       ticker   META      2022-06-09   9999-12-31
+100231       isin     US30303M1027  2012-05-18   9999-12-31
+```
+
+Every vendor file is mapped to <code>internal_id</code> using the identifier that was valid on the file's date. Raise an error
+on an unmapped identifier. Dropping the row silently removes a stock from the universe on the day it matters.
+"""),
+    ("Corporate actions and adjusted prices", r"""
+On 31 August 2020 Apple split its stock four for one. The close the day before was about $500 and the next day's open was about
+$127. Nothing bad happened to Apple, but a raw price series shows a 75% crash. An alpha that buys losers would buy Apple heavily
+on that day and record a fake gain.
+
+Platforms handle this with an adjustment factor per stock per day. For a four for one split, every price before the split is
+divided by 4 and every share count before it is multiplied by 4, so the series is continuous. Cash dividends get a smaller factor:
+a $1 dividend on a $100 stock scales earlier prices by (100 - 1) / 100 = 0.99, so the total return series does not show a drop on
+the ex-dividend date.
+
+Store raw prices and factors separately and adjust when you read. If you store only adjusted prices, every new split rewrites all
+earlier history, and a simulation run last month no longer matches one run today.
+
+```python
+def adjusted(raw: list[float], factor_after: list[float]) -> list[float]:
+    # factor_after[i] is the product of all split and dividend factors
+    # that take effect after day i. The last day's factor is 1.0.
+    return [p * f for p, f in zip(raw, factor_after)]
+
+raw = [500.0, 127.0, 129.0]        # split takes effect on day 1
+factor_after = [0.25, 1.0, 1.0]
+print(adjusted(raw, factor_after))  # [125.0, 127.0, 129.0]
+```
+"""),
+    ("Survivorship and the universe", r"""
+Suppose you build your universe from the stocks in today's index and run a ten-year simulation. Every stock you test survived ten
+years, because the ones that went bankrupt or were dropped from the index are missing. Survivors did better on average than the
+stocks that left, so the simulation looks better than any real portfolio could have done. This is survivorship bias.
+
+The fix is a point-in-time universe: for each date, the set of stocks that were eligible on that date, using only data known then.
+Store it as rows of <code>(date, internal_id)</code> or as membership intervals. Delisted stocks stay in the price history up to
+their last trading day, with a final return that includes the delisting. A stock that leaves at $0.40 after a bankruptcy must show
+that loss, or every strategy that held it looks safer than it was.
+
+A quick test for your own platform: count the stocks in the universe for each year. If the count is flat at exactly 3,000 but the
+list of names in 2015 matches the list in 2025, you are reading today's membership for every date.
+"""),
+    ("Costs, turnover, and capacity", r"""
+A simulation that ignores trading costs overstates profit, and the error grows with turnover. A rough cost per trade is half the
+bid-ask spread plus a market impact term. A common rule of thumb models impact as the stock's daily volatility times the square
+root of the share of daily volume you trade.
+
+Work one case. A stock has a spread of 4 basis points, so half the spread is 2 bps. Its daily volatility is 2%. You trade 1% of its
+daily volume, and the square root of 0.01 is 0.1, so impact is about 2% × 0.1 = 0.2%, or 20 bps. Total cost is about 22 bps for that
+trade. At 40% daily turnover, the book pays about 0.4 × 22 = 8.8 bps a day, which wipes out an alpha that earns 4 bps a day before
+costs.
+
+The square root also explains capacity. Doubling the book doubles your share of volume, and impact grows by the square root of 2,
+about 1.41 times. So an alpha with a high Sharpe at $10 million can lose money at $1 billion. When a researcher asks why their result
+changed after costs were turned on, start by printing turnover and the average share of volume per trade.
+"""),
+]
+
+MODULE["interview"] = [
+    ("Walk me through the path from a vendor price file to a position. Where would you put checks?", r"""
+Name the stages in order: ingestion, normalization to internal ids, corporate action adjustment, features, simulation, portfolio
+construction, execution. Put a check at each hand-off. At ingestion, compare row counts and checksums with the vendor's manifest
+and reject partial files. At normalization, fail on unmapped identifiers. At the feature layer, assert every row's
+<code>available_at</code> is no later than its allowed read time. Before execution, run risk limits on the target book. A strong
+answer also says who gets paged for each check and whether the failure stops the pipeline or only flags the row.
+"""),
+    ("A researcher's alpha went from Sharpe 2.0 to 0.5 after a platform release. How do you find out why?", r"""
+Rerun the alpha on the old and new platform versions with the same data snapshot and settings, so only code changed. If the
+results match, the data changed: diff the two snapshots for the fields the alpha reads. If they differ, bisect the releases between
+the two versions. Compare daily P&L series and find the first day they diverge, then print the inputs for that day and a few
+stocks. Often the old version had a leak and the new one fixed it, so be ready to tell the researcher that 2.0 was never real.
+"""),
+    ("Why do you need a security master if every vendor already gives you a ticker?", r"""
+Tickers change and get reused, and vendors disagree on identifiers and change dates. Keying history by ticker splices companies
+together or drops them on rename days. A security master gives each instrument one permanent id with dated mappings to every
+external id, so joins across vendors and across years stay correct. Mention the FB to META rename and the rule that an unmapped id
+raises an error.
+"""),
+    ("How would you make a simulation result reproducible a year later?", r"""
+Record four things with every result: the data snapshot id, the code version, the full settings, and the random seed if any. Store
+raw data and adjustment factors as immutable versions instead of overwriting them. Derive a cache key by hashing the alpha text,
+settings, and snapshot id, so the same request returns the same stored result. Then a rerun a year later reads the same inputs and
+gets the same numbers, and any difference points at a specific changed input.
+"""),
+]

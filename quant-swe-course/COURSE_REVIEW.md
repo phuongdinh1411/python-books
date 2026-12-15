@@ -6,6 +6,14 @@ Two lenses, applied to every lesson as it was written. This file records the fin
 
 Stage 1 delivered a course map weighted towards quant research (alpha signals, backtests, a security master). The learner asked for a course focused on the software fundamentals a quant firm relies on. The map was rebuilt around programming foundations, systems fundamentals, and advanced systems. Finance stays only where a topic needs it: a domain tour, P&L, the order book, and point-in-time data. The two finance modules already written were kept and placed in Track 1 (P&L) and Track 3 (the order book), which takes the course to 27 modules. The playbook's research-statistics pattern, "Compare within one day, then average", was replaced with a systems pattern, "Bound every queue and buffer", and every pattern was remapped to the new modules.
 
+## Depth pass
+
+The first release kept each module's core ideas to three short sections, about 400 words, which covered the interview headline and little of what sits behind it. A second pass added 4 to 7 deeper subsections to every module's core ideas, 2 or 3 to every problem's name section, and 3 or 4 interview questions with strong answers to every lesson, 168 in all. Lesson prose grew from about 106,000 to about 154,000 words, and the lessons now carry 114 code samples.
+
+The new material follows the same rules as the old: every number has its inputs, and code samples were run before shipping where the runtime allowed (CPython 3.15, pandas 3.1). Examples include the matching engine core in module 21, the log record reader in module 22, the log-bucket histogram in module 23, consistent hashing in module 19 (27% of keys moved going from 3 to 4 nodes, against 75% for modulo hashing), and the expression evaluator in module 24. Samples that need services or packages not installed here (Kafka, Redis, PostgreSQL, pyarrow, DuckDB, Hypothesis) were written against their documented APIs and were not executed, so check them first if one fails. The static check now fails a module with fewer than 7 core subsections, a problem with fewer than 2 deeper subsections, or any lesson with fewer than 3 interview questions or an answer under 30 words.
+
+The build also had a bug: a code block with a blank line inside it was split into paragraphs, which mangled the snippets in module 06 and problem p03. `paras()` in `build.py` now pulls `<pre>` blocks and fenced code out before splitting, and escapes fenced code itself.
+
 ## Subject Matter Expert review
 
 Reviewer stance: a senior engineer who has worked on a quant research platform and on trading technology.

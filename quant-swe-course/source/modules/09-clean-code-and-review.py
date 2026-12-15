@@ -267,3 +267,148 @@ code to a design, and the ranking still holds.
         ("Dataclass", "A Python class generated from field declarations, giving data a named shape."),
     ],
 }
+
+MODULE["deeper"] = [
+    ("Types that carry units", r"""
+Many money bugs mix two integers that mean different things: ticks and shares, cents and basis points, microseconds and nanoseconds.
+Python sees them all as <code>int</code>. <code>typing.NewType</code> gives each one a name that a type checker such as mypy or
+pyright tracks, at no cost when the code runs:
+
+```python
+from typing import NewType
+from enum import Enum
+
+Ticks = NewType("Ticks", int)
+Shares = NewType("Shares", int)
+
+class Side(Enum):
+    BUY = 1
+    SELL = -1
+
+def notional(px: Ticks, qty: Shares) -> int:
+    return px * qty
+
+notional(Shares(100), Ticks(18_744))   # mypy: argument 1 has type "Shares", expected "Ticks"
+```
+
+An <code>Enum</code> for the side replaces strings such as <code>"B"</code>, <code>"buy"</code>, and <code>"BUY"</code>, each of which
+some vendor will send one day. Run the type checker in CI on the packages that handle money, and treat its errors like test failures.
+The checker catches swapped units before any test runs, and you still need tests for the logic itself.
+"""),
+    ("Make wrong states impossible to build", r"""
+A record that can exist in a broken state will, sooner or later. Check the rules once, when the object is created, and freeze it so it
+cannot drift afterwards:
+
+```python
+from dataclasses import dataclass
+
+@dataclass(frozen=True, slots=True)
+class Fill:
+    exec_id: str
+    qty: Shares
+    px: Ticks
+
+    def __post_init__(self):
+        if self.qty == 0:
+            raise ValueError(f"fill {self.exec_id} has zero quantity")
+        if self.px <= 0:
+            raise ValueError(f"fill {self.exec_id} has price {self.px}")
+```
+
+Every function that receives a <code>Fill</code> can now skip those checks. The same idea applies to state machines. An order moves
+from new to acknowledged to partly filled to filled or cancelled. Write the allowed transitions as a table and make the only way to
+change state a method that checks the table. A cancel that arrives after a fill then becomes a handled case with a clear error,
+instead of an order that shows as both filled and cancelled.
+"""),
+    ("Shapes of functions that stay readable", r"""
+Keep the calculation separate from the input and output. A function that reads a file, computes positions, and writes to a database
+can only be tested with a file and a database. Split it into a pure core, <code>positions(fills) -> dict</code>, and a thin shell that
+reads, calls the core, and writes. The core gets fast tests with plain values, and the shell gets a few integration tests.
+
+Avoid boolean flags that switch behavior, such as <code>load(path, True, False)</code>. The reader cannot tell what the flags mean,
+and each one doubles the paths to test. Use two functions, or keyword-only arguments that force the caller to write the name:
+
+```python
+def load(path: str, *, validate: bool = True, allow_partial: bool = False):
+    ...
+
+load("fills.csv", allow_partial=True)   # the call says what it does
+```
+
+Function length matters less than how many ideas a reader must keep in mind at once. A 40-line function that reads top to bottom is
+easier than eight 5-line functions that call each other in a loop.
+"""),
+    ("Designing errors for callers", r"""
+A library should raise exceptions its callers can tell apart. Give it a small hierarchy with one base class, so a caller can catch
+everything from the library or one specific case:
+
+```python
+class FeedError(Exception): ...
+class FeedGap(FeedError): ...          # missing sequence numbers
+class FeedStale(FeedError): ...        # no data for too long
+
+try:
+    msg = feed.next()
+except FeedGap as e:
+    request_replay(e.first_missing, e.last_missing)
+except FeedError:
+    raise                              # anything else: let it fail loudly
+```
+
+When you catch one error and raise another, chain them with <code>raise NewError(...) from e</code>, so the traceback shows both. Put
+context into the message and the log record: the file, the row, the symbol, the value. "invalid price" costs the on-call engineer
+twenty minutes; "price -5 for ACME in row 812 of eu_prices_2024-06-03.csv" costs one.
+
+Retries belong in the code that knows whether a retry is safe, which is usually the caller. A low-level function that retries on its own
+hides failures and can multiply load during an outage, which Module 17 covers in detail.
+"""),
+    ("Writing a pull request people can review", r"""
+Reviewers find most problems in small changes and skim large ones. Many teams aim for a few hundred changed lines at most. Split a big
+change into a stack: first a refactor that changes no behavior, then the new feature, then the cleanup. Each step can be reviewed and
+reverted on its own.
+
+The description does half the reviewer's work. Say what changed and why, how you tested it, what could go wrong, and how to roll it
+back. For a change to a money path, include one before-and-after number, such as "VWAP for ACME on 2024-06-03 is unchanged at
+$187.4412". Point the reviewer at the one file that holds the real logic, so they spend their attention there.
+
+As a reviewer, read the tests first. They tell you what the author thinks the code does. Then read the code and look for the cases the
+tests do not cover. Reply within a working day, because a review that waits a week costs more in context switching than it saves.
+"""),
+    ("Changing old code safely", r"""
+Before you change code nobody understands, pin down what it does now. A characterization test runs the old code on a range of inputs
+and records the outputs, bugs included. You then refactor until the code is clear, with the tests proving nothing moved. Only after
+that do you fix the bug, in a separate commit whose test diff shows exactly which output changed.
+
+For a large replacement, such as a new P&L engine, run the old and new versions side by side on live inputs and compare their outputs
+without letting the new one affect anything. This is often called shadow mode. Switch traffic over gradually behind a flag once the
+comparison has been clean for long enough to cover month end, holidays, and corporate actions. Keep the flag for a while after the
+switch, so a rollback is a configuration change and not a deploy at 3 a.m.
+"""),
+]
+
+MODULE["interview"] = [
+    ("How do you rank comments when you review a large pull request?", r"""
+By damage. First anything that gives a wrong answer silently or loses data. Then security issues, then crashes and races, then
+performance on a hot path, then readability and naming. Write the serious ones with the failing input, a test that would catch it,
+and a suggested fix. Mark nits as optional. If the pull request is too big to review well, say so and ask for it to be split,
+because a rushed approval is worse than a delay.
+"""),
+    ("A senior colleague pushes back hard on your review comment. What do you do?", r"""
+Restate their point to check you understood it, then bring evidence: a failing input, a benchmark, or a precedent in the codebase.
+If it is a taste question, let it go and say so. If it is a correctness or safety question, keep it blocking and suggest a quick call,
+since written threads escalate. If you still disagree, agree on a test or a small experiment that would settle it, or ask the code owner
+to decide, and record the decision in the pull request.
+"""),
+    ("When do you raise an exception and when do you return an error value?", r"""
+Raise when the caller cannot reasonably continue without handling the case, or when the error is rare and should not be ignored, such
+as a malformed file. Return a value, such as <code>None</code> or a result object, when the outcome is an expected part of normal flow,
+such as "no quote yet for this symbol", and make the type say so with <code>Optional</code>. Never swallow an exception without
+counting and logging it, and let batch jobs refuse to publish when the error count passes a threshold.
+"""),
+    ("How would you refactor a 2,000-line function that computes daily P&L?", r"""
+Start with characterization tests on a set of recorded days, including edge cases such as splits and month ends, so you can prove the
+output does not change. Then extract pure pieces one at a time behind the same interface, running the tests after each step. Keep
+behavior changes in separate commits. Before switching production, run old and new side by side on live inputs and compare. Plan for
+it to take several small pull requests rather than one large one.
+"""),
+]

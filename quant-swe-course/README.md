@@ -7,7 +7,7 @@ The course has two ways in:
 - **Problems** (20, in three tracks): each lesson starts from something that goes wrong or puzzles people on the job, such as a report showing 0.30000000000000004, threads that make a loop slower, or a retry that doubles rows. You make a first guess, work the numbers, and meet the expert term once you need it.
 - **Concept modules** (27, in three tracks): programming foundations (a short domain tour, numbers, data structures, algorithms, Python internals, vectorized code, testing, code review, debugging), systems fundamentals (operating systems, concurrency, networking, databases, storage, time and correctness, reliable pipelines, messaging, distributed systems), and advanced systems and the senior role (order books, matching engines, replay, low latency, low-level design, research compute, system design, leadership).
 
-A playbook of ten thinking patterns and seven pick-the-move drills sits alongside both, with five interactive labs and a glossary of 165 terms.
+Every lesson ends its reasoning section with three or four interview questions and strong answers to compare against, and the concept modules go past the interview headline into how the parts work inside, with runnable code. A playbook of ten thinking patterns and seven pick-the-move drills sits alongside both, with five interactive labs and a glossary of 165 terms.
 
 ## Status
 

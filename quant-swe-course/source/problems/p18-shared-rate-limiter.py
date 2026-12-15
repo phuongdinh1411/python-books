@@ -239,3 +239,63 @@ times a second if traffic is even, and the central store handles 100 / 20 = 5 bo
         "repair": "if the simulated total exceeds the bound, check that borrowing is atomic and that expired batches are not counted as both returned and spendable.",
     },
 }
+
+PROBLEM["deeper"] = [
+    ("The atomic step, as a Redis script", r"""
+In Redis, a Lua script runs as one step. No other command runs in the middle of it. So refill and take can live in one script. Use the
+server's clock, not each client's, so clients with skewed clocks cannot cheat:
+
+```lua
+-- KEYS[1] = bucket key; ARGV = capacity, rate per second, cost
+local capacity = tonumber(ARGV[1])
+local rate     = tonumber(ARGV[2])
+local cost     = tonumber(ARGV[3])
+local t   = redis.call("TIME")
+local now = tonumber(t[1]) + tonumber(t[2]) / 1e6
+
+local state  = redis.call("HMGET", KEYS[1], "tokens", "ts")
+local tokens = tonumber(state[1]) or capacity
+local ts     = tonumber(state[2]) or now
+tokens = math.min(capacity, tokens + (now - ts) * rate)
+
+local allowed = 0
+if tokens >= cost then
+  tokens = tokens - cost
+  allowed = 1
+end
+redis.call("HSET", KEYS[1], "tokens", tokens, "ts", now)
+redis.call("EXPIRE", KEYS[1], 3600)
+return allowed
+```
+
+Each call costs one round trip, often a few hundred microseconds in one data centre. To take tokens in batches, pass a larger
+<code>cost</code> and spend the batch locally.
+"""),
+    ("How big should a batch be?", r"""
+Batches trade accuracy for speed. With the lesson's 8 processes each holding a batch of 20, up to 160 tokens can sit in local hands
+at once, which is where the 160-order error bound comes from. A process that holds unused tokens also blocks the others until its batch
+runs out or expires. Smaller batches shrink both problems and cost more round trips. A batch of 5 cuts the bound to 40 and needs four
+times as many calls to the store.
+
+Give each batch a short life, such as one second, so unused tokens lapse. Then the most a strategy can send in any second is its limit
+plus the tokens still held. Test the limiter with many processes calling at once. Check the total allowed per second against the limit,
+and check what happens when the store is slow or down.
+"""),
+]
+
+PROBLEM["interview"] = [
+    ("Why must refill and take be one atomic step in a shared limiter?", r"""
+If two processes each read 1 token and then each write 0, both send an order on the last token. That is the classic read, then write
+race. A script or transaction at the store does the read, refill, check, and write together. No other client can act between them.
+"""),
+    ("Should the limiter fail open or fail closed when Redis is down?", r"""
+For an order gateway, fail closed, or fall back to a strict local limit. Sending unlimited orders while the safety check is blind can
+break venue rules and cause losses. For a less critical limit, such as a research API, failing open with a local cap may be fine. Say the
+choice in the interface and alert on the fallback.
+"""),
+    ("Each process takes tokens in batches of 20. What can go wrong, and how do you bound it?", r"""
+Idle processes can hold tokens others need, and the total sent in a second can exceed the limit by what is held. Use small batches next
+to the limit, give batches a short expiry, and return or drop unused tokens. Then the worst case is the limit plus the outstanding
+batches, which you can state as a number.
+"""),
+]

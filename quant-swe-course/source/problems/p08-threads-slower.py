@@ -226,3 +226,45 @@ work for CPU-heavy work, because the heavy part is native code.
         "repair": "if threads appear to speed things up, check whether your loop calls something that releases the lock, such as sleep, I/O, or NumPy.",
     },
 }
+
+PROBLEM["deeper"] = [
+    ("Why the threaded loop got slower", r"""
+If only one thread can run Python at a time, you might expect four threads to take as long as one. They often take longer. A thread
+running Python code is asked to release the GIL every few milliseconds, five by default, which <code>sys.getswitchinterval()</code>
+reports. Each handover wakes another thread through the operating system, and on a multi-core machine the waiting threads keep trying
+to grab the lock, which costs time on every core. The threads also run on different cores in turn, so each one finds its data missing
+from that core's cache.
+
+Raising the interval with <code>sys.setswitchinterval(0.05)</code> cuts the handovers and can claw back some of the loss, at the cost of
+slower responses for any thread waiting on I/O. It makes the time-sharing cheaper and adds no parallelism.
+"""),
+    ("Ways to make the loop use more cores", r"""
+Measure each option against the single-threaded baseline. A process pool runs the loop in separate interpreters, so four processes can
+give close to four times on four cores, minus the cost of starting them and moving data in and out. Vectorizing with NumPy often beats
+both, because one C loop over an array can be a hundred times faster than the Python loop, on one core.
+
+Compiled code can release the GIL while it runs. Numba with <code>@njit(nogil=True)</code>, or Cython with a <code>nogil</code> block,
+turns the loop into machine code that does not touch Python objects, and then threads do run in parallel. The free-threaded CPython
+build does the same for ordinary Python code, though library support and single-thread speed still need checking for your workload.
+
+Pick by data size and effort: vectorize first when the logic allows it, then processes, then compiled code for the parts that remain.
+"""),
+]
+
+PROBLEM["interview"] = [
+    ("When do threads speed up CPU-heavy Python code?", r"""
+When the heavy work runs in C code that releases the GIL, such as most large NumPy operations, compression, hashing of big buffers, and
+some image or parsing libraries. Then each thread spends most of its time outside the lock. They also help on the free-threaded build.
+For loops written in Python on the default build, they do not.
+"""),
+    ("Four threads made a pure-Python loop 30% slower. Explain why.", r"""
+They take turns holding the GIL, so there is no parallel work, and each switch costs lock contention, operating-system wakeups, and cold
+CPU caches on the new core. With the default 5 ms switch interval and several threads all wanting the lock, that overhead adds up. The
+total work stays the same and the overhead is added on top.
+"""),
+    ("You switch to a process pool and see no speedup. What do you check?", r"""
+How much data each task sends and returns, since pickling large arguments can cost more than the work. Whether tasks are too small, so
+overhead per task dominates, which <code>chunksize</code> fixes. Whether the pool size matches the cores available to the container.
+And whether the work is limited by memory bandwidth or disk, which more processes do not fix.
+"""),
+]

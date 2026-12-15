@@ -245,3 +245,41 @@ and 25 machines gives headroom for bursts and failures. Off-peak, the same machi
         "repair": "if a component has no number or requirement behind it, remove it and check whether the design still meets every requirement; if it does, leave it out.",
     },
 }
+
+PROBLEM["deeper"] = [
+    ("Where one simulation spends its time", r"""
+Put numbers on one job before you scale it. A simulation of one alpha over 3,000 stocks and 2,520 days reads a few fields. Each field is
+a wide matrix of 7.56 million floats, about 60 MB. Five fields are 300 MB. From object storage at 100 MB a second, that load takes three
+seconds. The math on matrices this size takes well under a second in NumPy. So data loading, and not the math, sets the job's speed.
+
+That one estimate shapes the design. Cache hot fields on each worker's local disk, keyed by dataset version, so most jobs read at disk
+speed. Route jobs that share inputs to the same workers. Batch many alphas that read the same fields into one job, so the data is loaded
+once. Each of these helps more than faster math would.
+"""),
+    ("Changing the platform without changing results", r"""
+Researchers trust the platform only if results stay the same for the same inputs. Every change to the simulator can move numbers. So
+keep a fixed set of reference alphas, a few hundred, with their results on pinned data. Run them on every new build.
+
+Any change in a result must be explained before release. Some changes are fixes, such as a leak that was closed. Those go in release
+notes, with the list of affected alphas, so their owners can rerun. Others are bugs, and the release stops. Roll out to a small group of
+users first, and keep the old version available for a while. Then a researcher who sees a surprise can compare both.
+"""),
+]
+
+PROBLEM["interview"] = [
+    ("A single simulation takes 4 seconds. Where would you look to make the platform faster?", r"""
+Split the time into loading, computing, and writing results. For a cross-sectional alpha over years of daily data, loading usually
+dominates. So add a node-local cache by dataset version, send jobs to workers that already hold their inputs, and batch alphas that
+share fields. Only then tune the math. Measure the share of each stage before and after.
+"""),
+    ("How do you stop one researcher's 5,000-job sweep from blocking everyone else?", r"""
+Use per-user admission limits, so no one holds more than a set share while others wait. Order the queue by fair share, such as dominant
+resource fairness, with decay over recent use. Let sweeps run at lower priority on idle capacity, and preempt them, with checkpoints,
+when others arrive. Show each user their place and expected wait.
+"""),
+    ("How would you roll out a new simulator version safely?", r"""
+Run a fixed set of reference alphas on pinned data with the old and new builds and compare results. Explain every change as a fix or a
+bug before release. Release to a small group first, keep the old version selectable, and record the simulator version with every result,
+so any later question can be answered by rerunning the same version.
+"""),
+]

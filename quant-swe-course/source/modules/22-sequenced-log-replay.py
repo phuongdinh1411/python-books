@@ -259,3 +259,140 @@ games share a random seed and use fixed time steps.
         ("Failover", "Switching service from a failed primary to a backup."),
     ],
 }
+
+MODULE["deeper"] = [
+    ("What one log record looks like", r"""
+A log file is a sequence of records, each with a small fixed header and a body. The header carries the sequence number, the body
+length, and a checksum of the body. On recovery, the reader walks forward and stops at the first record that is short or whose checksum
+does not match. That record is the torn tail of a write the machine did not finish before it died.
+
+```python
+import struct, zlib
+
+HEADER = struct.Struct("<QII")      # seq, body length, crc32 of body
+
+def append(f, seq: int, body: bytes) -> None:
+    f.write(HEADER.pack(seq, len(body), zlib.crc32(body)) + body)
+
+def read_valid(path: str):
+    data = open(path, "rb").read()
+    pos, records = 0, []
+    while pos + HEADER.size <= len(data):
+        seq, n, crc = HEADER.unpack_from(data, pos)
+        body = data[pos + HEADER.size : pos + HEADER.size + n]
+        if len(body) < n or zlib.crc32(body) != crc:
+            break                    # torn or corrupt tail
+        records.append((seq, body))
+        pos += HEADER.size + n
+    return records, pos              # truncate the file to pos before appending again
+```
+
+Calling fsync after every record is safe and slow. Group commit batches the records that arrived in the last few microseconds, writes
+them together, fsyncs once, and then acknowledges all of them. Throughput rises a lot and each command waits a little longer, which is
+the usual trade between durability and latency.
+"""),
+    ("Hot standby and failover", r"""
+A backup engine reads the same log as the primary and applies every command, so its state is current at all times. It keeps its outputs
+to itself. The only difference between the two machines is which one is allowed to publish.
+
+Failover then has three steps. First, decide that the primary is gone, using an external arbiter or a consensus service rather than the
+backup's own guess, because a network cut can make a healthy primary look dead. Second, give the new primary a higher epoch number and
+fence the old one, so any message the old primary sends afterwards is rejected downstream. Third, the backup finishes applying every
+command in the log, and then starts publishing from the next output sequence number.
+
+Clients reconnect and say the last output sequence they received. The new primary resends anything after it from its own output log.
+Because the backup computed exactly the same outputs as the primary, the resent messages match what the primary would have sent, and
+clients drop any they already had by sequence number. Nobody guesses which orders made it through.
+"""),
+    ("Determinism hazards in Python", r"""
+Replay only works if the same log always produces the same state and outputs. Python has several ways to break that. String hashes are
+randomized per process, so iterating a set of symbols gives a different order in each run:
+
+```text
+$ python3 -c "print(list({'ACME', 'BETA', 'GAMMA', 'DELTA'}))"
+['GAMMA', 'DELTA', 'ACME', 'BETA']
+$ python3 -c "print(list({'ACME', 'BETA', 'GAMMA', 'DELTA'}))"
+['GAMMA', 'ACME', 'BETA', 'DELTA']
+```
+
+Dicts keep insertion order, which is deterministic if the insertions are. Floats are deterministic on one machine, but summing the same
+values in a different order changes the last digits, so a parallel reduction or a changed iteration order can move a price by one unit.
+Use integer ticks in engine state.
+
+Other leaks are easier to spot once you look for them: calls to the clock, to <code>random</code> without a seed from the log, to the
+network or the filesystem, threads whose interleaving affects state, and a library upgrade that changes a sort or a rounding rule. Pin
+library versions with the engine version and record that version in every snapshot.
+"""),
+    ("Checking that replicas agree", r"""
+Two replicas that should hold the same state can drift if one has a bug the other does not trigger, such as code that depends on
+memory addresses. Catch drift early by hashing the state at fixed points, for example every million commands, and comparing hashes
+between primary and backup.
+
+```python
+import hashlib, json
+
+def state_hash(state: dict) -> str:
+    blob = json.dumps(state, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(blob).hexdigest()[:16]
+```
+
+The serialization must be canonical: sorted keys, fixed separators, and integers rather than floats, so the same state always produces
+the same bytes. Write each checkpoint hash into the log or a side channel. A mismatch tells you the first window of a million commands
+where the replicas diverged, and a replay of that window on both code versions finds the command that caused it.
+
+Use the same hash in tests. Run a recorded day through the engine twice, and on two machines, and compare the hashes at every
+checkpoint. Run yesterday's production log through every new build in CI, compared with yesterday's output hashes, so a change that
+alters behavior shows up as a failed build with a sequence number.
+"""),
+    ("Taking snapshots without stopping", r"""
+A snapshot must reflect the state after exactly one sequence number. The simplest way is to pause applying commands, copy the state,
+note the sequence number, and resume. For a large state that pause can take hundreds of milliseconds, which a trading engine cannot
+afford at noon.
+
+Three approaches avoid the pause. The backup takes the snapshot, since it does not serve clients, and the primary never stops. A
+process can fork, and the child writes the snapshot from its copy-on-write view of memory while the parent keeps running; Redis saves
+in the background this way. Or the engine keeps its state in structures that support cheap versioned copies.
+
+Whichever you choose, verify every snapshot. Load it into a fresh engine, replay a short tail, and compare the state hash with the live
+engine at the same sequence number. Restore snapshots as a routine job, because a missing field is cheap to find on a quiet afternoon and
+expensive to find during a failover.
+"""),
+    ("The same idea outside trading", r"""
+Event sourcing applies this pattern to ordinary services. Instead of storing only the current state of a job, a research platform
+stores every event: submitted, queued, started on node 17, checkpointed, failed, retried, succeeded. The current state is a fold over
+those events, and other views, such as "time spent queued per team", are new folds over the same log, built at any time.
+
+Events change shape over time, and old events stay in the log forever. Give each event type a version, and when the shape changes,
+write an upcaster that turns an old event into the current form as it is read. Never rewrite history in place.
+
+The costs are real. Reading the current state needs a projection kept up to date. Deleting personal data needs a plan, because the log
+is meant to be permanent. And the event schema becomes a public contract. For systems where audit, replay, and "what did we know when"
+matter, such as job scheduling, order handling, and dataset releases, the trade is usually worth it.
+"""),
+]
+
+MODULE["interview"] = [
+    ("How does a backup engine take over without losing or duplicating an order?", r"""
+Every command goes through a sequencer into a replicated log before it is acknowledged, so the backup has every confirmed command. The
+backup applies the log continuously with outputs suppressed. On failover, an external arbiter promotes it with a higher epoch and the
+old primary is fenced. The backup finishes the log and publishes from the next output sequence. Clients reconnect with their last output
+sequence, receive the gap, and drop duplicates by sequence number. Determinism guarantees the backup's outputs match what the primary
+would have sent.
+"""),
+    ("What can make a replay produce different results from the original run?", r"""
+Any input that is not in the log: wall-clock reads, unseeded randomness, network or file reads, thread scheduling, iteration order of
+hash-randomized sets, float sums in a changed order, and a different library or code version. Fix each by putting the value in the log,
+removing the dependency, using integer state, sorting where order matters, and recording code versions with snapshots. Test with state
+hashes across repeated runs.
+"""),
+    ("How often would you snapshot, and how do you know a snapshot is good?", r"""
+From the recovery time target: if replay runs at 2 million commands a second and recovery must finish in 5 seconds, snapshot at least
+every 10 million commands, with margin. Take snapshots on the backup or with copy-on-write so the primary never pauses. Verify each one
+by loading it into a fresh engine, replaying a tail, and comparing the state hash with the live engine at the same sequence number.
+"""),
+    ("Why does the engine reject a malformed command instead of raising an exception?", r"""
+Because every replica applies the same log. An exception at a given sequence number crashes the primary, the backup, and every replay
+at exactly that point, so one bad message takes down the whole system and recovery cannot get past it. A deterministic reject output
+keeps all replicas in the same state and gives the client a reason code.
+"""),
+]

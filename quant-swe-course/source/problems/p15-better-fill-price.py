@@ -235,3 +235,42 @@ so the saving is $22.50.
         "repair": "if your 500-share total is wrong, redo the matching walk above by hand, write each row's min() step next to your code, and rerun the asserts.",
     },
 }
+
+PROBLEM["deeper"] = [
+    ("Other sources of a better price", r"""
+Price improvement also happens away from the visible book. Some orders rest hidden or pegged to the midpoint of the spread, so a buy that
+crosses can trade at the midpoint of the spread instead of at the ask. Dark pools are trading venues that do not display orders and often
+match at the midpoint of the national best bid and offer. In the US, many retail broker orders are filled by wholesalers who give a
+small improvement over the best displayed price.
+
+For a firm's own trading, the improvement shows up in execution reports as fills better than the limit or better than the quote at the
+time. Track it per venue and per order type, because it is part of the cost model in Module 20. A venue that often improves on the quote
+is cheaper to trade on than its displayed prices suggest.
+"""),
+    ("A simulator bug that looks like this lesson", r"""
+A common simulator mistake fills marketable limit orders at their limit price rather than at the resting orders' prices. A buy limit at
+$101 against an ask of $100.50 is booked at $101. Every aggressive trade in the backtest then pays more than it would have, and a
+strategy that crosses the spread often looks worse than it is. The opposite mistake, filling at the limit for sells too, makes it look
+better than it is.
+
+Test the simulator's fill logic with the cases from this lesson. A buy limit above the ask fills at the ask. A buy that walks two levels
+gets each level's price. A sell limit below the bid fills at the bid. These three tests take minutes and protect every strategy
+evaluated on the platform.
+"""),
+]
+
+PROBLEM["interview"] = [
+    ("A buy limit at $101.00 for 300 shares meets asks of 200 at $100.50, 150 at $100.75, and 400 at $101.00. What are the fills?", r"""
+200 at $100.50 and 100 at $100.75, because each trade happens at the resting order's price, best price first. The average price is
+(200 × 100.50 + 100 × 100.75) / 300 = $100.583. The price improvement compared with the limit is (101.00 - 100.583) × 300 = $125.
+"""),
+    ("Two sell orders rest at $100.50, one placed at 9:31:02 and one at 9:31:30. A buy for 100 arrives. Which fills?", r"""
+The 9:31:02 order, because under price-time priority the earlier order at the same price fills first. The later one moves up only when
+the earlier one is filled or cancelled. On a pro-rata venue the answer would differ, and the buy would be split by size.
+"""),
+    ("How would you test that a backtest simulator fills orders at the right price?", r"""
+Write cases with a known book: a marketable buy above the ask, a buy that walks several levels, a sell below the bid, a limit that does
+not cross and rests, and a tie at one price with two resting orders. Assert each fill's price and quantity. Then compare a sample of
+simulated fills with real execution reports for the same orders and times.
+"""),
+]

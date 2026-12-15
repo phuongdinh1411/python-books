@@ -261,3 +261,166 @@ packet and keep playing, the same reasoning as a market data feed, where a stale
         ("Head-of-line blocking", "When one lost or slow item makes everything behind it wait."),
     ],
 }
+
+MODULE["deeper"] = [
+    ("TCP settings that change latency", r"""
+TCP has defaults tuned for bulk transfer, and two of them hurt small request and reply messages. Nagle's algorithm holds back a small
+packet while earlier data is still unacknowledged, hoping to combine it with more. The receiver's delayed acknowledgement waits up to
+about 40 ms on Linux before sending an acknowledgement on its own, hoping to attach it to a reply. Together they can stall a small
+write for tens of milliseconds. Low-latency code disables Nagle on each socket:
+
+```python
+import socket
+sock = socket.create_connection(("orders.example", 9001), timeout=2.0)
+sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+```
+
+Loss is the other big source of delay. When a packet is lost and no later packets arrive to trigger a fast retransmit, the sender waits
+for its retransmission timer, which on Linux is at least 200 ms. On a busy link, a single lost packet can turn a 1 ms request into a
+200 ms one. That is one reason tail latency on TCP is much worse than its median.
+
+A new connection also starts slowly. The sender begins with a small congestion window and grows it with each round trip, so the first
+few hundred kilobytes over a fresh connection to a far data centre take several round trips. Keep connections open and reuse them,
+through a connection pool or HTTP keep-alive, rather than opening one per request.
+"""),
+    ("Reading framed messages from a socket", r"""
+The client below applies the framing rule from the small case. <code>struct</code> packs and unpacks fixed-width integers, and
+<code>&gt;H</code> means a big-endian unsigned 16-bit length.
+
+```python
+import socket, struct
+
+MAX_LEN = 4096
+
+def recv_exact(sock: socket.socket, n: int) -> bytes:
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            raise ConnectionError("peer closed mid-message")
+        buf += chunk
+    return bytes(buf)
+
+def recv_message(sock: socket.socket) -> bytes:
+    (length,) = struct.unpack(">H", recv_exact(sock, 2))
+    if length > MAX_LEN:
+        raise ValueError(f"frame length {length} exceeds {MAX_LEN}")
+    return recv_exact(sock, length)
+
+def send_message(sock: socket.socket, body: bytes) -> None:
+    sock.sendall(struct.pack(">H", len(body)) + body)
+```
+
+Note <code>sendall</code>: plain <code>send</code> may write only part of the buffer and return the count, which is the same stream
+property on the sending side. An empty <code>recv</code> means the peer closed the connection. A timeout set on the socket turns a
+silent peer into a <code>socket.timeout</code> error instead of a hang.
+"""),
+    ("Market data: A and B feeds and dropped packets", r"""
+Exchanges usually publish each multicast feed twice, on two separate lines often called A and B, with the same sequence numbers. A loss on
+one line rarely hits the same message on the other, so the feed handler reads both and keeps the first copy of each sequence number. This
+is called line arbitration:
+
+```python
+class Arbiter:
+    def __init__(self, first_seq: int):
+        self.next_seq = first_seq
+        self.pending = {}            # seq -> message that arrived early
+
+    def on_packet(self, seq: int, msg) -> list:
+        if seq < self.next_seq or seq in self.pending:
+            return []                # duplicate from the other line
+        self.pending[seq] = msg
+        out = []
+        while self.next_seq in self.pending:
+            out.append(self.pending.pop(self.next_seq))
+            self.next_seq += 1
+        return out                   # messages now safe to apply, in order
+```
+
+A real handler also sets a deadline. If a gap stays open for, say, a few milliseconds on both lines, it requests a retransmission or
+marks the book stale, and it caps the size of <code>pending</code>.
+
+Many drops happen on your own machine. If the application reads too slowly, the socket's receive buffer fills and the kernel discards
+new packets. On Linux, <code>netstat -su</code> shows them as receive buffer errors. A larger buffer through <code>SO_RCVBUF</code>
+absorbs short bursts, such as the market open, but a reader that is slower on average will drop no matter how large the buffer is.
+"""),
+    ("How messages are encoded", r"""
+Text formats are easy to read and slow to parse. FIX, the long-standing protocol for order entry, sends tag and value pairs such as
+<code>35=D</code> for a new order and <code>54=1</code> for a buy, separated by a control character, with a body length field near the
+start and a checksum field at the end. JSON is common for internal and vendor web APIs. Parsing either one means scanning characters
+and converting digits.
+
+Binary formats put each field at a fixed offset with a fixed width, so decoding is a few memory reads. Many exchange feeds use formats
+of this kind, and Simple Binary Encoding is a common standard for them. Python's <code>struct</code> handles a fixed layout:
+
+```python
+import struct
+# seq (u64), symbol id (u32), price in ticks (i64), qty (u32), side (u8)
+TRADE = struct.Struct("<QIqIB")
+raw = TRADE.pack(1_001, 42, 1_874_400, 300, 1)
+seq, sym, px, qty, side = TRADE.unpack(raw)
+print(TRADE.size)   # 25 bytes
+```
+
+Agree on byte order, since <code>&lt;</code> and <code>&gt;</code> give different numbers from the same bytes. Plan for change, too.
+Schemas with numbered fields, such as Protocol Buffers, let an old reader skip fields it does not know, so a producer can add a field
+without breaking every consumer on the same day.
+"""),
+    ("Calls between services", r"""
+Research platforms are full of request and reply calls over HTTP or gRPC: fetch a universe, submit a simulation, read a result. Each one
+needs three settings chosen on purpose. A connect timeout bounds how long to wait for the connection, often about a second inside a
+data centre. A read timeout bounds how long to wait for the reply, set from the slowest healthy response plus a margin. A retry policy
+says which errors to retry, how many times, and with what backoff, and it applies only to requests that are safe to repeat.
+
+```python
+import requests
+session = requests.Session()                 # reuses connections
+resp = session.get("https://refdata.internal/universe",
+                   params={"date": "2024-06-03"},
+                   timeout=(1.0, 5.0))       # connect, read
+resp.raise_for_status()
+```
+
+The default in <code>requests</code> is no timeout at all, so one hung server can freeze a worker forever. HTTP/2, which gRPC uses,
+carries many requests over one connection at once, which removes the cost of a connection per call. It also means one slow stream on a
+shared connection can make the others look slow, so watch per-call latency rather than only connection counts.
+"""),
+    ("Looking at the network when something is wrong", r"""
+Start with the cheapest facts. <code>ping</code> gives round-trip time and loss, though some networks block it. <code>mtr</code> shows
+the time and loss at each hop, which tells you whether a problem is near you or far away. A slow first request after a quiet period may
+be a DNS lookup, so time <code>dig</code> on the host name too.
+
+<code>ss -ti</code> on Linux prints, for each TCP connection, the measured round-trip time, the congestion window, and the number of
+retransmissions. Retransmissions climbing on one connection point at loss on its path. A small congestion window on a long link
+explains low throughput without any loss.
+
+<code>tcpdump</code> captures packets so you can see exactly what was sent and when: <code>tcpdump -i eth0 -w cap.pcap port
+9001</code>, then open the file in Wireshark. A capture settles arguments such as "we never received it" against "we sent it at
+09:30:00.004", and that kind of argument comes up often between a firm and a vendor.
+"""),
+]
+
+MODULE["interview"] = [
+    ("Why do exchanges publish market data over UDP multicast instead of TCP?", r"""
+One send reaches every subscriber, so the exchange's cost does not grow with the number of firms, and every firm receives the data at
+the same moment. There is no per-receiver acknowledgement or retransmission, so one slow or lossy receiver cannot slow the others, and
+there is no head-of-line blocking. Reliability moves to the receiver: sequence numbers to detect gaps, redundant A and B lines to fill
+most of them, and a recovery service or snapshot for the rest.
+"""),
+    ("A small request over TCP sometimes takes 40 ms instead of 0.2 ms. What could it be?", r"""
+Nagle's algorithm interacting with delayed acknowledgements: the client holds back its small write until the previous one is acked, and
+the server delays the ack. Setting <code>TCP_NODELAY</code> on the client usually fixes it. If the spikes are about 200 ms instead,
+suspect packet loss and the minimum retransmission timeout, and check retransmission counters with <code>ss -ti</code>.
+"""),
+    ("Write code that reads length-prefixed messages from a TCP socket.", r"""
+Keep reading until you have the full 2- or 4-byte length, decode it with <code>struct</code>, check it against a maximum, then read
+exactly that many body bytes, looping because <code>recv</code> can return less. Treat an empty read as the peer closing. Set a socket
+timeout. For a non-blocking or async version, keep a buffer, append every read, and cut off as many complete frames as the buffer holds.
+"""),
+    ("How much data can one TCP connection move between London and New York per second?", r"""
+Throughput is capped at window divided by round-trip time. With a 70 ms round trip and a 64 KB window that is about 7.5 Mbit/s. To fill
+1 Gbit/s you need a window of about 1 × 10^9 × 0.07 / 8 ≈ 8.75 MB in flight, which modern kernels reach with window scaling if the
+buffers are large enough. Any packet loss shrinks the congestion window and cuts throughput sharply, so bulk copies over long links
+often use several parallel connections.
+"""),
+]

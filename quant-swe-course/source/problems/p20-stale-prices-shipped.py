@@ -237,3 +237,42 @@ been done, what happens next, and when people will hear more, with no guessing a
         "repair": "if your timeline starts with diagnosis, rewrite the first fifteen minutes as containment and communication, and move the code reading after them.",
     },
 }
+
+PROBLEM["deeper"] = [
+    ("Finding everything the bad data touched", r"""
+The first hour needs a list of what is affected, and lineage gives it. If every job records which dataset versions it read, one query
+lists every feature build, simulation, report, and model that used the bad release. Without lineage, you search logs by time window and
+guess, and you will miss something.
+
+Sort the list by harm. Live trading inputs come first, since they can lose money today. Reports sent outside the team come next. Research
+results come after that, because they can be rerun. Mark the bad dataset version as unsafe in the catalog, so new jobs refuse it, and
+tell owners of affected results by name rather than with a general notice.
+"""),
+    ("Roll back or fix forward", r"""
+Rolling back means publishing yesterday's good version again as current. It is fast and safe when consumers can tolerate one day of
+staleness. Fixing forward means loading the corrected file and publishing a new version. It is right when stale data is itself harmful,
+for example for a risk system that must see today's prices.
+
+Often you do both: roll back at once to stop the damage, then fix forward once the correct file arrives and passes every check. Write
+down which one you chose and why in the incident channel. The review will ask, and so will the next person who faces the same choice.
+"""),
+]
+
+PROBLEM["interview"] = [
+    ("A bad dataset was published six hours ago. How do you find what used it?", r"""
+Query lineage for every job that read that dataset version since publication: features, simulations, reports, and trading inputs. Rank
+them by harm, starting with anything that feeds live trading. Mark the version unsafe so new jobs refuse it. Notify owners directly with
+the list of their affected results and a rerun plan. If lineage does not exist, search logs by time window, and add lineage as a
+follow-up action.
+"""),
+    ("When would you fix forward instead of rolling back?", r"""
+When stale data does more harm than waiting, such as for risk or margin systems that must see today's prices, and when the corrected
+data is available and passes checks quickly. Otherwise roll back first to stop the damage, then fix forward. State the choice and the
+reason in the incident record.
+"""),
+    ("What checks would have stopped yesterday's prices shipping as today's?", r"""
+A publication gate on the data itself. It checks that dates inside the file match the run date. It checks that the file's checksum
+differs from the previous day's. It checks that row counts and price changes fall in expected ranges. It blocks the release and alerts
+when any check fails. Add freshness monitoring on the published dataset, and a regression test using the bad file.
+"""),
+]

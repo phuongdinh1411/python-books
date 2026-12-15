@@ -255,3 +255,119 @@ blameless question as in a trading incident.
         ("Shadow mode", "Running a new system on real inputs without acting on its outputs, to compare it with the current one."),
     ],
 }
+
+MODULE["deeper"] = [
+    ("Status updates during an incident", r"""
+People affected by an incident want the same few facts every time, so give them in the same order. What is happening, in one sentence.
+What is affected, with names: which systems, datasets, desks, or researchers. What has been done, especially anything stopped. What
+people should do or not do. When the next update will come. Post updates on a schedule, such as every 30 minutes, even when nothing has
+changed, because silence makes people start their own investigations.
+
+```text
+[SEV2] 09:42 update 2
+What: Equity close prices for 2024-06-03 were published with 2024-05-31 values.
+Affected: features v2024-06-04 and all simulations started after 06:10 that read them.
+Done: release rolled back to v2024-06-03 at 09:35; nightly feature job paused.
+Action for you: rerun simulations started after 06:10; results before 06:10 are fine.
+Next update: 10:15, or sooner if the cause is confirmed.
+IC: Linh. Ops: Marco. Comms: this channel.
+```
+
+Name a severity scale in advance, for example by money at risk and number of users affected, so nobody argues about it at 3 a.m.
+Declare early and downgrade later. An incident declared too high costs a few people an hour; one declared too low can cost a day of
+research or a trading loss.
+"""),
+    ("A review that leads to change", r"""
+A blameless review asks how the system let a reasonable person make the mistake, because "be more careful" changes nothing. Write the
+timeline from logs first, with times, so the discussion starts from facts. Then ask, for each step, what made the failure possible and
+what would have caught it sooner.
+
+Take a short example. A config change disabled a row-count check on one vendor feed while a migration was tested, and nobody turned it
+back on. Two weeks later the vendor sent a half-empty file, and features for 40% of the universe went missing for a day. Contributing
+factors: the check could be disabled with no expiry; disabling it raised no alert; the config change had no review; the downstream
+feature job did not check its own input coverage. Actions, each with an owner and a date: give check overrides an expiry and an alert,
+require review for config changes to checks, add a coverage check to the feature job, and add the half-empty file to the regression
+suite.
+
+Track the actions to completion and report on them. A review whose actions stay open is the most common way the same incident happens
+twice.
+"""),
+    ("Deciding what the team works on", r"""
+At senior and lead level you shape what gets built, which means saying no to good ideas. Make the trade visible. Keep a list of
+candidate work with a rough cost and the problem each one solves, in numbers when you can: hours of researcher time lost a week, number
+of incidents a quarter, days of delay in onboarding a dataset. Rank by value per effort, then adjust for risk and for dependencies.
+
+Reserve a fixed share of capacity, such as 20%, for maintenance and reliability work, and agree on it with your manager in advance. That
+stops every quarter from being a negotiation about whether fixing the flaky pipeline matters.
+
+When you say no to a stakeholder, give them options: what you can do now at lower scope, what it would take to do the full version, and
+when it could fit. "We can add the new vendor's prices to the nightly load next week without corrections support, or with corrections in
+four weeks" gives a researcher something to decide, which "not this quarter" does not.
+"""),
+    ("Growing the people around you", r"""
+A senior engineer's output includes what the team can do without them. Delegate in steps. For someone new to an area, describe the
+problem and the approach and review closely. As they gain confidence, describe only the problem and review the design. Later, let them
+own the area and ask only for a summary. Say which step you are on, so the other person knows how much is theirs to decide.
+
+Raise the bar through everyday habits. Write the design document template and use it yourself. Leave review comments that teach,
+with the reason and a link, so the same issue does not need repeating. Pair on the first on-call shift for someone new. Write down the
+thing everyone asks you, such as how to replay a day of the matching engine, and point people to it.
+
+When a colleague is struggling, talk to them early and privately, with specific examples and a clear picture of what good looks like.
+Agree on a plan with check-ins. Many of these problems come from unclear expectations, and they are easier to fix in week two than in
+month six.
+"""),
+    ("Estimates and bad news", r"""
+Give estimates as ranges with the main risk named: "three to five weeks; the risk is whether the vendor's history files match their
+live format." A single number sounds precise and is usually wrong. Break the work into milestones that each deliver something checkable,
+such as "corrections for one vendor in staging", so progress is visible and a slip shows early.
+
+When a date is going to slip, say so as soon as you know, with the new range and what you are doing about it. Bad news delivered early
+gives the other person options, such as cutting scope, adding help, or moving a dependent plan. Bad news delivered on the deadline gives
+them only a problem.
+
+Keep a short weekly note for stakeholders with what shipped, what is next, and any risks. It takes ten minutes, and it is the main
+reason people trust a team's dates.
+"""),
+    ("What the leadership round looks for", r"""
+Interviewers in this round listen for a few signals. Ownership: you say "I" for your decisions and "we" for the team's work, and you
+can tell them apart. Judgment: you can explain why you chose one option over another and what you gave up. Learning: your stories
+include a mistake and what you changed afterwards. Influence: you moved people who did not report to you, with evidence and patience.
+Impact: the result has a number, and the number survives questions.
+
+They also listen for warning signs. Every problem in a story was someone else's fault. The story has no conflict or difficulty in it.
+The numbers change between follow-ups. The candidate cannot say what they would do differently. Read your stories aloud to a friend and
+ask them to probe each number and each decision three times. The third question is where weak stories fall apart.
+
+Map your stories to the common prompts before the interview: a disagreement, a failure, a time you led without authority, an incident,
+a hard trade-off, a time you mentored someone, and a time you changed your mind. One story can cover two prompts, but have at least five
+distinct ones.
+"""),
+]
+
+MODULE["interview"] = [
+    ("Tell me about a time you disagreed with a technical decision made by someone more senior.", r"""
+A strong answer names the decision and why it mattered, shows you first made sure you understood their reasons, and describes the
+evidence you brought, such as a benchmark, a failure case, or a cost estimate. It says how you raised it, in writing or a short meeting,
+and what happened: they changed course, you were persuaded, or you agreed to an experiment. Close with the outcome in numbers and what
+you learned about raising disagreement. Avoid stories where you were right on every point and they were wrong on every point.
+"""),
+    ("Describe a project that failed. What was your part?", r"""
+Pick a real failure where you had a meaningful role. Say what the goal was, what went wrong, and the decisions you made that
+contributed, stated plainly. Then what you did once it was clear it was failing: how early you raised it, what you salvaged, and how you
+told stakeholders. End with the specific habit you changed, such as building a thin end-to-end version first, and evidence that you
+applied it on a later project.
+"""),
+    ("How do you decide between a research team's urgent request and a reliability project already in progress?", r"""
+Put both in the same terms: cost of delay for the request, such as researcher-days blocked, and the risk carried by pausing reliability
+work, such as incident probability and impact. Check whether the request can be met at lower scope or by someone else. Make the
+trade-off visible to both stakeholders and your manager rather than deciding quietly. Protect a fixed share of capacity for reliability
+so this is not decided from scratch each time, and give a dated plan for whatever you defer.
+"""),
+    ("A strong engineer on your team keeps shipping without tests and argues it slows them down. What do you do?", r"""
+Talk privately, with specific examples and their cost, such as an incident or a rollback that a test would have caught. Listen for a
+real cause: slow test infrastructure, unclear standards, or pressure from a deadline. Agree on a concrete expectation, such as tests for
+any change to money or data paths, and make it easier to meet by fixing slow tooling or pairing on the first few. Follow up in review.
+If it continues, escalate with your manager, because the team's standard has to apply to everyone.
+"""),
+]

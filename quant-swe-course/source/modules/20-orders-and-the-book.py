@@ -270,3 +270,136 @@ buy at the ask and sell at the bid, from your side of the trade.
         ("Tick size", "The smallest step a price may move, such as one cent for most US stocks above $1."),
     ],
 }
+
+MODULE["deeper"] = [
+    ("More order types you will meet", r"""
+Real venues accept many more instructions than "limit" and "market", and each one changes what the engine and your own systems must do.
+Time in force says how long an order lives. A day order expires at the close, good-till-cancelled stays until you cancel it,
+immediate-or-cancel trades what it can at once and cancels the rest, and fill-or-kill trades all of it at once or none.
+
+A post-only order is a limit order that must rest. If it would trade on arrival, the venue rejects it or reprices it one tick away,
+because the sender wants to pay the lower fee for adding liquidity. An iceberg order shows only part of its size, say 500 of 10,000
+shares, and refills the visible part as it trades. The refill usually goes to the back of the queue. A pegged order follows a
+reference price, such as the best bid or the mid, and moves when it moves. A stop order sits outside the book until the price reaches
+a trigger, then becomes a market or limit order, which is how a stop-loss works.
+
+Venues also add rules. Self-trade prevention stops a firm's buy from matching its own sell, which would create a fake trade. Price
+bands reject orders far from a reference price, which catches fat-finger errors such as a buy at $1,000.00 typed instead of $100.00.
+"""),
+    ("Opening and closing auctions", r"""
+Many markets open and close with an auction rather than continuous matching. Orders collect for a period without trading. At the
+auction time the venue picks one price that maximizes the shares matched, and every matched order trades at that price.
+
+Work a small case. Buys: 300 at $10.02, 200 at $10.01, 400 at $10.00. Sells: 250 at $9.99, 300 at $10.00, 400 at $10.02. For each
+candidate price, add up buys willing to pay at least that much and sells willing to accept at most that much:
+
+<div class="table-wrap"><table><thead><tr><th>Price</th><th>Buy interest</th><th>Sell interest</th><th>Matched</th></tr></thead><tbody>
+<tr><td>9.99</td><td>900</td><td>250</td><td>250</td></tr>
+<tr><td>10.00</td><td>900</td><td>550</td><td>550</td></tr>
+<tr><td>10.01</td><td>500</td><td>550</td><td>500</td></tr>
+<tr><td>10.02</td><td>300</td><td>950</td><td>300</td></tr>
+</tbody></table></div>
+
+The auction prints at $10.00 with 550 shares. Buy interest of 900 exceeds the 550 sold, so 350 shares of buys at $10.00 or better go
+unfilled, and the venue publishes that imbalance before the auction so others can respond. Venues add tie-break rules when two prices
+match the same volume, such as choosing the one closest to the last trade.
+
+The closing auction matters to research platforms because its price is the official close. Index funds trade there, a large share of
+the day's volume can print in it, and daily backtests usually assume you trade at that price.
+"""),
+    ("What the touch does not tell you", r"""
+The mid is a convenient reference, and most trades do not happen there. A buyer who crosses pays the ask, a seller receives the bid, and a limit order at the
+touch may wait a long time or never fill. A more informative short-term reference weights by size. The microprice weights each side's
+price by the other side's size: with 500 bid at $99.98 and 300 offered at $100.00, it is (99.98 × 300 + 100.00 × 500) / 800 =
+$99.9925, above the mid, because the thinner ask is more likely to be taken out first.
+
+Queue position matters as much as price. A buy at $99.98 behind 5,000 shares will fill only after those 5,000 trade or cancel. And
+when it does fill, it is often because a seller with information pushed the price down through your level, so the fill is followed by a
+lower price. That effect is called adverse selection, and it is why a simulator that assumes every resting order at the touch fills is
+far too optimistic.
+
+Fees shape behavior too. Many venues charge the side that takes liquidity and pay a rebate to the side that adds it, each a fraction of
+a cent per share. For a strategy that trades many times a day for a cent of edge, those fractions decide whether it makes money.
+"""),
+    ("Many venues, one price", r"""
+A US stock can trade on more than a dozen exchanges and many off-exchange venues at once. Each has its own book. The national best bid
+and offer, the NBBO, is the highest bid and lowest offer across the exchanges, and rules in the US protect it: a venue generally must
+not execute a trade at a price worse than a displayed quote on another exchange, so it routes the order there instead.
+
+There are two ways to see the market. The consolidated feeds, often called the SIP, combine every exchange's top of book and trades into
+one stream. Direct feeds from each exchange carry full depth and arrive sooner, because they skip the consolidation step. A firm whose
+systems read the SIP sees prices slightly later than one reading direct feeds, and during fast moves the two pictures can differ.
+
+For your code, this means "the price" of a stock at a moment depends on which feed and which venues you mean. Record the source with
+every quote. A cost model that compares your fills with the SIP's NBBO and one that compares them with a direct-feed book can disagree
+by a tick in fast markets.
+"""),
+    ("Building a book from an incremental feed", r"""
+A level-based feed sends updates such as "bid at 99.98 is now 700 shares" or "ask at 100.01 removed", each with a sequence number. A
+subscriber starts from a snapshot of the whole book, tagged with the last sequence it includes, then applies only updates with higher
+numbers. A gap means the book can no longer be trusted until it is rebuilt.
+
+```python
+class LevelBook:
+    def __init__(self, snapshot_bids: dict, snapshot_asks: dict, seq: int):
+        self.bids, self.asks, self.seq = dict(snapshot_bids), dict(snapshot_asks), seq
+        self.stale = False
+
+    def apply(self, seq: int, side: str, px: int, qty: int) -> None:
+        if seq <= self.seq:
+            return                       # already in the snapshot or a duplicate
+        if seq != self.seq + 1:
+            self.stale = True            # gap: stop trusting the book, request a snapshot
+            return
+        book = self.bids if side == "B" else self.asks
+        if qty == 0:
+            book.pop(px, None)
+        else:
+            book[px] = qty
+        self.seq = seq
+
+    def touch(self):
+        return max(self.bids, default=None), min(self.asks, default=None)
+```
+
+A book built this way can briefly show the best bid at or above the best ask, a crossed or locked book. Sometimes the market is locked
+for a moment across venues, but inside one venue's book it usually means you missed or misapplied an update. Count these events, and
+treat a persistent cross as a reason to resync.
+"""),
+    ("Measuring what an execution cost", r"""
+Once a strategy decides to trade, an execution algorithm splits the order over time. TWAP spreads it evenly over a period. VWAP follows
+the market's usual volume pattern, trading more at the open and close. Implementation shortfall algorithms trade faster when waiting
+looks expensive and slower when impact looks expensive.
+
+To judge any of them, compare the average fill price with the price when the decision was made, called the arrival price. Suppose you
+decided to buy 10,000 shares when the mid was $50.00 and your average fill was $50.06. The shortfall is $0.06 × 10,000 = $600, or
+0.06 / 50.00 = 12 basis points. Add fees, and count any shares you failed to buy at the price they would have cost later.
+
+These numbers flow back into research. The cost model in the simulator, Module 01's half spread plus impact, should be fitted to the
+firm's real execution data, and checked against it every month. A simulator that assumes 5 bps of cost when real executions pay 12 will
+promote alphas that lose money in production.
+"""),
+]
+
+MODULE["interview"] = [
+    ("What is the difference between a market order and a marketable limit order, and which would you send?", r"""
+A market order trades immediately against whatever is resting, walking up the book as far as it must. A marketable limit order also
+crosses the spread at once, but stops at its limit price, so it cannot fill at a far-away price if the book thins out or a quote
+vanishes. For automated trading the marketable limit, often immediate-or-cancel, is the safer choice, because it caps the worst price.
+"""),
+    ("How does a closing auction pick its price?", r"""
+It collects orders without trading, then for each candidate price computes buy interest at or above it and sell interest at or below it,
+and picks the price that maximizes matched volume. Ties are broken by rules such as minimum imbalance or closeness to a reference price.
+Every matched order trades at that one price, and unmatched interest is the imbalance the venue publishes beforehand.
+"""),
+    ("Your simulator assumes any resting buy at the best bid fills when a trade prints there. What is wrong with that?", r"""
+It ignores queue position: orders ahead of you at that price fill first, so many prints at your price never reach you. It also ignores
+adverse selection: the fills you do get tend to come just before the price moves against you. Model a queue position from the book
+depth at the time of your order, fill only after the size ahead of you has traded, and compare simulated fill rates with real ones.
+"""),
+    ("You maintain a book from an incremental feed and it shows the best bid above the best ask. What do you do?", r"""
+Treat it as a probable data problem. Check for a sequence gap or a misapplied update, mark the book stale so strategies do not act on
+it, and resync from a snapshot. Log the event with sequence numbers. If the cross is in a consolidated view across venues, it may be
+real for a moment, so the rule depends on the source, and you count how often it happens.
+"""),
+]

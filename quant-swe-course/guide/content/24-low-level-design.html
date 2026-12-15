@@ -20,7 +20,123 @@
   <h3>A routine for the design round</h3><p>Spend the first few minutes on requirements and non-goals: per-strategy or global limits, reject or wait, one process or many, what happens on restart. Then list the entities and what each one owns, write the public interface, and state the invariants. Only then implement the core, write tests, and talk about extensions and concurrency.</p>
 <p>For the rate limiter: <code>RateLimiter.allow(key) -&gt; bool</code> is the interface. <code>TokenBucket</code> owns the rule for one key. A <code>LimiterRegistry</code> maps strategy ids to buckets with their configured rates. The gateway calls <code>allow</code> and never sees tokens. Saying this in two minutes gives the interviewer a map they can steer, which is what the round scores.</p><h3>Composition, policies, and injected dependencies</h3><p>Prefer holding a collaborator over inheriting from a base class. A <code>Scheduler</code> that holds a <code>RetryPolicy</code> object can swap exponential backoff for a fixed delay without a new subclass; this is the strategy pattern. Small protocols, such as a <code>Clock</code> with one method <code>now()</code>, keep each dependency easy to fake.</p>
 <p>Pass in what you cannot control: the clock, random generators, network clients, and storage. A <code>TokenBucket(capacity, rate, clock)</code> can be tested with a fake clock that a test advances by exactly 0.05 seconds, so the refill boundary is checked to the token. The same bucket in production gets <code>time.monotonic</code>, which never jumps backwards the way the wall clock can.</p><h3>Concurrency and failure belong in the design</h3><p>Say which concurrency model the class supports. "Not thread-safe; callers serialize" is a valid contract. "One lock around refill and spend" is another, and it must cover both steps, because reading the token count and then spending it from two threads can let both through on the last token. For several processes on several machines, the bucket's state moves to a shared store, and refill-and-spend must happen as one atomic operation there, for example a Redis script.</p>
-<p>Say what happens when parts fail. If the shared store is unreachable, does the gateway allow everything, which is called failing open, or reject everything, failing closed? For an order gateway, failing closed is usually right, because sending unlimited orders is worse than sending none. Write the choice in the interface's docstring so nobody discovers it during an outage.</p>
+<p>Say what happens when parts fail. If the shared store is unreachable, does the gateway allow everything, which is called failing open, or reject everything, failing closed? For an order gateway, failing closed is usually right, because sending unlimited orders is worse than sending none. Write the choice in the interface's docstring so nobody discovers it during an outage.</p><h3>The token bucket, finished</h3><p>Here is the rate limiter from the small case with its clock injected and its one lock covering both refill and spend:</p>
+<pre><code class="language-python">import threading, time
+from typing import Protocol
+
+class Clock(Protocol):
+    def now(self) -&gt; float: ...
+
+class MonotonicClock:
+    def now(self) -&gt; float:
+        return time.monotonic()
+
+class TokenBucket:
+    # Thread-safe. Fails closed: callers treat False as reject.
+
+    def __init__(self, capacity: float, rate: float, clock: Clock):
+        self.capacity, self.rate, self.clock = capacity, rate, clock
+        self.tokens, self.last = capacity, clock.now()
+        self.lock = threading.Lock()
+
+    def allow(self, cost: float = 1.0) -&gt; bool:
+        with self.lock:
+            now = self.clock.now()
+            self.tokens = min(self.capacity, self.tokens + (now - self.last) * self.rate)
+            self.last = now
+            if self.tokens &gt;= cost:
+                self.tokens -= cost
+                return True
+            return False</code></pre>
+<p>With a fake clock whose <code>now</code> returns a number the test controls, 60 calls at time 0 let exactly 50 through, and moving the clock forward 0.05 seconds lets exactly one more through. Compare it with the other common designs. A fixed window counts calls per calendar second and allows a burst of twice the limit across a boundary. A sliding log stores every timestamp and is exact but uses memory per call. The token bucket allows a configured burst, uses two numbers per key, and is what most gateways use.</p><h3>A small order management system</h3><p>A design round often asks for something like an order manager. Start with the entities and who owns what. The <code>Order</code> owns its state and the rules for moving between states. The <code>OrderManager</code> owns the set of live orders and the flow: validate, check risk, send, apply reports. A <code>Gateway</code> protocol hides the venue. A list of <code>RiskCheck</code> objects each owns one rule.</p>
+<pre><code class="language-python">from enum import Enum, auto
+from typing import Protocol
+
+class State(Enum):
+    NEW = auto(); SENT = auto(); ACKED = auto(); PARTIAL = auto()
+    FILLED = auto(); CANCELLED = auto(); REJECTED = auto()
+
+ALLOWED = {
+    State.NEW: {State.SENT, State.REJECTED},
+    State.SENT: {State.ACKED, State.REJECTED},
+    State.ACKED: {State.PARTIAL, State.FILLED, State.CANCELLED},
+    State.PARTIAL: {State.PARTIAL, State.FILLED, State.CANCELLED},
+}
+
+class RiskCheck(Protocol):
+    def check(self, order: "Order", book: "Positions") -&gt; str | None: ...   # reason, or None if fine
+
+class OrderManager:
+    def __init__(self, gateway: "Gateway", checks: list[RiskCheck], positions: "Positions"):
+        self.gateway, self.checks, self.positions = gateway, checks, positions
+        self.orders: dict[str, "Order"] = {}
+
+    def submit(self, order: "Order") -&gt; str | None:
+        for c in self.checks:
+            if (reason := c.check(order, self.positions)) is not None:
+                order.move(State.REJECTED)
+                return reason
+        self.orders[order.client_id] = order
+        order.move(State.SENT)
+        self.gateway.send(order)
+        return None</code></pre>
+<p>The <code>ALLOWED</code> table is the state machine in one place, and <code>Order.move</code> raises on any transition not in it. Risk checks form a chain you can extend without touching <code>OrderManager</code>, such as a max-notional check and a fat-finger price band. Tests use a fake gateway and fake positions, so every path is a few lines.</p><h3>Patterns that come up, in plain terms</h3><p>A handful of design patterns cover most of these rounds, and naming them briefly helps the interviewer follow you. A strategy is an object you pass in to choose behavior, such as a retry policy or a cost model. A chain runs a request through a list of handlers in order, such as risk checks, stopping at the first rejection. An observer registers callbacks to hear about events, such as strategies subscribing to book updates for a symbol. A state machine, as above, lists allowed transitions in a table. An adapter wraps a vendor's client so the rest of your code sees your own interface, which keeps the vendor's quirks in one file.</p>
+<p>A registry maps names to implementations, which is how a research platform can let users write <code>ts_delta</code> or <code>rank</code> by name and look each one up. A command turns a request into an object you can log, queue, and replay, which is the idea behind the sequenced log in Module 22.</p>
+<p>Use the pattern when it solves a problem you have stated, and say which problem. An interviewer marks down a design that has a factory for every class more than one that has none.</p><h3>Designing an expression evaluator</h3><p>Research platforms evaluate expressions such as <code>rank(-ts_delta(close, 1))</code>, and "design the evaluator" is a natural low-level design question for that kind of firm. Parse the text into a tree, then evaluate the tree bottom up on wide matrices of dates by stocks. Each node type is a small class with one method:</p>
+<pre><code class="language-python">from dataclasses import dataclass
+import numpy as np
+
+@dataclass(frozen=True)
+class Field:
+    name: str
+    def eval(self, data): return data[self.name]          # shape (dates, stocks)
+
+@dataclass(frozen=True)
+class Neg:
+    arg: object
+    def eval(self, data): return -self.arg.eval(data)
+
+@dataclass(frozen=True)
+class TsDelta:
+    arg: object
+    days: int
+    def eval(self, data):
+        x = self.arg.eval(data)
+        out = np.full_like(x, np.nan)
+        out[self.days:] = x[self.days:] - x[:-self.days]  # only looks backwards
+        return out
+
+@dataclass(frozen=True)
+class Rank:
+    arg: object
+    def eval(self, data):
+        x = self.arg.eval(data)
+        return x.argsort(axis=1).argsort(axis=1) / (x.shape[1] - 1)
+
+expr = Rank(Neg(TsDelta(Field("close"), 1)))
+close = np.array([[50.0, 20.0, 10.0], [49.0, 21.0, 10.5]])
+print(expr.eval({"close": close})[1])   # [1.  0.  0.5], the Module 01 small case</code></pre>
+<p>This toy rank does not handle NaN: the first row is all NaN and still gets ranks. A real version leaves NaN as NaN and ranks only the valid values. Then talk about the parts that make it a platform. Frozen nodes can be hashed, so identical subtrees across thousands of alphas are computed once and cached. Each operator declares how many past days it reads, so the evaluator can check that no operator looks forward and can load only the history the tree needs. And the registry of operators makes the language extensible without changing the evaluator.</p><h3>An LRU cache, and what makes it production ready</h3><p>"Design an LRU cache" is a classic. The core is a hash map plus an order of use. In Python, <code>OrderedDict</code> gives both:</p>
+<pre><code class="language-python">from collections import OrderedDict
+
+class LRUCache:
+    def __init__(self, capacity: int):
+        self.capacity, self.data = capacity, OrderedDict()
+
+    def get(self, key):
+        if key not in self.data:
+            return None
+        self.data.move_to_end(key)
+        return self.data[key]
+
+    def put(self, key, value) -&gt; None:
+        self.data[key] = value
+        self.data.move_to_end(key)
+        if len(self.data) &gt; self.capacity:
+            self.data.popitem(last=False)</code></pre>
+<p>Both operations are O(1). In other languages the same structure is a hash map pointing into a doubly linked list. Then extend it the way a senior engineer would. Add a lock, or say the cache is per thread. Add a time to live per entry, checked on read, for data that goes stale. Bound it by bytes instead of entries when values vary in size. Count hits, misses, and evictions so you can tell whether the capacity is right. And handle many callers missing the same key at once, which would send them all to the slow source: let the first caller load the value and make the others wait for its result.</p><h3>Interfaces that age well</h3><p>An interface is easier to grow than to change. Keep it small, with the fewest methods and arguments that do the job, because every public method is a promise. Take and return value objects, such as a frozen <code>OrderRequest</code>, rather than long argument lists or dicts, so adding a field does not break callers. Make operations that may be retried idempotent, with a client-chosen id.</p>
+<p>Say what each method does on failure in its docstring and its types. <code>allow(key) -&gt; bool</code> that raises when the shared store is down is a different contract from one that returns False, and callers need to know which they have. Do not leak the implementation: a limiter whose interface exposes <code>tokens</code> cannot later switch to a sliding window.</p>
+<p>When a change is unavoidable, add the new method next to the old one, move callers over, and then delete the old one, instead of changing it in place. In a design round, a sentence such as "I would version this by adding <code>allow_n</code> rather than changing <code>allow</code>" shows the interviewer you have maintained code that other teams depend on.</p>
 </section>
 <section class="small-case" id="s-small">
   <h2>Try a small case</h2>
@@ -43,6 +159,7 @@
   <h2>How to reason about this</h2>
   <p class="move-ref" data-move="bound-every-queue">Bound every queue and buffer, including the stream of orders a strategy can send. The token bucket is exactly that bound, with a burst size and a steady rate, and its design question is what happens at the limit: reject, as an order gateway should, or wait. <a href="./?view=patterns#pattern-bound-every-queue">Playbook: Bound every queue and buffer</a></p>
 <p class="move-ref" data-move="make-it-deterministic">Make time an input. Passing a clock into the bucket turns the refill rule into something a test can check to the token, and the same seam later accepts a sequenced timestamp when the limiter runs inside a replayed engine. <a href="./?view=patterns#pattern-make-it-deterministic">Playbook: Make time and randomness inputs</a></p>
+  <h3>Questions an interviewer will ask</h3><p>Answer each one out loud in under two minutes, then open the strong answer and compare.</p><div class="interview-q" data-interview><p class="interview-stem">Design a rate limiter that each strategy calls before sending an order.</p><details><summary>Compare with a strong answer</summary><p>Clarify limits per strategy or global, reject or wait, one process or many, and behavior on restart. Interface: <code>allow(key, cost=1) -&gt; bool</code>. A token bucket per key in a registry, with capacity and rate from configuration, an injected clock, and one lock around refill and spend. Test with a fake clock at exact boundaries. For several processes, move the state to a shared store with an atomic script, decide to fail closed if it is unreachable, and keep a local emergency limit so an outage of the store does not stop all trading or allow unlimited orders.</p></details></div><div class="interview-q" data-interview><p class="interview-stem">Design the classes for an order management system.</p><details><summary>Compare with a strong answer</summary><p>An <code>Order</code> value with an id and a state, a transition table, and a <code>move</code> method that enforces it. An <code>OrderManager</code> that owns live orders and the submit, cancel, and report flow. A <code>Gateway</code> protocol per venue, <code>RiskCheck</code> objects in a chain, and a <code>Positions</code> object updated from fills, keyed by execution id to ignore duplicates. Explain how a cancel that crosses a fill is handled, how you test with fakes, and which parts need locks if reports arrive on another thread.</p></details></div><div class="interview-q" data-interview><p class="interview-stem">How would you design the evaluator for alpha expressions like rank(-ts_delta(close, 5))?</p><details><summary>Compare with a strong answer</summary><p>Parse into a tree of operator nodes from a registry. Evaluate bottom up on date by stock matrices, so each operator is one vectorized call. Make nodes immutable and hashable to cache shared subtrees across alphas. Have each operator declare its lookback so the evaluator loads only the needed history and can reject any operator that reads forward. Handle NaN explicitly in every operator, and test each operator against a slow loop on random data.</p></details></div><div class="interview-q" data-interview><p class="interview-stem">Inheritance or composition for adding a new retry behavior to a scheduler?</p><details><summary>Compare with a strong answer</summary><p>Composition. Give the scheduler a <code>RetryPolicy</code> with one method, such as <code>next_delay(attempt, error) -&gt; float | None</code>, and pass in the policy you want. New behavior is a new small class, tested alone, and the scheduler does not change. Subclassing the scheduler for each policy multiplies classes when a second axis of variation appears, such as a different placement rule.</p></details></div>
   <h3>Recall without looking</h3>
   <ul><li>What are the steps of the design-round routine, in order?</li><li>Why does the token bucket take a clock instead of calling time.time()?</li><li>When should a shared rate limiter fail closed rather than open?</li></ul>
   <h3>Show you understand</h3>

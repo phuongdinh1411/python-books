@@ -257,3 +257,166 @@ thread or a separate process, or stream-parse the file in chunks so the event lo
         ("Race condition", "A bug where the result depends on the timing of threads or tasks that share state."),
     ],
 }
+
+MODULE["deeper"] = [
+    ("Locks, conditions, and a bounded queue from scratch", r"""
+<code>queue.Queue(maxsize=n)</code> already gives you a thread-safe bounded queue, and you should use it. Interviewers still ask you to
+build one, because it tests whether you understand locks and condition variables. A condition variable lets a thread sleep until another
+thread says something changed, and it always wraps a lock:
+
+```python
+import threading
+from collections import deque
+
+class BoundedQueue:
+    def __init__(self, maxsize: int):
+        self.items, self.maxsize = deque(), maxsize
+        lock = threading.Lock()
+        self.not_full = threading.Condition(lock)
+        self.not_empty = threading.Condition(lock)
+
+    def put(self, item) -> None:
+        with self.not_full:
+            while len(self.items) >= self.maxsize:
+                self.not_full.wait()
+            self.items.append(item)
+            self.not_empty.notify()
+
+    def get(self):
+        with self.not_empty:
+            while not self.items:
+                self.not_empty.wait()
+            item = self.items.popleft()
+            self.not_full.notify()
+            return item
+```
+
+Two details carry the marks. The waits sit inside <code>while</code> loops, because a thread can wake up and find the condition false
+again, either from a spurious wakeup or because another thread got there first. Both conditions share one lock, so the length check and
+the change happen together. Mention that a real version would add a timeout to <code>put</code> and <code>get</code> so a stuck
+consumer turns into an error instead of a frozen producer.
+"""),
+    ("Deadlocks and how to avoid them", r"""
+A deadlock needs two or more threads, each holding a lock the other wants. Thread 1 locks the account, then wants the position. Thread 2
+locks the position, then wants the account. Each waits forever. Under light load the timing rarely lines up, so the bug can pass every
+test and appear on the first busy day.
+
+The standard fix is a global lock order: every piece of code that needs both locks takes them in the same order, for example by sorting
+on an id. Then a cycle cannot form.
+
+```python
+def transfer(a: "Account", b: "Account", amount: int) -> None:
+    first, second = sorted((a, b), key=lambda acct: acct.id)
+    with first.lock, second.lock:
+        a.balance -= amount
+        b.balance += amount
+```
+
+Other habits help. Hold a lock for as little code as possible, and never call out to the network or to unknown callbacks while holding
+one. Use <code>lock.acquire(timeout=1.0)</code> in code where a deadlock would be expensive, and log loudly when it fails. A
+<code>threading.RLock</code> lets the same thread take a lock twice, which avoids self-deadlock in recursive code but can hide a design
+where the locking has no clear owner.
+"""),
+    ("Executors, pickling, and shared memory", r"""
+<code>concurrent.futures</code> gives threads and processes the same interface. <code>executor.submit(fn, x)</code> returns a future,
+and <code>future.result()</code> returns the value or re-raises the worker's exception. <code>as_completed</code> yields futures as they
+finish, so one slow task does not hold up the rest.
+
+```python
+from concurrent.futures import ProcessPoolExecutor, as_completed
+
+with ProcessPoolExecutor(max_workers=8) as pool:
+    futures = {pool.submit(score_alpha, a): a for a in alpha_ids}
+    for fut in as_completed(futures):
+        alpha = futures[fut]
+        try:
+            results[alpha] = fut.result()
+        except Exception as exc:
+            failures[alpha] = repr(exc)
+```
+
+A process pool sends each argument and each result through a pipe as pickled bytes. Passing a 2 GB DataFrame to every task copies 2 GB
+per task, which can take longer than the work. Send small inputs, such as a file path or an alpha id, and let each worker load its data
+once in an <code>initializer</code>. For one large array that many workers read, <code>multiprocessing.shared_memory</code> lets every
+process map the same buffer and wrap it in a NumPy array without copying. With <code>map</code>, set <code>chunksize</code> so each
+round trip carries a batch of small tasks instead of one.
+"""),
+    ("Cancellation and timeouts in asyncio", r"""
+Every network wait needs a deadline. <code>asyncio.timeout</code>, added in 3.11, wraps a block and cancels whatever is running inside
+it when time runs out. Combined with a <code>TaskGroup</code>, one timeout covers a whole batch:
+
+```python
+import asyncio
+
+async def fetch_all(symbols: list[str]) -> dict:
+    results = {}
+    async with asyncio.timeout(2.0):
+        async with asyncio.TaskGroup() as tg:
+            for s in symbols:
+                tg.create_task(fetch_into(results, s))
+    return results          # raises TimeoutError if the batch took too long
+```
+
+Cancellation arrives inside a coroutine as a <code>CancelledError</code> at its current <code>await</code>. Clean up in a
+<code>finally</code> block, and let the error propagate. Code that catches <code>CancelledError</code>, or a bare <code>except
+BaseException</code>, and carries on breaks timeouts and shutdown for the whole program. An <code>except Exception</code> does not catch
+it, since <code>CancelledError</code> derives from <code>BaseException</code>.
+
+Also limit concurrency inside the group with an <code>asyncio.Semaphore</code>. Opening 5,000 connections at once to a vendor API will
+usually get you rate limited or blocked, even though asyncio can technically do it.
+"""),
+    ("Free-threaded Python", r"""
+PEP 703 added a build of CPython without the global interpreter lock. It shipped as an experimental build in 3.13, often installed as
+<code>python3.13t</code>, and 3.14 made it an officially supported option, though the default build still has the GIL. In the
+free-threaded build, pure-Python loops on several threads can use several cores at once.
+
+That change has costs you should be able to name. Single-threaded code runs somewhat slower in that build, because reference counting
+and internal structures need thread-safe handling. C extensions must be rebuilt and declare support, and some popular packages lagged
+behind. And code that was accidentally safe under the GIL may now race more often, because threads truly run at the same time. Locks,
+queues, and single-owner designs matter even more there.
+
+For an interview, the safe answer is: on the standard build today, use processes for CPU-bound Python, threads for I/O and for native
+libraries that release the GIL, and asyncio for many concurrent network waits. Then mention free threading as a change that is arriving,
+with the trade-offs above.
+"""),
+    ("Picking the tool, and shutting down cleanly", r"""
+Ask what the program waits on. If it waits on the network or disk and needs dozens of waits at once, threads work. If it needs
+thousands of waits, asyncio does. If it burns CPU in Python code, use processes. If it burns CPU inside NumPy, compression, or other
+native code that releases the GIL, threads may be enough, so measure.
+
+Whichever you pick, plan the shutdown. A producer that finishes should tell consumers to stop, often by putting one sentinel value per
+consumer on the queue. <code>queue.Queue.join()</code> waits until every item put has been marked done with <code>task_done()</code>,
+which lets a batch job know all work finished before it exits. Daemon threads die abruptly when the main thread exits, possibly halfway
+through a write, so use them only for work you can afford to lose.
+
+Last, keep concurrency at the edges. A pricing service can have an async network layer and a thread for disk writes while its core
+logic stays single-threaded and deterministic. That core is the part you test, replay, and reason about.
+"""),
+]
+
+MODULE["interview"] = [
+    ("Does the GIL make Python code thread-safe?", r"""
+No. It guarantees that only one thread runs bytecode at a time, but a thread can be switched out between any two bytecodes. So
+<code>x += 1</code>, check-then-act on a dict, and any multi-step update can interleave with another thread and lose data. Individual
+operations on built-in types, such as one <code>list.append</code>, are atomic in CPython today, but relying on that is fragile,
+especially with free-threaded builds. Use locks or give each piece of state one owning thread.
+"""),
+    ("Implement a thread-safe bounded blocking queue.", r"""
+A deque plus one lock and two condition variables, <code>not_full</code> and <code>not_empty</code>, sharing the lock. <code>put</code>
+waits in a <code>while</code> loop while full, appends, and notifies <code>not_empty</code>. <code>get</code> waits while empty, pops,
+and notifies <code>not_full</code>. Explain why the waits are in loops, add timeouts, and say that in real code you would use
+<code>queue.Queue(maxsize=n)</code>.
+"""),
+    ("An asyncio service's latency jumps to seconds under load. What do you suspect first?", r"""
+A blocking call on the event loop thread: a synchronous HTTP or database client, <code>time.sleep</code>, heavy CPU work such as JSON
+parsing of large payloads, or file I/O. Turn on asyncio debug mode, which logs callbacks that take longer than 100 ms, or use py-spy to
+see what the loop thread is doing. Move blocking work to <code>asyncio.to_thread</code> or a process pool, and switch to async clients.
+Also check for unbounded task creation and missing semaphores.
+"""),
+    ("You have 10,000 independent CPU-bound tasks of about 50 ms each. How do you run them?", r"""
+A process pool sized to the available cores, from configuration rather than <code>os.cpu_count()</code> inside a container. Send small
+arguments, load shared data once per worker with an initializer, and batch tasks with a <code>chunksize</code> so the per-task overhead
+of pickling and pipes stays small next to 50 ms. Collect results with <code>as_completed</code>, record failures per task, and make
+each task's output idempotent so a retry is safe. With 16 cores, expect roughly 10,000 × 0.05 / 16 ≈ 31 seconds plus overhead.
+"""),
+]

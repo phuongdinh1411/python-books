@@ -226,3 +226,55 @@ columns on one day under date folders reads 3.12 × 10^6 × 3 × 8 = 75 MB. Over
         "repair": "if date folders do not speed up the one-day query, check that the query filters on the date column itself and not on a value computed from a timestamp.",
     },
 }
+
+PROBLEM["deeper"] = [
+    ("Filters that quietly turn pruning off", r"""
+Pruning works only when the engine can compare your filter with the partition value directly. Several harmless-looking filters stop it.
+Wrapping the partition column in a function, such as <code>WHERE year(date) = 2024</code> or <code>WHERE CAST(date AS VARCHAR) LIKE
+'2024-05%'</code>, can make some engines evaluate the function on every partition's rows rather than on the folder names. Comparing a
+string partition with a date literal can force a cast per row. Filtering on a different column, such as <code>trade_time</code> when the
+table is partitioned by <code>date</code>, prunes nothing at all, even though the two always agree.
+
+Check the plan or the query statistics after writing the query. DuckDB's <code>EXPLAIN ANALYZE</code>, Spark's SQL tab, and Athena's
+"data scanned" figure all show how much was read. For a one-day query on a well-laid-out table, that number should be close to one
+day's size for the columns you named.
+"""),
+    ("Partitioning that follows the filter users write", r"""
+Users filter on timestamps, and asking them to also add a <code>date = ...</code> filter works only until someone forgets. Iceberg's
+hidden partitioning removes the problem. You declare the partition as a transform of a column, such as <code>day(event_time)</code>, and
+the table format maps any filter on <code>event_time</code> to the right partitions:
+
+```sql
+CREATE TABLE trades (event_time timestamp, symbol string, qty bigint, px_ticks bigint)
+USING iceberg
+PARTITIONED BY (day(event_time));
+
+-- prunes to one day's files without any date column in the query
+SELECT symbol, sum(qty) FROM trades
+ WHERE event_time >= TIMESTAMP '2024-05-06 00:00:00'
+   AND event_time <  TIMESTAMP '2024-05-07 00:00:00'
+ GROUP BY symbol;
+```
+
+The partition spec can also change later, for example from daily to hourly for a fast-growing table, without rewriting old files. Old
+data keeps the old layout, and the engine plans each part with the spec it was written under.
+"""),
+]
+
+PROBLEM["interview"] = [
+    ("A one-day query on a date-partitioned table still scans the whole table. What do you check?", r"""
+That the filter is on the partition column itself, with a matching type, and not wrapped in a function or cast. That the engine sees the
+table as partitioned, for example with Hive partitioning enabled or the partitions registered in the catalog. Then read the plan or the
+bytes-scanned figure to confirm, and if users naturally filter on a timestamp, consider hidden partitioning.
+"""),
+    ("Users query by date most of the time and by symbol across years sometimes. How do you lay out the table?", r"""
+Partition by date, since that serves the common query and keeps file counts sane. Sort each file by symbol and time, so a symbol filter
+prunes row groups by their min and max statistics. If the cross-year symbol queries are frequent and slow, keep a second copy laid out by
+symbol, or a summary table, and accept the storage cost.
+"""),
+    ("Why might a query read far more bytes on Athena or BigQuery than the data it returns?", r"""
+Because those engines charge and plan by data scanned, and a missing partition filter, a function on the partition column, selecting
+all columns, or files that are not sorted by the filter column all make it scan more. Name only the columns you need and check the scanned
+bytes on every new query that will run often.
+"""),
+]

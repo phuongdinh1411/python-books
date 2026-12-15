@@ -272,3 +272,114 @@ to stores; the two groupings and the oracle did not.
         ("Forward return", "The return over the next period. It is a label for testing a signal, never an input to one."),
     ],
 }
+
+MODULE["deeper"] = [
+    ("Long tables and wide matrices", r"""
+Research data comes in two shapes. A long table has one row per stock per date, with columns such as <code>date</code>,
+<code>stock</code>, and <code>close</code>. A wide matrix has one row per date and one column per stock. The long shape is good for
+joins and for stocks that enter and leave the universe. The wide shape is good for math, because a time operation runs down a column
+and a cross-sectional operation runs along a row.
+
+```python
+wide = df.pivot(index="date", columns="stock", values="ret")
+demeaned = wide.sub(wide.mean(axis=1), axis=0)   # subtract each day's mean
+long_again = demeaned.stack().rename("ret_dm").reset_index()
+```
+
+On a wide matrix, <code>axis=0</code> means "down the dates" and <code>axis=1</code> means "across the stocks". Most mix-ups in wide
+code come from the wrong axis, so name the axis in a comment or use <code>sub(..., axis=0)</code> explicitly. The size is easy to
+estimate: 3,000 stocks over 2,520 days is 7.56 million cells, and at 8 bytes per float64 that is about 60 MB per field. Fifty fields
+fit in 3 GB of memory, which is why research code often keeps a whole universe in RAM.
+"""),
+    ("Broadcasting in NumPy", r"""
+NumPy combines arrays of different shapes by stretching the smaller one along the missing axes. A <code>(2520, 3000)</code> matrix minus
+a <code>(3000,)</code> vector subtracts the vector from every row. To subtract a per-row value you need a <code>(2520, 1)</code> column,
+and <code>keepdims=True</code> keeps that shape for you:
+
+```python
+import numpy as np
+x = np.array([[1.0, 2.0, 3.0],
+              [4.0, 5.0, 6.0]])
+row_mean = x.mean(axis=1, keepdims=True)   # shape (2, 1)
+print(x - row_mean)                        # [[-1, 0, 1], [-1, 0, 1]]
+```
+
+Without <code>keepdims</code>, <code>x.mean(axis=1)</code> has shape <code>(2,)</code>. With a square matrix that subtraction runs
+without an error and gives the wrong answer, because NumPy lines the vector up with the columns. With 2,520 dates and 3,000 stocks the
+shapes differ and you get an error, which is the lucky case. Check <code>.shape</code> in tests, especially for small square examples
+where a wrong axis passes silently.
+
+NaN spreads through NumPy math. <code>np.mean</code> of a row with one NaN is NaN, while <code>np.nanmean</code> skips it. pandas skips
+NaN by default in <code>mean</code> and <code>sum</code>. Know which one your code calls, because the same feature can come out
+different in the two libraries.
+"""),
+    ("Missing data on purpose", r"""
+Every gap in research data needs a stated rule. Forward filling, <code>ffill</code>, carries the last known value forward, which is
+honest because that value was known at the time. Back filling, <code>bfill</code>, copies a future value backwards, so it leaks the
+future into history and has almost no place in feature code.
+
+Two details keep a forward fill honest. Do it inside a group, <code>df.groupby("stock")["close"].ffill()</code>, or the last price of
+one stock leaks into the first row of the next. Set a limit, <code>ffill(limit=5)</code>, so a stock that stopped trading does not
+keep a frozen price forever. A stale price looks like a stock with zero volatility, and a risk model will happily put a large weight
+on it.
+
+Rolling windows also need a rule. <code>rolling(3).mean()</code> returns NaN for any window that contains a NaN. So one missing day
+blanks three outputs, and a series with regular gaps can come out all NaN. <code>min_periods=2</code> computes the mean from the values
+present when at least two exist. Choose the number from how much data your estimate needs, and record it next to the feature.
+"""),
+    ("Exponential averages and outliers", r"""
+A rolling mean weights the last n days equally and drops older days at once, so the feature jumps when a big day leaves the window.
+An exponentially weighted mean gives each older day a smaller weight. <code>ewm(halflife=10)</code> halves a day's weight every ten
+days, which makes the feature smoother and quicker to react to recent data.
+
+pandas has two forms. <code>adjust=False</code> runs the recursion <code>m = a × x + (1 - a) × m_prev</code>, the form you would write
+in a live system with one stored number per stock. The default <code>adjust=True</code> divides by the sum of the weights so far,
+which gives different values in the first few rows. A research feature and its production version must use the same form, or the
+first weeks of every new stock will differ.
+
+Outliers can dominate cross-sectional features. A data error that shows one stock up 500% will swamp a demeaned return for that day.
+Clip each day's values at fixed quantiles or at a number of standard deviations, and do it within the date group:
+<code>df.groupby("date")["ret"].transform(lambda s: s.clip(*s.quantile([0.01, 0.99])))</code>. Then count how many values each day
+clipped. A sudden rise usually means bad data upstream, not a volatile market.
+"""),
+    ("When vectorized code is slow", r"""
+<code>groupby(...).apply(f)</code> calls a Python function once per group. With 3,000 stocks that is 3,000 calls, each building a
+small DataFrame, and it can take seconds where a built-in aggregation takes milliseconds. Prefer named methods such as
+<code>transform("mean")</code>, <code>rank</code>, <code>cumsum</code>, and <code>rolling</code>, which run in compiled code across all
+groups at once. Reach for <code>apply</code> only when no built-in does the job, and then consider Numba or a wide NumPy matrix.
+
+Data types matter too. A <code>stock</code> column of Python strings is stored as objects. As a <code>category</code> it is stored as
+small integer codes, and group-bys on it run several times faster. Pass <code>observed=True</code> when grouping by categories, or
+pandas will produce empty groups for every unused category. <code>float32</code> halves memory, but it carries only about seven
+significant digits, which is too few for cumulative sums over many years.
+
+Last, check the result size. A merge on a key that is not unique on one side multiplies rows. If a join that should keep 7.56 million
+rows returns 9 million, a duplicate key slipped in, and every feature built after it is wrong. Use <code>validate="many_to_one"</code>
+in <code>merge</code> to make pandas raise an error instead.
+"""),
+]
+
+MODULE["interview"] = [
+    ("Compute a 20-day rolling volatility of daily returns per stock in pandas. What can go wrong?", r"""
+Sort by stock and date, compute returns with <code>groupby("stock")["close"].pct_change()</code>, then
+<code>groupby("stock")["ret"].rolling(20, min_periods=15).std()</code> and drop the extra index level to align it. Things that go
+wrong: forgetting the group so one stock's window spans another's rows, unsorted dates, a window by rows when there are missing days,
+and returns computed across a split without adjusted prices. Mention annualizing with √252 if asked.
+"""),
+    ("Why is groupby().apply slow, and what would you do instead?", r"""
+It calls a Python function once per group and builds a sub-DataFrame each time, so the cost is per-group Python overhead. Replace it
+with built-in aggregations or <code>transform</code>, which run in compiled code. If the logic is custom, pivot to a wide NumPy matrix
+and vectorize along an axis, or compile a loop with Numba. Measure before and after on the real number of groups.
+"""),
+    ("A merge you wrote grew the table from 1 million to 1.3 million rows. How do you find out why?", r"""
+The right-hand key is not unique. Check with <code>right.duplicated(subset=keys).sum()</code> and print a few duplicated keys. Decide
+whether the duplicates are real, for example two vendor rows for one stock and date, or a bug upstream. Then dedupe with a stated rule
+or fix the source, and add <code>validate="many_to_one"</code> so the merge raises next time.
+"""),
+    ("How do you prevent lookahead when building features with pandas?", r"""
+Sort by time within each entity and use only backward operations: <code>shift(1)</code> or more, <code>rolling</code>, and
+<code>merge_asof</code> with <code>direction="backward"</code>. Never <code>bfill</code>, never <code>shift(-1)</code> on an input,
+and never normalize with statistics computed over the whole history. Then test: shift the last day of input data and check that no
+earlier feature value changes.
+"""),
+]

@@ -256,3 +256,136 @@ plus a scale, and one written rounding rule.
         ("Decimal", "Python's exact base-10 number type, built from text so it keeps every digit you wrote."),
     ],
 }
+
+MODULE["deeper"] = [
+    ("What a float looks like inside", r"""
+A 64-bit float has three parts: one sign bit, 11 bits of exponent, and 52 bits of fraction. The value is roughly
+<code>fraction × 2^exponent</code>. So the gap between one float and the next grows with the size of the number. Near 1.0 the gap is
+about 2.2 × 10^-16. Near 10^15 it is 0.125. Past 2^53, about 9 × 10^15, the gap is bigger than 1, and some whole numbers can no longer
+be stored.
+
+```python
+import math
+print(math.ulp(1.0))          # 2.220446049250313e-16
+print(math.ulp(1e15))         # 0.125
+print(float(2**53 + 1) == 2**53)   # True: the +1 is lost
+```
+
+Two lessons follow. First, a float's error is relative to its size, so "within 1e-9" means something different for a price of $5 and a
+notional of $5 billion. Second, any integer that can exceed 2^53, such as a nanosecond timestamp or a 64-bit order id, must never pass
+through a float. Nanoseconds since 1970 are already about 1.7 × 10^18 today, so converting one to a float rounds it to the nearest
+256 nanoseconds.
+"""),
+    ("Comparing floats when you have to", r"""
+Sometimes floats are the right tool, for example in a research feature or a volatility estimate. Then compare with a tolerance.
+<code>math.isclose(a, b, rel_tol=1e-9)</code> passes when the gap is small relative to the larger value. A relative tolerance alone
+fails near zero, because any nonzero number is far from zero in relative terms: <code>math.isclose(1e-17, 0.0)</code> is False. When
+you compare against zero, also pass an absolute tolerance, such as <code>abs_tol=1e-12</code>.
+
+For prices, a better test is whether the value sits on the tick grid. Convert to ticks with rounding, then check that the round trip
+gives the same value:
+
+```python
+def to_ticks(price: float, tick: float) -> int:
+    n = round(price / tick)
+    if not math.isclose(n * tick, price, rel_tol=0, abs_tol=tick / 1000):
+        raise ValueError(f"{price} is not on a {tick} grid")
+    return n
+
+to_ticks(187.44, 0.01)   # 18744
+to_ticks(4501.25, 0.25)  # 18005, an S&P 500 future in quarter points
+```
+
+Use <code>round</code> here and never <code>int</code>. <code>int</code> truncates toward zero, so 114.99999999999999 becomes 114.
+"""),
+    ("Decimal in practice", r"""
+<code>decimal.Decimal</code> stores base-ten digits, so <code>Decimal("0.1") * 3 == Decimal("0.3")</code> is True. Build a Decimal
+from a string or an int, never from a float. <code>Decimal(0.1)</code> faithfully copies the float's error and prints
+0.1000000000000000055511151231257827021181583404541015625.
+
+Each thread has a context that sets the precision, 28 significant digits by default, and the rounding mode. Use
+<code>quantize</code> to round to a fixed number of places at the edge of your system:
+
+```python
+from decimal import Decimal, ROUND_HALF_UP, ROUND_HALF_EVEN
+fee = Decimal("2.675")
+print(fee.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))    # 2.68
+print(fee.quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN))  # 2.68 (8 is even)
+print(Decimal("2.665").quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN))  # 2.66
+```
+
+Decimal has costs. It is several times slower than int arithmetic, and pandas stores a column of Decimals as plain Python objects, so
+vectorized operations fall back to slow loops. Trading systems therefore keep integers in the hot path and use Decimal at the edges:
+parsing vendor text, computing fees under a contract's rounding rule, and printing statements.
+"""),
+    ("Tick sizes and price grids", r"""
+Every market sets a minimum price step called the tick size. US stocks quoted at $1.00 or more trade in steps of $0.01, and those
+below $1.00 may quote in steps of $0.0001. The rules do change: in 2024 the SEC adopted a half-cent step for some heavily traded,
+tightly quoted stocks. Futures have their own grids. The E-mini S&P 500 future moves in steps of 0.25 index points, and each step is
+worth $12.50 per contract.
+
+So "the price" is a pair: a whole number of ticks and a tick size for that instrument on that date. Store the tick table in the
+security master with valid-from dates, because an instrument's tick size can change when its price crosses a threshold or a rule
+changes. An order engine that rejects prices off the grid catches upstream bugs early. A buy at $187.445 means some code divided or
+averaged and forgot to round.
+
+Choose one internal scale that covers every grid you trade. A scale of 10^-4 dollars covers both the cent and the sub-dollar grid, so
+$187.44 is 1,874,400 and $0.5123 is 5,123.
+"""),
+    ("Summing many numbers", r"""
+Adding floats in a loop loses the low digits of small values whenever the running total is large. In the extreme case the small value
+vanishes: with <code>total = 1e16</code>, adding 1.0 leaves the total unchanged, so a loop over <code>[1e16, 1.0, -1e16]</code> returns
+0.0. <code>math.fsum</code> tracks the lost parts and returns 1.0. Since Python 3.12 the built-in <code>sum</code> also uses a
+compensated method and returns 1.0, but a hand-written <code>+=</code> loop still does not.
+
+NumPy's <code>np.sum</code> uses pairwise summation, which adds values in a tree and keeps the error much smaller than a plain loop.
+It is still not exact, so two runs that add the same values in a different order, for example after a parallel group-by, can differ
+in the last digits. When a test compares a parallel result with a serial one, use a tolerance, or sum integer ticks and compare
+exactly.
+
+Order also matters for speed and for correctness when you mix signs. Summing a day's fills in time order and then in id order should
+give the same integer total. If it does not, you have a duplicate or a missing fill.
+"""),
+    ("Missing values and integer columns in pandas", r"""
+A float NaN means "not a number", and it breaks ordinary rules: <code>float("nan") == float("nan")</code> is False, and sorting a list
+with a NaN in it gives an order that depends on where the NaN started. Use <code>math.isnan</code> or <code>pd.isna</code> to test for
+it.
+
+The classic pandas trap is an integer column with one blank cell. The default <code>int64</code> type has no missing value, so pandas
+reads the whole column as <code>float64</code>. Order ids above 2^53 are then rounded, and two different orders can end up with the same
+id. The fix is to name the type when you read:
+
+```python
+import pandas as pd
+df = pd.read_csv("fills.csv", dtype={"order_id": "Int64", "qty": "Int64", "price": "string"})
+```
+
+<code>Int64</code> with a capital I is pandas' nullable integer type, which stores a separate missing mask. Reading the price as text
+lets your own parser turn it into ticks without a float in between.
+"""),
+]
+
+MODULE["interview"] = [
+    ("Why is 0.1 + 0.2 not equal to 0.3 in Python, and what would you do about it in a P&L system?", r"""
+Floats are binary fractions, and 0.1, 0.2, and 0.3 have no exact binary form, so each is stored as the nearest representable value.
+The two rounding errors in 0.1 and 0.2 add up to a value one step above the float nearest 0.3. In a P&L system, store prices and money
+as integers in a fixed unit, such as ticks or 10^-4 dollars, parse vendor text straight to that unit, and round only at stated points
+with a stated rule. Use floats only for research statistics, compared with a tolerance.
+"""),
+    ("A pandas job wrote order ids that no longer match the source system. What happened?", r"""
+Most likely the id column had a blank, so pandas read it as float64, and ids above 2^53 were rounded to the nearest representable
+float. Check by reading the raw file as strings and comparing. Fix it by passing <code>dtype={"order_id": "Int64"}</code> or reading
+ids as strings, and add a test that round-trips the largest id in the file.
+"""),
+    ("Explain banker's rounding and when you would not use it.", r"""
+Half-even rounds a value exactly halfway to the nearest even digit, so 2.5 goes to 2 and 3.5 goes to 4. Over many values the ups and
+downs cancel, so totals are not biased upward. You would not use it where a contract, an exchange, or a tax rule says half-up, for
+example a broker fee schedule. Then you use <code>Decimal</code> with <code>ROUND_HALF_UP</code> and cite the rule in the code.
+"""),
+    ("How large a scale can you use for prices stored in int64 before a price times quantity overflows?", r"""
+Work it from the largest values. int64 tops out at about 9.2 × 10^18. If the biggest price is $100,000 and the biggest quantity is
+10^8 shares, the product at scale 10^-k dollars is 10^5 × 10^k × 10^8 = 10^(13 + k). That stays under 9.2 × 10^18 for k up to 5. So
+scale 10^-4 is safe with room to spare, while 10^-6 is not. Say that NumPy wraps on overflow without an error, so you also add a
+check on the largest product.
+"""),
+]

@@ -234,3 +234,52 @@ arrival order, on a day with volumes A = 2, B = 2, C = 2, D = 1, where the fast 
         "repair": "if the harness never finds the bug, shrink the value range and check that k can equal a difference that appears in the list.",
     },
 }
+
+PROBLEM["deeper"] = [
+    ("The same test with Hypothesis", r"""
+A hand-written random loop works, and a property-testing library does the shrinking for you. Here is the pair-count comparison with
+Hypothesis, using small values on purpose so equal differences happen often:
+
+```python
+from hypothesis import given, strategies as st
+
+@given(st.lists(st.integers(0, 10), max_size=30), st.integers(0, 4))
+def test_fast_matches_slow(nums, k):
+    assert count_pairs_fast(nums, k) == count_pairs_slow(nums, k)
+```
+
+The value range is the important choice. Integers drawn from 0 to 10^9 almost never repeat or differ by exactly k, so the boundary cases
+in this lesson would almost never appear. A range of 0 to 10 hits duplicates, zero gaps, and exact differences on nearly every run.
+Generate small values to find logic bugs and large values in a separate test to check speed and overflow.
+
+Note that this strategy includes k = 0. The lesson's buggy version crashes there, and Hypothesis will report that crash as the first
+failure, shrunk to something like <code>nums=[0], k=0</code>.
+"""),
+    ("Comparing implementations in production", r"""
+The same idea scales past unit tests. When you replace a pipeline stage, run the new version beside the old one on the same live inputs
+for a period, and compare outputs without letting the new one affect anything. This is often called shadow mode. Compare row counts,
+keys present on only one side, and values per key with a tolerance for floats, and keep the first differing rows for each run.
+
+Decide in advance what counts as a pass, such as "identical keys and values within 1e-9 for 20 business days including a month end".
+Some differences will be the old version's bugs. Write each one down with the reason, because those are behavior changes your users will
+see, and they deserve a note in the release.
+"""),
+]
+
+PROBLEM["interview"] = [
+    ("How do you choose the inputs for a differential test?", r"""
+Small sizes, so failures are easy to read and many cases run quickly. Small value ranges, so duplicates, ties, and exact boundaries happen
+often. Edge cases forced in: empty input, one element, all equal, zero and negative parameters. A fixed seed, printed on failure, so the
+case reproduces. Then a separate test at the largest sizes for speed only.
+"""),
+    ("What if the slow reference version is also wrong?", r"""
+Then both can agree on a wrong answer, so keep the oracle as simple as possible, ideally a direct translation of the problem statement,
+and check it by hand on a few cases. Add invariants that do not depend on either version, such as a count never exceeding n × (n - 1) / 2.
+When the two disagree, decide which is right by working the shrunk case by hand.
+"""),
+    ("How would you check that a rewritten pandas pipeline gives the same output as the old one?", r"""
+Run both on the same input snapshots, align on the key columns, and compare with <code>pd.testing.assert_frame_equal</code> using a float
+tolerance, after sorting. Report keys missing on either side separately from value differences. Run it over many dates including month
+ends and holidays, and in shadow mode on live data before switching.
+"""),
+]

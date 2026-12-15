@@ -234,3 +234,53 @@ is the same bug.
         "repair": "if a test passes before the fix, make it call the function twice with different inputs and compare object identities with id().",
     },
 }
+
+PROBLEM["deeper"] = [
+    ("Shared mutable state in other forms", r"""
+The default-argument bug has relatives, and all of them come from one object being shared where the code expects a private copy. A
+class attribute holding a list is shared by every instance:
+
+```python
+class Strategy:
+    tags = []                   # one list for the class
+
+    def tag(self, t):
+        self.tags.append(t)     # every Strategy sees every tag
+
+a, b = Strategy(), Strategy()
+a.tag("momentum")
+print(b.tags)                   # ['momentum']
+```
+
+Dataclasses refuse this mistake outright. <code>tags: list = []</code> in a dataclass raises <code>ValueError</code> at class creation and
+tells you to use <code>field(default_factory=list)</code>.
+
+A cache can share state too. <code>functools.lru_cache</code> returns the same object to every caller, so a caller that appends to a
+cached list changes what every later caller gets. Return tuples or frozen objects from cached functions, or copy before handing out a
+result.
+"""),
+    ("Letting tools catch it", r"""
+Linters have flagged mutable defaults for years. In Ruff and flake8-bugbear the rule is B006, and B008 flags function calls in defaults,
+such as <code>def f(now=datetime.now())</code>, which is evaluated once when the module loads and then frozen. Turn both on in CI.
+
+A test that calls a function twice with no arguments and checks the second result is independent of the first catches the bug class even
+where a linter cannot see it, such as state hidden in a module-level dict.
+"""),
+]
+
+PROBLEM["interview"] = [
+    ("What happens if you write tags: list = [] in a dataclass?", r"""
+Python raises <code>ValueError</code> when the class is defined, saying mutable defaults are not allowed and suggesting
+<code>default_factory</code>. Write <code>tags: list = field(default_factory=list)</code>, which calls <code>list()</code> for each new
+instance. It protects against the same sharing bug as a mutable default argument.
+"""),
+    ("A function decorated with lru_cache returns a list. Callers report that results change over time. Why?", r"""
+The cache returns the same list object to every caller. One caller mutates it, and every later cache hit returns the mutated list.
+Return an immutable value, such as a tuple or a frozen dataclass, or return a copy. Add a test that mutates a result and calls again.
+"""),
+    ("Why is def log(msg, at=datetime.now()) a bug?", r"""
+Defaults are evaluated once, when the <code>def</code> runs, so every call that omits <code>at</code> gets the time the module was
+imported. Use <code>at=None</code> and set <code>at = datetime.now(timezone.utc)</code> inside, or pass a clock object in so tests
+can control the time. Ruff's rule B008 flags calls like this in default values, so turn it on in CI.
+"""),
+]

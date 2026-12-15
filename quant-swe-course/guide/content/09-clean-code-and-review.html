@@ -20,7 +20,57 @@
   <h3>Code that states its contract</h3><p>A reader should know what a function promises before reading its body. Names do much of that work: <code>notional_usd</code>, <code>latency_us</code>, and <code>qty_lots</code> carry units, and <code>orders_by_id</code> says what maps to what. Type hints and a frozen dataclass give data a shape, so <code>fill.price_ticks</code> replaces <code>row[2]</code> and a typo fails at once.</p>
 <p>Put the checks at the boundary. Validate a vendor row when you parse it, and raise an error that names the bad value: "price -5 in row 812 of eu_prices.csv". Inside the core, trust the types. A docstring then says the rest in one or two lines, including the edge cases, for example "returns None for a symbol with zero filled volume".</p><h3>Errors that fail loudly</h3><p>A bare <code>except:</code> or <code>except Exception: pass</code> turns every failure into silence, including a renamed column, a network timeout, and a bug in your own code. The program keeps running with missing data, and the first person to notice is often a trader looking at a wrong number.</p>
 <p>Catch only the errors you expect and know how to handle, such as <code>ValueError</code> from parsing one field. Count and log what you skip, with the row number, and let the caller decide whether too many skips should stop the job. A rule many teams adopt: a load that rejects more than 1% of rows refuses to publish. So a bad file becomes a page to the on-call engineer instead of a quiet hole in tomorrow's research data.</p><h3>Reviewing a pull request by impact</h3><p>Read the whole change once before commenting, and write one sentence on what it should guarantee. Then hunt for the places where it does not, in order of damage: silent wrong results or lost data, security holes, races and crashes, performance on a hot path, and last, naming and style.</p>
-<p>Write every serious comment in four parts: what is wrong, an input that shows it, a test that would catch it, and the fix. "<code>out={}</code> is shared across calls; calling vwap twice with one fill each returns the average of both; a test that calls it twice catches it; use <code>out=None</code>." That comment can be acted on in five minutes. Label nits as nits, and ask a question when the intent is unclear instead of assuming the author meant what you would have done.</p>
+<p>Write every serious comment in four parts: what is wrong, an input that shows it, a test that would catch it, and the fix. "<code>out={}</code> is shared across calls; calling vwap twice with one fill each returns the average of both; a test that calls it twice catches it; use <code>out=None</code>." That comment can be acted on in five minutes. Label nits as nits, and ask a question when the intent is unclear instead of assuming the author meant what you would have done.</p><h3>Types that carry units</h3><p>Many money bugs mix two integers that mean different things: ticks and shares, cents and basis points, microseconds and nanoseconds. Python sees them all as <code>int</code>. <code>typing.NewType</code> gives each one a name that a type checker such as mypy or pyright tracks, at no cost when the code runs:</p>
+<pre><code class="language-python">from typing import NewType
+from enum import Enum
+
+Ticks = NewType("Ticks", int)
+Shares = NewType("Shares", int)
+
+class Side(Enum):
+    BUY = 1
+    SELL = -1
+
+def notional(px: Ticks, qty: Shares) -&gt; int:
+    return px * qty
+
+notional(Shares(100), Ticks(18_744))   # mypy: argument 1 has type "Shares", expected "Ticks"</code></pre>
+<p>An <code>Enum</code> for the side replaces strings such as <code>"B"</code>, <code>"buy"</code>, and <code>"BUY"</code>, each of which some vendor will send one day. Run the type checker in CI on the packages that handle money, and treat its errors like test failures. The checker catches swapped units before any test runs, and you still need tests for the logic itself.</p><h3>Make wrong states impossible to build</h3><p>A record that can exist in a broken state will, sooner or later. Check the rules once, when the object is created, and freeze it so it cannot drift afterwards:</p>
+<pre><code class="language-python">from dataclasses import dataclass
+
+@dataclass(frozen=True, slots=True)
+class Fill:
+    exec_id: str
+    qty: Shares
+    px: Ticks
+
+    def __post_init__(self):
+        if self.qty == 0:
+            raise ValueError(f"fill {self.exec_id} has zero quantity")
+        if self.px &lt;= 0:
+            raise ValueError(f"fill {self.exec_id} has price {self.px}")</code></pre>
+<p>Every function that receives a <code>Fill</code> can now skip those checks. The same idea applies to state machines. An order moves from new to acknowledged to partly filled to filled or cancelled. Write the allowed transitions as a table and make the only way to change state a method that checks the table. A cancel that arrives after a fill then becomes a handled case with a clear error, instead of an order that shows as both filled and cancelled.</p><h3>Shapes of functions that stay readable</h3><p>Keep the calculation separate from the input and output. A function that reads a file, computes positions, and writes to a database can only be tested with a file and a database. Split it into a pure core, <code>positions(fills) -> dict</code>, and a thin shell that reads, calls the core, and writes. The core gets fast tests with plain values, and the shell gets a few integration tests.</p>
+<p>Avoid boolean flags that switch behavior, such as <code>load(path, True, False)</code>. The reader cannot tell what the flags mean, and each one doubles the paths to test. Use two functions, or keyword-only arguments that force the caller to write the name:</p>
+<pre><code class="language-python">def load(path: str, *, validate: bool = True, allow_partial: bool = False):
+    ...
+
+load("fills.csv", allow_partial=True)   # the call says what it does</code></pre>
+<p>Function length matters less than how many ideas a reader must keep in mind at once. A 40-line function that reads top to bottom is easier than eight 5-line functions that call each other in a loop.</p><h3>Designing errors for callers</h3><p>A library should raise exceptions its callers can tell apart. Give it a small hierarchy with one base class, so a caller can catch everything from the library or one specific case:</p>
+<pre><code class="language-python">class FeedError(Exception): ...
+class FeedGap(FeedError): ...          # missing sequence numbers
+class FeedStale(FeedError): ...        # no data for too long
+
+try:
+    msg = feed.next()
+except FeedGap as e:
+    request_replay(e.first_missing, e.last_missing)
+except FeedError:
+    raise                              # anything else: let it fail loudly</code></pre>
+<p>When you catch one error and raise another, chain them with <code>raise NewError(...) from e</code>, so the traceback shows both. Put context into the message and the log record: the file, the row, the symbol, the value. "invalid price" costs the on-call engineer twenty minutes; "price -5 for ACME in row 812 of eu_prices_2024-06-03.csv" costs one.</p>
+<p>Retries belong in the code that knows whether a retry is safe, which is usually the caller. A low-level function that retries on its own hides failures and can multiply load during an outage, which Module 17 covers in detail.</p><h3>Writing a pull request people can review</h3><p>Reviewers find most problems in small changes and skim large ones. Many teams aim for a few hundred changed lines at most. Split a big change into a stack: first a refactor that changes no behavior, then the new feature, then the cleanup. Each step can be reviewed and reverted on its own.</p>
+<p>The description does half the reviewer's work. Say what changed and why, how you tested it, what could go wrong, and how to roll it back. For a change to a money path, include one before-and-after number, such as "VWAP for ACME on 2024-06-03 is unchanged at $187.4412". Point the reviewer at the one file that holds the real logic, so they spend their attention there.</p>
+<p>As a reviewer, read the tests first. They tell you what the author thinks the code does. Then read the code and look for the cases the tests do not cover. Reply within a working day, because a review that waits a week costs more in context switching than it saves.</p><h3>Changing old code safely</h3><p>Before you change code nobody understands, pin down what it does now. A characterization test runs the old code on a range of inputs and records the outputs, bugs included. You then refactor until the code is clear, with the tests proving nothing moved. Only after that do you fix the bug, in a separate commit whose test diff shows exactly which output changed.</p>
+<p>For a large replacement, such as a new P&L engine, run the old and new versions side by side on live inputs and compare their outputs without letting the new one affect anything. This is often called shadow mode. Switch traffic over gradually behind a flag once the comparison has been clean for long enough to cover month end, holidays, and corporate actions. Keep the flag for a while after the switch, so a rollback is a configuration change and not a deploy at 3 a.m.</p>
 </section>
 <section class="small-case" id="s-small">
   <h2>Try a small case</h2>
@@ -51,6 +101,7 @@
 <section class="expert-upgrade" id="s-reason">
   <h2>How to reason about this</h2>
   <p class="move-ref" data-move="name-the-invariant">Before reviewing, name the invariant the change must keep. For the VWAP helper it is "each call's result depends only on that call's fills". The shared default dict breaks that sentence, and you find it by asking which state survives between calls instead of reading lines in order. <a href="./?view=patterns#pattern-name-the-invariant">Playbook: Name the invariant before the code</a></p>
+  <h3>Questions an interviewer will ask</h3><p>Answer each one out loud in under two minutes, then open the strong answer and compare.</p><div class="interview-q" data-interview><p class="interview-stem">How do you rank comments when you review a large pull request?</p><details><summary>Compare with a strong answer</summary><p>By damage. First anything that gives a wrong answer silently or loses data. Then security issues, then crashes and races, then performance on a hot path, then readability and naming. Write the serious ones with the failing input, a test that would catch it, and a suggested fix. Mark nits as optional. If the pull request is too big to review well, say so and ask for it to be split, because a rushed approval is worse than a delay.</p></details></div><div class="interview-q" data-interview><p class="interview-stem">A senior colleague pushes back hard on your review comment. What do you do?</p><details><summary>Compare with a strong answer</summary><p>Restate their point to check you understood it, then bring evidence: a failing input, a benchmark, or a precedent in the codebase. If it is a taste question, let it go and say so. If it is a correctness or safety question, keep it blocking and suggest a quick call, since written threads escalate. If you still disagree, agree on a test or a small experiment that would settle it, or ask the code owner to decide, and record the decision in the pull request.</p></details></div><div class="interview-q" data-interview><p class="interview-stem">When do you raise an exception and when do you return an error value?</p><details><summary>Compare with a strong answer</summary><p>Raise when the caller cannot reasonably continue without handling the case, or when the error is rare and should not be ignored, such as a malformed file. Return a value, such as <code>None</code> or a result object, when the outcome is an expected part of normal flow, such as "no quote yet for this symbol", and make the type say so with <code>Optional</code>. Never swallow an exception without counting and logging it, and let batch jobs refuse to publish when the error count passes a threshold.</p></details></div><div class="interview-q" data-interview><p class="interview-stem">How would you refactor a 2,000-line function that computes daily P&L?</p><details><summary>Compare with a strong answer</summary><p>Start with characterization tests on a set of recorded days, including edge cases such as splits and month ends, so you can prove the output does not change. Then extract pure pieces one at a time behind the same interface, running the tests after each step. Keep behavior changes in separate commits. Before switching production, run old and new side by side on live inputs and compare. Plan for it to take several small pull requests rather than one large one.</p></details></div>
   <h3>Recall without looking</h3>
   <ul><li>Give the five severity levels for review findings, from most to least serious.</li><li>What are the four parts of a review comment that can be acted on quickly?</li><li>Why is <code>except Exception: pass</code> worse than letting the program crash?</li></ul>
   <h3>Show you understand</h3>

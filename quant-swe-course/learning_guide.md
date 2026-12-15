@@ -12,8 +12,9 @@ Ask the recruiter which rounds the loop has, how long each one is, which languag
 2. Work the small case by hand, with paper or a scratch file. Every number in a lesson has its inputs next to it, so you can check each step.
 3. Do the practice in order: follow the solved case, finish the half-solved one, solve one alone, then carry it to a new setting. Open the model answer only after you have an answer of your own.
 4. Answer the quiz and read every explanation, including the ones you got right.
-5. Build the project and grade it against the rubric. Mark the lesson complete only when you meet the pass mark.
-6. Three days later, answer the "Recall without looking" prompts from memory. If you miss one, reread that section.
+5. Answer the "Questions an interviewer will ask" out loud, with a two-minute timer, before you open the strong answers. Record yourself once a week and listen back.
+6. Build the project and grade it against the rubric. Mark the lesson complete only when you meet the pass mark.
+7. Three days later, answer the "Recall without looking" prompts from memory. If you miss one, reread that section.
 
 ## A twelve-week plan
 

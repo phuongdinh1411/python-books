@@ -262,3 +262,134 @@ network who were about to buy. A user who loads 20 pages in a session is likely 
         ("Kernel bypass", "Reading and writing network packets directly from user space, skipping the operating system's network stack."),
     ],
 }
+
+MODULE["deeper"] = [
+    ("Lay data out for the cache", r"""
+The CPU reads memory in 64-byte cache lines and guesses which lines you will want next. Code that walks memory in order gets the next
+line before it asks. Code that jumps around waits about 100 ns for each miss. So the layout of your data often matters more than the
+number of instructions.
+
+Compare two layouts for a million orders. An array of structures stores each order's fields together: id, price, quantity, side, time,
+and flags, maybe 48 bytes. A loop that sums quantities reads every line and uses 8 bytes of each 48. A structure of arrays keeps one
+array per field, so the same loop reads only the quantity array, eight values per cache line, and the hardware prefetcher keeps it fed.
+That is the column-store idea from Module 15 applied inside one process.
+
+Two more effects show up in interviews. Branch prediction: a branch that goes the same way most of the time is nearly free, and one
+that is random costs around 15 cycles each time it is mispredicted. Virtual memory: each page needs a translation, cached in a small TLB.
+A large table spread over many 4 KB pages misses the TLB often, and huge pages of 2 MB cut those misses. On machines with two CPU
+sockets, memory attached to the other socket is slower to reach, so hot threads and their memory are kept on the same socket.
+"""),
+    ("Passing messages between threads", r"""
+A hot path is often a chain of threads: one reads the network, one decodes, one runs the strategy, one sends orders. They hand work
+along through queues, and a general queue with a lock and a condition variable costs microseconds per handoff when a thread has to wake.
+
+The usual replacement is a single-producer single-consumer ring buffer. It is a fixed array with a write index owned by the producer and
+a read index owned by the consumer. Because each index has one writer, no lock is needed, only careful ordering of memory writes so the
+consumer never sees an index before the data it points to. The consumer spins on the write index instead of sleeping. The LMAX
+Disruptor made this design well known, and it also batches: a consumer that falls behind reads every waiting item in one pass, which
+lets it catch up.
+
+Keep the two indexes on different cache lines, or every write by the producer evicts the consumer's line, the false sharing problem
+from earlier in this module. In Python you cannot build a useful lock-free ring, but you should be able to describe one and say why it
+beats a locked queue.
+"""),
+    ("Python and the hot path", r"""
+Python is rarely on the microsecond path at a trading firm. A Python function call costs tens of nanoseconds, a dict lookup about as
+much, and every intermediate value is a heap object. A strategy loop written in pure Python lands in the tens of microseconds at best,
+with garbage collection pauses on top. Firms use C++, Rust, Java, or FPGAs for the tick-to-trade path, and Python for research,
+configuration, monitoring, and the slower control paths.
+
+Where Python does sit in a latency-sensitive loop, such as a feed recorder or a risk monitor that must keep up, the same principles
+apply at a larger scale. Allocate up front and reuse buffers. Use NumPy arrays and <code>struct.unpack_from</code> on a preallocated
+<code>bytearray</code> instead of building objects per message. Call <code>gc.freeze()</code> after start-up and consider disabling the
+cyclic collector during the session with <code>gc.disable()</code>, running <code>gc.collect()</code> at quiet moments. Measure with
+<code>time.perf_counter_ns()</code>, which itself costs tens of nanoseconds per call, so time batches rather than single operations.
+"""),
+    ("Where a packet spends its time", r"""
+A market data packet goes through several stages before your code sees it. The network card receives it and may wait a few
+microseconds to batch interrupts. The kernel's network stack processes it and copies it into the socket buffer. Your thread wakes up, if
+it was sleeping, and copies it again with <code>recv</code>. Each stage adds microseconds and, worse, adds variation.
+
+Teams remove the stages one by one. They turn off interrupt batching on the card for latency-sensitive traffic. They busy-poll the
+socket so no wake-up is needed. They move to kernel bypass, where a library such as DPDK, or a vendor's stack for its own cards, maps the
+card's receive ring into the application and the thread polls it directly. They read hardware timestamps from the card to measure
+arrival time without software delay.
+
+Distance still wins over all of that. Firms put servers in the exchange's data centre, called colocation, so the wire to the matching
+engine is metres long. Between Chicago and New Jersey, the straightest fibre routes have a round trip of about 13 ms, while microwave
+links, which travel in a straighter line through air, have brought it down to about 8 ms.
+"""),
+    ("Why the tail gets worse with fan-out", r"""
+A request that calls one service sees that service's p99 latency one time in a hundred. A request that calls 100 services in parallel
+and waits for all of them is slow whenever any one of them is slow. The chance that all 100 come back faster than their own p99 is
+0.99^100, about 37%. So nearly two thirds of the fanned-out requests see at least one p99 response, and the service's p99 becomes the
+caller's median.
+
+This matters for research platforms as much as for trading. A simulation that reads 500 Parquet files from object storage in parallel
+finishes when the slowest read finishes. Two techniques help. Hedged requests send a second copy of a request that has not answered
+by, say, the p95 time and take whichever answer comes first, which cuts the tail for a few percent of extra load. Reducing fan-out,
+for example by reading fewer, larger files, removes slow chances altogether.
+
+When you set a latency target for a system with fan-out, set it on the components at a much higher percentile than the target for the
+whole request.
+"""),
+    ("A histogram you can write in an interview", r"""
+HdrHistogram keeps counts in buckets whose width grows with the value, so the relative error is the same at 10 µs and at 10 ms. A
+simple version uses logarithmic buckets with 1% width:
+
+```python
+import math
+
+class LogHistogram:
+    def __init__(self, precision: float = 0.01):
+        self.base, self.counts, self.n = 1 + precision, {}, 0
+
+    def record(self, value_ns: int) -> None:
+        b = int(math.log(max(value_ns, 1), self.base))
+        self.counts[b] = self.counts.get(b, 0) + 1
+        self.n += 1
+
+    def percentile(self, p: float) -> float:
+        target, seen = math.ceil(p / 100 * self.n), 0
+        for b in sorted(self.counts):
+            seen += self.counts[b]
+            if seen >= target:
+                return self.base ** (b + 1)      # upper edge of the bucket
+        return float("nan")
+
+    def merge(self, other: "LogHistogram") -> None:
+        for b, c in other.counts.items():
+            self.counts[b] = self.counts.get(b, 0) + c
+        self.n += other.n
+```
+
+Run the small case through it: 994 samples of 12,000 ns and 6 of 3,000,000 ns give a p50 and p99 of about 12.0 µs and a p99.9 of about
+3.0 ms, each within 1%, while storing two buckets instead of a thousand samples. Merging adds counts, so you can combine histograms
+from many machines and still read correct percentiles. You cannot do that with percentiles themselves: the average of ten machines'
+p99 values is not the fleet's p99.
+"""),
+]
+
+MODULE["interview"] = [
+    ("Our order path has a p50 of 8 µs and a p99.9 of 2 ms. Where do you look for the 2 ms?", r"""
+Something that happens rarely and stops the thread: garbage collection or allocator work, a page fault on memory touched for the first
+time, a log call that hits a full buffer or a disk, a lock shared with a slower thread, the OS scheduling another task on the core, a
+CPU frequency change, or a lost packet with a retransmit. Correlate the slow samples with GC logs, page fault counters, and context
+switch counts. Then pin and isolate the core, preallocate and pre-touch memory, move logging off the hot thread, and warm up the path.
+"""),
+    ("What is false sharing and how do you fix it?", r"""
+Two threads write different variables that happen to sit on the same 64-byte cache line. Each write invalidates the line in the other
+core's cache, so it bounces between cores and both threads slow down, even though they share no data. Fix it by padding or aligning
+each hot variable to its own cache line, or by giving each thread its own copy and combining them later.
+"""),
+    ("Why is the average of p99s from ten servers not the fleet's p99?", r"""
+Percentiles do not combine by averaging, because each server's distribution and request count differ. A server with few requests and a
+bad tail affects the fleet's p99 differently from a busy one. Collect histograms, merge them by adding bucket counts, and compute the
+percentile from the merged histogram.
+"""),
+    ("A service calls 50 back ends in parallel for each request. Each has a p99 of 10 ms. What do you expect?", r"""
+The chance that all 50 are under their p99 is 0.99^50, about 60%, so roughly 40% of requests wait for at least one tail response, and
+the caller's p60 or so is already near 10 ms. Reduce fan-out, set back-end targets at p99.9 or higher, add hedged requests after a
+short delay, and set a timeout with a partial answer if the product allows it.
+"""),
+]

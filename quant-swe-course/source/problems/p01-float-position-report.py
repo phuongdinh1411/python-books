@@ -227,3 +227,53 @@ exactly, which is why a test with a few hand-picked values can pass by luck.
         "repair": "if a comparison fails, print the failing fills and both totals, and look for a float() call or a division that truncates.",
     },
 }
+
+PROBLEM["deeper"] = [
+    ("Other places floats sneak into money", r"""
+Fixing your own arithmetic is half the job, because floats also arrive from libraries. <code>json.loads</code> turns every number with
+a decimal point into a float, so a price of 0.1 from a vendor API is already inexact when your code sees it. Ask the parser for decimals
+instead:
+
+```python
+import json
+from decimal import Decimal
+msg = json.loads('{"px": 187.44, "qty": 300}', parse_float=Decimal)
+print(type(msg["px"]), msg["px"])   # <class 'decimal.Decimal'> 187.44
+```
+
+<code>pandas.read_csv</code> reads the same column as float64 unless you name a type. Database drivers differ: psycopg returns
+PostgreSQL <code>numeric</code> as <code>Decimal</code>, while a <code>double precision</code> column comes back as a float whatever you
+do afterwards.
+
+Browsers are the last trap. JavaScript stores every number as a 64-bit float, so an order id or a nanosecond timestamp above 2^53 sent as a
+JSON number is rounded by the front end, and a trader sees an id that does not exist. Send ids, timestamps, and exact prices to web
+clients as strings.
+"""),
+    ("Moving a live system from floats to integers", r"""
+You rarely get to start over. A safe migration runs the old and new representations side by side. Add an integer column, such as
+<code>px_ticks</code>, and write both on every insert. Backfill old rows by converting with a stated rule, for example
+<code>round(px / tick)</code> with half-even rounding, and record the largest difference between <code>px_ticks × tick</code> and the old
+float. A difference near 10^-12 is float noise. A difference near half a tick means some old prices were not on the grid, and those
+rows need a person to look at them before you trust the new column.
+
+Then move readers one at a time, compare their outputs under both columns for a few days, and drop the float column last. Keep the
+conversion function in one shared module with tests, so every service converts the same way.
+"""),
+]
+
+PROBLEM["interview"] = [
+    ("A vendor's JSON API sends prices as numbers. How do you read them without losing precision?", r"""
+Parse with <code>parse_float=Decimal</code>, or ask the vendor for strings, then convert to integer ticks at the boundary with a stated
+rounding rule and reject any price off the tick grid. Never let the float form exist, since the error happens at parse time. Add a test
+with a price such as 0.1 or 187.44 that round-trips exactly.
+"""),
+    ("Why might a trading UI show the wrong order id even though the database is right?", r"""
+The id is larger than 2^53 and was sent as a JSON number. JavaScript parses it into a 64-bit float, which cannot represent every integer
+that large, so the last digits change. Send 64-bit ids as strings, and add a test with the largest id in production.
+"""),
+    ("How would you check, in CI, that nobody reintroduces floats into money code?", r"""
+Use types: <code>NewType</code> for ticks and cents, checked by mypy in CI on the money packages. Add a lint rule or a simple grep
+check that flags <code>float(</code> and float literals in those packages. Keep a property test that compares the accounting code with
+<code>fractions.Fraction</code> on random fills. Together they catch both a new float and a wrong total.
+"""),
+]

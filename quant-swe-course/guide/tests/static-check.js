@@ -238,6 +238,21 @@ for (const item of ready) {
     if (idx > 0 && /extends_from: ""/.test(block)) fail(`${id}: later problem needs extends_from`);
   }
 
+  // depth: enough core material and interview practice in every lesson
+  if (item.kind === 'module') {
+    const coreH3 = (sectionOf(html, 'core-ideas').match(/<h3>/g) || []).length;
+    if (coreH3 < 7) fail(`${id}: core ideas has ${coreH3} subsections, needs 7`);
+  } else {
+    const deeper = (html.match(/<div class="going-deeper" data-deeper>([\s\S]*?)<\/div>\s*<\/section>/) || [])[1] || '';
+    if ((deeper.match(/<h3>/g) || []).length < 2) fail(`${id}: needs at least 2 deeper subsections after the name section`);
+  }
+  const interview = [...html.matchAll(/<div class="interview-q" data-interview>([\s\S]*?)<\/details><\/div>/g)].map((m) => m[1]);
+  if (interview.length < 3) fail(`${id}: ${interview.length} interview questions, need 3`);
+  for (const q of interview) {
+    const answer = (q.split('</summary>')[1] || '');
+    if (proseWords(answer) < 30) fail(`${id}: interview answer under 30 words: ${text(q).slice(0, 60)}`);
+  }
+
   // practice ladder and self-assessment
   for (const k of ['worked', 'faded', 'independent', 'transfer']) if (!html.includes(`data-practice="${k}"`)) fail(`${id}: missing ${k} practice`);
   if ((html.match(/data-model-answer/g) || []).length < 2) fail(`${id}: independent and transfer need model answers`);

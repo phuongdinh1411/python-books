@@ -12,7 +12,9 @@
 <pre><code>def tag_order(order_id, tag, tags=[]):
     tags.append(tag)
     return {"id": order_id, "tags": tags}
-<p>print(tag_order("A1", "urgent")) # {'id': 'A1', 'tags': ['urgent']} print(tag_order("A2", "normal")) # {'id': 'A2', 'tags': ['urgent', 'normal']}</code></pre></p>
+
+print(tag_order("A1", "urgent"))   # {'id': 'A1', 'tags': ['urgent']}
+print(tag_order("A2", "normal"))   # {'id': 'A2', 'tags': ['urgent', 'normal']}</code></pre>
 <p>The unit test calls it once and passes. In production, by midday every order carries hundreds of tags, including "urgent" on orders nobody marked urgent.</p>
 </section>
 <section class="active-prompts" id="s-first-pass" data-active-prompts>
@@ -35,6 +37,19 @@
   <p>A default value such as <code>[]</code> or <code>{}</code> that is created once and changed by calls is called a mutable default argument. It is one of the most common Python bugs, which is why linters warn about it. The general idea behind it is aliasing: two names, or a name and a container slot, that refer to the same object, so a change through one is visible through the other.</p>
 <p>Aliasing is not always a bug; passing a large list to a function without copying it is fast for exactly this reason. It becomes a bug when the code assumes it has its own copy. Other common forms are <code>grid = [[0] * 3] * 3</code>, which makes three references to one row, and a class attribute holding a list that every instance shares.</p>
   <div class="teach-back"><h3>Explain It to a Friend</h3><p>In Python a name points at an object, and the default value in a function's signature is one object made when the function is defined. So every call that leaves out the argument shares that object, and appending to it changes it for all later calls, which is why A2 inherited A1's 'urgent' tag. The fix is to use None as the default and build a new list inside the function. The same sharing shows up whenever two names point at one mutable object. It is only a bug when code expects its own copy; for read-only data, sharing is what makes Python fast.</p></div>
+  <div class="going-deeper" data-deeper><h3>Shared mutable state in other forms</h3><p>The default-argument bug has relatives, and all of them come from one object being shared where the code expects a private copy. A class attribute holding a list is shared by every instance:</p>
+<pre><code class="language-python">class Strategy:
+    tags = []                   # one list for the class
+
+    def tag(self, t):
+        self.tags.append(t)     # every Strategy sees every tag
+
+a, b = Strategy(), Strategy()
+a.tag("momentum")
+print(b.tags)                   # ['momentum']</code></pre>
+<p>Dataclasses refuse this mistake outright. <code>tags: list = []</code> in a dataclass raises <code>ValueError</code> at class creation and tells you to use <code>field(default_factory=list)</code>.</p>
+<p>A cache can share state too. <code>functools.lru_cache</code> returns the same object to every caller, so a caller that appends to a cached list changes what every later caller gets. Return tuples or frozen objects from cached functions, or copy before handing out a result.</p><h3>Letting tools catch it</h3><p>Linters have flagged mutable defaults for years. In Ruff and flake8-bugbear the rule is B006, and B008 flags function calls in defaults, such as <code>def f(now=datetime.now())</code>, which is evaluated once when the module loads and then frozen. Turn both on in CI.</p>
+<p>A test that calls a function twice with no arguments and checks the second result is independent of the first catches the bug class even where a linter cannot see it, such as state hidden in a module-level dict.</p></div>
 </section>
 <section class="lesson-diagram" id="s-picture" data-lesson-diagram>
   <h2>Picture the idea</h2>
@@ -52,6 +67,7 @@
   <h2>How to reason about this</h2>
   
   <p>The tempting fix is to clear the list at the start of the function with <code>tags.clear()</code>. It makes the next call start empty, but every earlier result still points at the same list, so clearing it erases the tags from orders you already returned, and a caller who passed their own list loses its contents. The fix must create a new object for each call: use None as the default and build the list inside, and copy any list the caller passes if you plan to change it.</p>
+  <h3>Questions an interviewer will ask</h3><p>Answer each one out loud in under two minutes, then open the strong answer and compare.</p><div class="interview-q" data-interview><p class="interview-stem">What happens if you write tags: list = [] in a dataclass?</p><details><summary>Compare with a strong answer</summary><p>Python raises <code>ValueError</code> when the class is defined, saying mutable defaults are not allowed and suggesting <code>default_factory</code>. Write <code>tags: list = field(default_factory=list)</code>, which calls <code>list()</code> for each new instance. It protects against the same sharing bug as a mutable default argument.</p></details></div><div class="interview-q" data-interview><p class="interview-stem">A function decorated with lru_cache returns a list. Callers report that results change over time. Why?</p><details><summary>Compare with a strong answer</summary><p>The cache returns the same list object to every caller. One caller mutates it, and every later cache hit returns the mutated list. Return an immutable value, such as a tuple or a frozen dataclass, or return a copy. Add a test that mutates a result and calls again.</p></details></div><div class="interview-q" data-interview><p class="interview-stem">Why is def log(msg, at=datetime.now()) a bug?</p><details><summary>Compare with a strong answer</summary><p>Defaults are evaluated once, when the <code>def</code> runs, so every call that omits <code>at</code> gets the time the module was imported. Use <code>at=None</code> and set <code>at = datetime.now(timezone.utc)</code> inside, or pass a clock object in so tests can control the time. Ruff's rule B008 flags calls like this in default values, so turn it on in CI.</p></details></div>
 </section>
 <section class="practice-levels" id="s-practice">
   <h2>Practice in levels</h2>

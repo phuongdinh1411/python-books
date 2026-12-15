@@ -232,3 +232,49 @@ in a dict of id to arrival time cleaned every second, caps the set at about 5,00
         "repair": "if the comparison shows nothing, take the second snapshot later, so the growth is large enough to stand out, and check that tracemalloc started before the cache filled.",
     },
 }
+
+PROBLEM["deeper"] = [
+    ("Caches that stay bounded", r"""
+Every cache needs a size limit, an expiry, or both. <code>functools.lru_cache(maxsize=10_000)</code> evicts the least recently used
+entry once it holds 10,000. <code>cachetools.TTLCache(maxsize=10_000, ttl=300)</code> also drops entries after five minutes, which suits
+data that goes stale, such as reference data that can change during the day.
+
+Check the key, too. A cache keyed by something unique per call, such as a timestamp or a request id, never gets a hit and only grows.
+Log the hit rate. A rate near zero means the cache costs memory and gives nothing back.
+
+When you need a lookup table of objects that live elsewhere, such as open orders indexed by id for a monitoring view,
+<code>weakref.WeakValueDictionary</code> holds references that do not keep the objects alive. An entry disappears on its own when the
+last strong reference to the order goes away.
+"""),
+    ("Other ways a long-running worker grows", r"""
+A few more causes come up often. Listeners or callbacks registered on every request and never removed keep each request's objects alive.
+Exceptions stored in a list for later reporting keep their tracebacks, and every frame in a traceback keeps its local variables, which
+can include whole DataFrames. Threads started per task and never joined hold their stacks.
+
+Some growth is not a leak in Python at all. The C allocator can fragment memory so freed space cannot be returned to the system, and on
+Linux, many threads each get their own memory arena, which can raise RSS a lot. Setting <code>MALLOC_ARENA_MAX=2</code> in the
+environment is a common mitigation for multi-threaded Python services.
+
+As a safety net, many worker frameworks can restart a worker after a set number of tasks, for example Celery's
+<code>worker_max_tasks_per_child</code> or Gunicorn's <code>max_requests</code>. That caps the damage from any slow growth, while you
+keep looking for the cause.
+"""),
+]
+
+PROBLEM["interview"] = [
+    ("How do you tell a real leak from a cache warming up?", r"""
+Run the same workload repeatedly and watch memory after each round. A warming cache grows quickly at first and then levels off once its
+working set is loaded. A leak keeps growing in proportion to the work done. Compare <code>tracemalloc</code> snapshots between rounds;
+lines whose memory grows every round are the leak.
+"""),
+    ("When would you use a WeakValueDictionary?", r"""
+For an index over objects that some other part of the program owns, when the index should not decide how long they live, such as a
+lookup of live orders by id for a dashboard. When the owner drops an order, its entry vanishes. It does not work for values that nothing
+else holds, since those would disappear immediately.
+"""),
+    ("Your service's RSS keeps rising but tracemalloc shows flat Python memory. What next?", r"""
+The growth is outside Python's own allocations: native libraries such as NumPy, Arrow, or a database driver, or allocator fragmentation.
+Use a native-aware profiler such as memray, check thread count and allocator arena settings, and compare with a run that disables the
+suspect library. Restarting workers after N tasks contains it while you find the cause.
+"""),
+]

@@ -228,3 +228,45 @@ expected 15; 15: apply. Output order is 10 to 15 exactly, and the buffer never h
         "repair": "if a removed number is not reported, check that skipping ahead records every number between expected and the smallest held number.",
     },
 }
+
+PROBLEM["deeper"] = [
+    ("What the handler does while a gap is open", r"""
+Detecting a gap is easy. Deciding what to do in the next few milliseconds is the real design. A typical handler buffers the messages
+that arrive after the gap, in order, instead of applying them. It waits a short time for the other line to fill the gap. If the gap is
+still open, it asks the exchange's retransmission service for the missing range, which usually has a rate limit and a maximum range per
+request. While it waits, it marks the affected instruments stale so strategies do not trade on a book that may be wrong.
+
+If the gap is large or the retransmission fails, the handler gives up on filling it. It drops the buffered messages, takes the next
+snapshot from the snapshot channel, and replays buffered messages with sequence numbers after the snapshot. Each path should be counted,
+so the team can see how often each one happens and how long books stay stale.
+"""),
+    ("Finding where packets are lost", r"""
+Loss can happen at the exchange, on the network, in the card, in the kernel, or in your application, and each has its own counter. The
+network team's switch counters show drops on the path. On the host, <code>ethtool -S eth0</code> lists the card's own drops, such as a
+full receive ring. <code>netstat -su</code> shows UDP receive buffer errors, which mean the kernel had a packet but the socket buffer
+was full. A gap that appears in your handler with none of those counters rising points at the application, for example a bug in
+arbitration.
+
+Most host-side loss comes from a reader that falls behind during bursts. Pin the feed handler to its own core, keep its loop free of
+logging and allocation, raise the socket and ring buffer sizes, and measure gaps at the open, when message rates are highest.
+"""),
+]
+
+PROBLEM["interview"] = [
+    ("Your feed handler sees a gap of 50 messages on one line. Walk through what it does.", r"""
+Buffer later messages without applying them, check whether the other line has the missing range, and fill from it if so. If not, mark
+the affected books stale and request a retransmission within the venue's limits. On success, apply the filled range and the buffer in
+order and clear the stale flag. On failure or timeout, rebuild from a snapshot and apply buffered messages after its sequence. Count and
+time every step.
+"""),
+    ("Both A and B lines show the same gap. What does that tell you?", r"""
+The loss is probably upstream of the split between the two lines, at the exchange or on a shared part of the path, or in your own host
+after both feeds arrive, such as a full socket buffer on a shared reader. Check host counters first, since that is under your control,
+then ask the network team and the exchange.
+"""),
+    ("Why is a growing UDP receive buffer error count a sign of an application problem?", r"""
+The kernel received the packets and had nowhere to put them because the socket buffer was full, which means the application did not read
+fast enough. A bigger buffer absorbs short bursts, but a reader that is slower on average will drop no matter the buffer size, so profile
+the read loop and move work off it.
+"""),
+]

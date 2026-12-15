@@ -271,3 +271,192 @@ about 1,000. The setting changed from trading data to robots; the reading of the
         ("Topological sort", "Ordering tasks so each comes after everything it depends on."),
     ],
 }
+
+MODULE["deeper"] = [
+    ("Sliding windows, written once", r"""
+Most window problems share one loop. The right edge moves forward on every step. The left edge moves forward only when the window
+breaks the rule. Each edge moves at most n times, so the whole loop is O(n) even though there is a loop inside a loop.
+
+For "longest substring without a repeated character", the rule is that no character appears twice. Store the last index of each
+character, and when the new character was seen inside the window, jump the left edge past it:
+
+```python
+def longest_unique(s: str) -> int:
+    last = {}
+    start = best = 0
+    for i, ch in enumerate(s):
+        if ch in last and last[ch] >= start:
+            start = last[ch] + 1
+        last[ch] = i
+        best = max(best, i - start + 1)
+    return best
+
+assert longest_unique("abcabcbb") == 3
+assert longest_unique("") == 0
+```
+
+The <code>last[ch] >= start</code> test is the line people forget. Without it, a character seen before the window began pulls the left
+edge backwards, and "abba" returns 3 instead of 2. Trace "abba" by hand once and you will not forget it again.
+"""),
+    ("Monotonic deques for rolling extremes", r"""
+A rolling maximum over the last k prices comes up in research code and in interviews. Recomputing <code>max</code> over each window is
+O(n × k). A monotonic deque does it in O(n). The deque holds indexes whose values are decreasing from front to back. A new value pops
+every smaller value off the back, because those can never be the maximum while the new one is in the window. The front falls off when
+it leaves the window.
+
+```python
+from collections import deque
+
+def window_max(xs: list[int], k: int) -> list[int]:
+    dq, out = deque(), []
+    for i, x in enumerate(xs):
+        while dq and xs[dq[-1]] <= x:
+            dq.pop()
+        dq.append(i)
+        if dq[0] <= i - k:
+            dq.popleft()
+        if i >= k - 1:
+            out.append(xs[dq[0]])
+    return out
+
+assert window_max([3, 1, 4, 1, 5, 9, 2], 3) == [4, 4, 5, 9, 9]
+```
+
+Every index enters and leaves the deque once, which is where O(n) comes from. The same idea with a stack answers "next greater
+element" and "how many days until a higher price", which are common warm-up questions.
+"""),
+    ("Binary search on the answer", r"""
+Some problems ask for the smallest value that makes something possible: the smallest capacity that ships all packages in D days, the
+lowest rate limit that clears a backlog in an hour. If a bigger value never makes the task impossible, you can binary search over the
+value itself and test each guess with a simple greedy check.
+
+```python
+def min_capacity(weights: list[int], days: int) -> int:
+    def fits(cap: int) -> bool:
+        need, load = 1, 0
+        for w in weights:
+            if load + w > cap:
+                need, load = need + 1, 0
+            load += w
+        return need <= days
+
+    lo, hi = max(weights), sum(weights)
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if fits(mid):
+            hi = mid
+        else:
+            lo = mid + 1
+    return lo
+
+assert min_capacity([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 5) == 15
+```
+
+Say the invariant out loud: the answer is always in <code>[lo, hi]</code>. The loop ends when they meet, and
+<code>hi = mid</code> with <code>lo = mid + 1</code> can never loop forever. The cost is O(n log S), where S is the sum of the weights.
+"""),
+    ("Graphs: order, distance, and cost", r"""
+Three graph routines cover most rounds. Breadth-first search finds the fewest steps in an unweighted graph. A topological sort orders
+tasks so each one runs after its dependencies, and it also detects cycles. Dijkstra's algorithm finds the cheapest path when edges have
+non-negative costs.
+
+Kahn's topological sort keeps a count of unmet dependencies for each node and a queue of nodes whose count is zero:
+
+```python
+from collections import defaultdict, deque
+
+def topo_order(n: int, edges: list[tuple[int, int]]) -> list[int]:
+    out_edges, indegree = defaultdict(list), [0] * n
+    for a, b in edges:               # a must run before b
+        out_edges[a].append(b)
+        indegree[b] += 1
+    ready = deque(i for i in range(n) if indegree[i] == 0)
+    order = []
+    while ready:
+        node = ready.popleft()
+        order.append(node)
+        for nxt in out_edges[node]:
+            indegree[nxt] -= 1
+            if indegree[nxt] == 0:
+                ready.append(nxt)
+    if len(order) != n:
+        raise ValueError("dependency cycle")
+    return order
+```
+
+This is the same logic a pipeline scheduler runs when it decides which jobs can start. In Dijkstra, push <code>(distance, node)</code>
+pairs onto a heap and skip any popped pair whose distance is larger than the best one already recorded. That skip is lazy deletion
+again, and forgetting it makes the code slow without making it wrong, which is hard to spot in a test.
+"""),
+    ("Intervals and sweep lines", r"""
+Interval problems become easy once you sort. To merge overlapping intervals, sort by start, then extend the last merged interval while
+the next one starts before it ends. To find the most intervals alive at one moment, such as the peak number of open orders or busy
+servers, turn each interval into two events and sweep through them in time order:
+
+```python
+def max_live(intervals: list[tuple[int, int]]) -> int:
+    events = []
+    for start, end in intervals:
+        events += [(start, 1), (end, -1)]
+    events.sort()                   # at equal times, -1 sorts before +1
+    live = best = 0
+    for _, delta in events:
+        live += delta
+        best = max(best, live)
+    return best
+
+assert max_live([(1, 4), (2, 5), (4, 6), (7, 8)]) == 2
+```
+
+The tie rule decides whether an interval ending at 4 overlaps one starting at 4. Here the end comes first, so they do not. Ask the
+interviewer which rule they want, because a meeting room that frees at 4:00 can usually be booked at 4:00.
+"""),
+    ("A first look at dynamic programming", r"""
+Dynamic programming fits when the best answer for a big input is built from best answers for smaller inputs, and the same smaller
+inputs come up many times. Start by naming the state, the choice at each step, and the base case.
+
+The one-trade stock problem is the gentlest example. You may buy once and sell once later, and you want the most profit. The state is
+the lowest price seen so far. At each day the best sale is today's price minus that low:
+
+```python
+def best_profit(prices: list[int]) -> int:
+    low, best = float("inf"), 0
+    for p in prices:
+        low = min(low, p)
+        best = max(best, p - low)
+    return best
+
+assert best_profit([7, 1, 5, 3, 6, 4]) == 5     # buy at 1, sell at 6
+```
+
+Harder versions add state. With at most k trades, the state becomes "day, trades used, holding or not", and the table has
+n × k × 2 entries. Writing the state down first is the step that makes these problems tractable in 45 minutes. If you cannot name the
+state in one sentence, you have not found the recurrence yet.
+"""),
+]
+
+MODULE["interview"] = [
+    ("Given an array of prices and k, return the maximum of each window of size k. What is your plan and its cost?", r"""
+Say the brute force first: O(n × k) by taking <code>max</code> of each slice. Then the monotonic deque of indexes with decreasing
+values: pop smaller values from the back on each new value, pop the front when it leaves the window, and read the front once the first
+window is full. Each index enters and leaves once, so O(n) time and O(k) space. Test with k = 1, k = n, equal values, and a strictly
+decreasing input.
+"""),
+    ("You are 25 minutes into a 45-minute round and your optimal idea is not working. What do you do?", r"""
+Tell the interviewer where you are stuck and that you will write the simpler correct solution now, then return to the faster one if
+time allows. Code the brute force cleanly with its complexity stated, test it on your examples, and keep it as an oracle. Interviewers
+grade working, tested code and clear reasoning above an unfinished clever attempt, and a correct slow version often reveals the
+structure that the fast one needs.
+"""),
+    ("Merge overlapping intervals. What edge cases do you ask about?", r"""
+Sort by start, then walk once, extending the current interval while the next one starts at or before its end. O(n log n) for the sort.
+Ask whether touching intervals such as [1, 4] and [4, 6] merge, whether the input can be empty, whether intervals can be unsorted or
+nested, and whether the end is inclusive. State that a nested interval like [1, 10] and [2, 3] must keep the end at 10, which is why
+you take the <code>max</code> of the two ends.
+"""),
+    ("How would you test a solution you wrote under time pressure?", r"""
+Run the small example you worked by hand first. Then run edge cases: empty input, one element, all equal, the largest bound for speed.
+If there is time, write a brute force and compare on a few hundred random small inputs with a fixed seed, printing the first input
+where they differ. Say this plan aloud even if you only run part of it, because it shows how you would work on real code.
+"""),
+]

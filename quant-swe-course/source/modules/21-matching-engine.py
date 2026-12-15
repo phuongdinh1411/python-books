@@ -266,3 +266,171 @@ request id handles cancels. Upgrading priority is like raising an order's price:
         ("Amend", "Changing a resting order's price or quantity, which may keep or lose its queue position."),
     ],
 }
+
+MODULE["deeper"] = [
+    ("A compact engine to compare against", r"""
+The core below is small enough to type from memory in a 45-minute round. It supports good-till-cancelled limit orders and cancels, uses one heap
+per side with lazy deletion, an <code>OrderedDict</code> per level for time priority, and an index for O(1) cancel. Prices are integer
+ticks.
+
+```python
+import heapq
+from collections import OrderedDict
+from dataclasses import dataclass
+
+@dataclass
+class Order:
+    oid: str
+    side: str        # "B" or "S"
+    px: int          # ticks
+    qty: int
+
+class Book:
+    def __init__(self):
+        self.levels = {"B": {}, "S": {}}          # px -> OrderedDict[oid, Order]
+        self.heaps = {"B": [], "S": []}           # bids store -px
+        self.in_heap = {"B": set(), "S": set()}
+        self.index = {}                           # oid -> Order
+
+    def best(self, side):
+        heap, levels = self.heaps[side], self.levels[side]
+        while heap:
+            px = -heap[0] if side == "B" else heap[0]
+            if px in levels:
+                return px
+            heapq.heappop(heap)
+            self.in_heap[side].discard(px)
+        return None
+
+    def submit(self, o: Order) -> list:
+        trades, other = [], "S" if o.side == "B" else "B"
+        crosses = (lambda p: p <= o.px) if o.side == "B" else (lambda p: p >= o.px)
+        while o.qty > 0:
+            px = self.best(other)
+            if px is None or not crosses(px):
+                break
+            level = self.levels[other][px]
+            oid, rest = next(iter(level.items()))
+            q = min(o.qty, rest.qty)
+            trades.append((o.oid, oid, px, q))
+            o.qty -= q
+            rest.qty -= q
+            if rest.qty == 0:
+                level.popitem(last=False)
+                del self.index[oid]
+                if not level:
+                    del self.levels[other][px]
+        if o.qty > 0:
+            self._rest(o)
+        return trades
+
+    def _rest(self, o: Order) -> None:
+        level = self.levels[o.side].setdefault(o.px, OrderedDict())
+        level[o.oid] = o
+        self.index[o.oid] = o
+        if o.px not in self.in_heap[o.side]:
+            heapq.heappush(self.heaps[o.side], -o.px if o.side == "B" else o.px)
+            self.in_heap[o.side].add(o.px)
+
+    def cancel(self, oid: str) -> bool:
+        o = self.index.pop(oid, None)
+        if o is None:
+            return False
+        level = self.levels[o.side][o.px]
+        del level[oid]
+        if not level:
+            del self.levels[o.side][o.px]
+        return True
+
+```
+
+Run the small case through it: after the three asks, <code>B1</code> for 300 at 10100 returns two trades, 200 at 10050 and 100 at
+10075. Cancelling <code>S2</code> empties level 10075, and the best ask becomes 10100. Notice what is missing on purpose: no
+validation, no time-in-force, no amend, no market data output. Add them one at a time, each with a test, in the build section.
+"""),
+    ("Arrays indexed by tick", r"""
+When prices stay inside a known band, an array beats a heap. Give each side a list of levels indexed by
+<code>(px - low) // tick</code>, and keep an integer pointer to the best occupied index. Adding an order at a better price moves the
+pointer at once. When the best level empties, walk the pointer outward to the next occupied slot. That walk is usually a step or two,
+because books are dense near the touch.
+
+Every operation becomes an array index plus a short scan, with no hashing and no tree, and the memory layout is contiguous, which the
+CPU cache likes. The costs are memory for the whole band, often a few thousand levels per instrument, and a fallback for prices
+outside it. Exchanges also reject orders far from the reference price, so the band can be set from the venue's own price limits.
+
+In Python the difference is small, because every access is still an object lookup. In C++ or Java it is one of the main reasons
+production engines match in well under a microsecond.
+"""),
+    ("What the engine sends out", r"""
+Every command produces outputs, and their order is part of the contract. For an incoming buy that trades twice and rests the rest, a
+typical engine emits an acknowledgement, two execution reports to the buyer and one to each seller, two public trade messages, and book
+updates for each level that changed. Downstream systems depend on that order. A risk system that sees "order rested" before "order
+filled 300" can briefly believe a position is larger than it is.
+
+Treat the outputs as a pure function of the input log. Give each output a sequence number of its own and record which input sequence
+caused it. Then a replay can check output for output, and a client that reconnects can ask for everything after the last output it saw.
+
+Execution reports carry both sides' remaining quantity, the trade price, and a unique execution id. That id is the key Module 02 used to
+drop duplicate fills, so the engine must never reuse one, even after a restart.
+"""),
+    ("Checks before the match", r"""
+Production engines and the gateways in front of them reject bad orders before they can trade. Validation checks the basics: positive
+quantity, a price on the tick grid, a known instrument, a side of buy or sell, and an order id not already in use. Risk checks cap
+damage: a maximum quantity and notional per order, a price band around the last trade or the reference price, and limits on a firm's
+total open orders and exposure.
+
+Self-trade prevention decides what happens when an incoming order would match a resting order from the same firm or account. Common
+modes cancel the incoming order, cancel the resting one, or cancel both. Pick one, document it, and test it, because a self-trade
+creates volume that never changed ownership, and regulators treat repeated ones as a problem.
+
+Each rejection is an output with a reason code. The engine never raises an exception on bad input, for the replay reasons in Module 22.
+"""),
+    ("Other ways to share a fill", r"""
+Price-time priority, also called FIFO matching, rewards being first. Some futures markets, especially short-term interest rate
+contracts, use pro-rata matching instead: an incoming order at a price is shared among the resting orders there in proportion to their
+size. If 300 contracts arrive at a level holding orders of 600 and 400, the first receives 180 and the second 120.
+
+Pro-rata changes behavior. Being early matters less, and posting large size matters more, so participants post more than they want and
+cancel quickly when filled. Many venues mix the two, for example giving the first order at a new best price a priority share and then
+splitting the rest pro rata.
+
+Rounding needs a rule. Splitting 100 between three equal orders gives 33.33 each, and lots are whole numbers. A common rule floors each
+share and hands the leftover lots out by time priority. Whatever the rule, the total allocated must equal the incoming quantity, which
+is an invariant to test.
+"""),
+    ("Edge cases interviewers probe", r"""
+Make a list and say each case out loud as you design. Cancelling an unknown id, or one that just filled, returns a reject and changes
+nothing. A duplicate order id is rejected before matching. A market order on an empty side cancels with zero filled, and it never
+rests, because it has no price. An amend that lowers quantity below what has already filled cancels the rest. An amend that changes
+price can cross and trade at once. An order that partly fills and then rests keeps its original time for the remaining size.
+
+Then name the invariants you would assert after every event: the book is never crossed after matching finishes, no level is empty, the
+index and the levels hold the same orders, and filled quantity plus remaining quantity equals original quantity for every order.
+Interviewers listen for this list as much as for the code, because it shows you would ship an engine that stays correct.
+"""),
+]
+
+MODULE["interview"] = [
+    ("Implement an order book that supports add, cancel, and best bid and ask. What are your complexities?", r"""
+A dict of price to FIFO level per side, a heap per side for the best price with lazy deletion, and a dict from order id to order for
+cancel. Add is O(log P) for a new price level, else O(1). Cancel is O(1), with the empty level removed from the dict and skipped later
+in the heap. Best price is amortized O(1), since each stale heap entry is popped once. Matching costs O(1) per fill. Mention the
+tick-array alternative for dense books and the invariants you would check.
+"""),
+    ("Why keep a set of prices already in the heap?", r"""
+Without it, a level that empties and refills pushes its price into the heap again each time, so under heavy churn the heap grows with
+the number of events instead of the number of live levels. Lazy deletion keeps working, but memory and pop costs grow during the day.
+The set makes each price appear at most once, and the best-price lookup removes it from the set when it pops a dead entry.
+"""),
+    ("How would you run a matching engine for 10,000 instruments?", r"""
+Shard by instrument: each engine thread or process owns a group of instruments with its own input log and runs single-threaded with no
+locks, since instruments do not interact in matching. Balance groups by message rate, not by count, because a few instruments carry
+most of the traffic. A gateway routes each order to its instrument's engine. Snapshots and replay work per shard, so one shard can fail
+over without touching the others.
+"""),
+    ("An amend arrives that raises an order's size. What happens to its queue position, and why?", r"""
+On most venues it loses priority and goes to the back of its level, the same as a cancel and a new order. Keeping priority would let a
+participant reserve a place in the queue with a small order and grow it later, ahead of others who committed size earlier. Reducing size
+keeps priority, because it only helps those behind.
+"""),
+]

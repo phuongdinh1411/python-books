@@ -290,3 +290,143 @@ stock prices to temperatures, but the rule is the same: a forecast may only use 
         ("UTC", "Coordinated Universal Time, the single time zone used to store timestamps from every market."),
     ],
 }
+
+MODULE["deeper"] = [
+    ("Clocks on real machines", r"""
+A computer has two kinds of clock. The wall clock, <code>time.time()</code>, tells you the date and time, and it can jump forwards or
+backwards when the machine syncs with a time server. The monotonic clock, <code>time.monotonic_ns()</code> or
+<code>time.perf_counter_ns()</code>, only moves forward and has no meaning across machines. Use the monotonic clock to measure how long
+something took, and the wall clock to stamp when it happened.
+
+Two machines never agree exactly. NTP, the usual network time protocol, keeps servers within about a millisecond of each other on a
+good network, and sometimes much worse. PTP, the precision time protocol, with hardware support in the network cards, gets to well
+under a microsecond and is common in trading data centres, partly because rules such as Europe's MiFID II require trading timestamps
+to be traceable to UTC within stated limits.
+
+So do not order events from two hosts by comparing their local timestamps when the gap is smaller than the clock error. If the order
+gateway stamps a send at 09:30:00.000120 and the market data host stamps a quote at 09:30:00.000100, you cannot conclude the quote came
+first. Use the exchange's own timestamps or sequence numbers for ordering, and use local stamps to measure your own delays.
+"""),
+    ("Python datetime traps", r"""
+A <code>datetime</code> without <code>tzinfo</code> is naive: it has no zone, and Python cannot convert it correctly. Mixing naive and
+aware values raises an error on comparison, which is the good outcome. The bad outcome is a naive value treated as local time on a
+server whose zone you did not choose. <code>datetime.utcnow()</code> returns a naive value and is deprecated since Python 3.12. Use
+<code>datetime.now(timezone.utc)</code>.
+
+Local times near a daylight saving change are not unique. In New York on 3 November 2024 the clock ran from 01:59 back to 01:00, so
+01:30 happened twice. On 10 March 2024 it jumped from 02:00 to 03:00, so 02:30 never happened. Python resolves these with the
+<code>fold</code> attribute and does not raise:
+
+```python
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+ny = ZoneInfo("America/New_York")
+first = datetime(2024, 11, 3, 1, 30, tzinfo=ny)            # fold=0
+second = datetime(2024, 11, 3, 1, 30, fold=1, tzinfo=ny)
+print(first.astimezone(timezone.utc))    # 05:30 UTC
+print(second.astimezone(timezone.utc))   # 06:30 UTC
+print(datetime(2024, 3, 10, 2, 30, tzinfo=ny).astimezone(timezone.utc))  # 07:30, a time that never existed
+```
+
+pandas raises by default when you <code>tz_localize</code> such values, and makes you choose with <code>ambiguous=</code> and
+<code>nonexistent=</code>. The lesson is the same as before: convert to UTC as close to the source as possible, from a timestamp that
+already carries its offset if the vendor provides one.
+"""),
+    ("Bars, buckets, and which end gets the label", r"""
+A one-minute bar summarizes trades in an interval, and that interval needs a label. If the bar covering 09:30:00 to 09:31:00 is labelled
+09:30, a reader at 09:30:30 who asks for "the latest bar at or before now" gets a bar whose close is not known until 09:31. That is a
+one-minute leak on every bar, and short-horizon research is very sensitive to it.
+
+Label bars by their end time, or store both start and end and make the availability time the end plus any processing delay. In pandas,
+<code>resample("1min", label="right", closed="left")</code> groups trades from 09:30:00 up to but excluding 09:31:00 and labels the bar
+09:31.
+
+The same question comes up for daily data. A daily close is known after the close, and an earnings report released at 16:05 New York
+time, after the market closes, can first be acted on in the next session. A platform setting such as "delay 1" encodes that rule for
+the whole system, so each feature author does not have to remember it.
+"""),
+    ("Bitemporal tables", r"""
+A table that tracks corrections needs two time axes. Valid time says when a fact was true in the world, such as the quarter an earnings
+figure covers. Transaction time, which this course has called availability or knowledge time, says when your system learned that
+version. A table with both is called bitemporal:
+
+```sql
+CREATE TABLE fundamentals (
+    instrument_id  bigint      NOT NULL,
+    field          text        NOT NULL,
+    period_end     date        NOT NULL,     -- valid time
+    value          numeric     NOT NULL,
+    revision       int         NOT NULL,
+    available_at   timestamptz NOT NULL,     -- knowledge time
+    PRIMARY KEY (instrument_id, field, period_end, revision)
+);
+
+-- What did we believe at 2024-05-15 about Q1 revenue?
+SELECT DISTINCT ON (instrument_id) instrument_id, value, revision
+FROM fundamentals
+WHERE field = 'revenue' AND period_end = '2024-03-31'
+  AND available_at <= '2024-05-15T00:00:00Z'
+ORDER BY instrument_id, revision DESC;
+```
+
+Two questions now have clear answers. "What was Q1 revenue?" uses the latest revision. "What did we know on 15 May?" filters on
+<code>available_at</code> first. Rows are only inserted, never updated, so every past answer can be reproduced.
+"""),
+    ("A point-in-time join in pandas", r"""
+<code>merge_asof</code> does the join for you, as long as you join on the availability time and not the event time:
+
+```python
+features = features.sort_values("available_at")
+decisions = decisions.sort_values("decision_time")
+joined = pd.merge_asof(
+    decisions, features,
+    left_on="decision_time", right_on="available_at",
+    by="stock", direction="backward",
+)
+```
+
+With the default <code>allow_exact_matches=True</code>, a feature that became available at exactly the decision time is used. If your
+system cannot act on a value in the same instant it arrives, set it to False, and a value stamped 20:15 is not used by a 20:15 decision.
+Pick the rule once and write it in the platform docs.
+
+Revisions need one more step. If the feature table holds several revisions with different availability times, <code>merge_asof</code>
+picks the row with the latest <code>available_at</code>, which is the right answer only if a later revision always arrives later. A
+vendor that resends revision 1 after revision 2 breaks that. Drop resends of older revisions before the join, or rank by revision
+within the eligible rows, as the SQL version does.
+"""),
+    ("Auditing a dataset for leaks", r"""
+Prevent leaks where you can and detect the rest. For every feature row used in a simulation, record the availability time of
+each input it was built from, and assert that none is later than the decision time. That one assertion, run in the platform rather than
+in each researcher's code, catches most leaks the day they are introduced.
+
+Three more checks are cheap. Compare a feature's values computed today for last year with the values stored last year; a difference
+means something was revised, backfilled, or recomputed with data that did not exist then. Look at how a signal's performance changes
+with an added delay: a signal whose Sharpe drops from 3 to 0.5 when you delay it one day was probably feeding on information it should
+not have had. Watch for features that improve when the data vendor backfills history, since a backfill written with today's knowledge
+often carries the future into the past.
+"""),
+]
+
+MODULE["interview"] = [
+    ("How would you design a store for fundamentals data that vendors revise?", r"""
+Insert-only rows keyed by instrument, field, period, and revision, each with a period end and an availability time. Never update in
+place. Point-in-time reads filter on availability time at or before the read time and take the highest revision. Latest reads take the
+highest revision. Index on instrument and field with availability time. Mention vendor resends of old revisions, time zones stored as
+UTC, and a test that reproduces a past read exactly.
+"""),
+    ("A strategy's backtest is great in winter and ordinary in summer. What would you check?", r"""
+A fixed time zone offset somewhere in the pipeline, correct in one season and wrong by an hour in the other, so in one half of the year
+features see prices that arrive an hour later. Check every conversion to UTC for hand-written offsets and replace them with zone-aware
+conversion. Then rerun with a strict availability check that asserts no input was available after the decision time.
+"""),
+    ("What is the difference between event time and processing time, and which do you use for a 1-minute bar?", r"""
+Event time is when the trade happened at the exchange, and processing time is when your system handled it. Bars are built on event
+time, so a replay gives the same bars as live and a delayed message lands in the right minute. Then you need a rule for late messages,
+such as holding a bar open for a short grace period before closing it, and you label the bar by its end time.
+"""),
+    ("Why can't you use timestamps from two servers to decide which event came first?", r"""
+Their clocks differ by the synchronization error, which is around a millisecond with NTP and less than a microsecond with good PTP. Any
+two events closer together than that error have an unknown order. Use a single source of order instead, such as the exchange's sequence
+numbers or a sequencer in your own system, and keep local timestamps for measuring latency within one host.
+"""),
+]

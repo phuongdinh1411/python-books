@@ -260,3 +260,143 @@ design as the fills load: a stable identity for one logical operation, enforced 
         ("Outbox pattern", "Writing an intended message to a table in the same transaction as the change it describes, then sending it separately."),
     ],
 }
+
+MODULE["deeper"] = [
+    ("Write, audit, publish", r"""
+A load that writes straight into the table readers use exposes every bad row the moment it lands. A safer shape has three steps. Write
+the new data somewhere readers cannot see it, such as a staging table, a new partition folder, or an uncommitted table branch. Audit it
+with checks. Publish it in one atomic step only if the checks pass.
+
+The checks do not need to be clever to be useful. Compare the row count with the vendor's manifest and with yesterday's count, and fail
+on a drop of more than, say, 5%. Check that required columns have no nulls and that prices are positive. Check that the set of
+instruments matches the universe within a small tolerance. Compare each field's median and range with the last 20 days and flag large
+moves. Each check writes its result to a table, so you can see which one failed and when it started failing.
+
+Publishing is a pointer move: a rename, a partition swap, a view redefinition, or a table-format snapshot commit. Readers either see
+all of yesterday's data or all of today's. When a check fails, today's data stays in staging, the release stays on yesterday, and the
+on-call engineer gets an alert that names the failed check.
+"""),
+    ("Replace a partition instead of appending to it", r"""
+Appends are where duplicates come from. If a job for 2024-06-03 can run twice, design it to replace that day's output rather than add
+to it. Each run computes the whole partition from its inputs and swaps it in atomically:
+
+```python
+def run_day(day: str) -> None:
+    rows = compute(day)                          # pure function of inputs for that day
+    tmp = f"features/date={day}.tmp-{uuid4().hex}"
+    write_parquet(rows, tmp)
+    check(tmp, day)                              # raises on a failed audit
+    swap_partition("features", day, tmp)         # one atomic metadata change
+```
+
+Now a rerun, a retry, and a backfill all do the same thing, and the result depends only on the inputs, not on how many times the job
+ran. This pattern is the main reason pipeline tools organize work by a logical date. A run for one date reads that date's inputs and
+replaces that date's output.
+
+Write the temporary output under a unique name, as the <code>uuid4</code> does here, so two runs that overlap by accident cannot write
+into the same folder. The last swap wins, and both runs computed the same data anyway.
+"""),
+    ("Incremental loads and late data", r"""
+Some sources are too large to reload in full each night, so the loader reads only what changed. The usual tool is a high-water mark: the
+largest <code>updated_at</code> or sequence number already loaded, stored in a state table and committed in the same transaction as the
+rows. The next run asks the source for everything after it.
+
+High-water marks have a known weakness. A row committed in the source with an earlier timestamp after your query ran, because a long
+transaction finished late, falls behind the mark and is never loaded. Read with an overlap, such as everything after the mark minus ten
+minutes, and let the unique key drop the rows you already have. Overlap plus idempotency is much easier to get right than an exact
+boundary.
+
+Streams have the same problem with late events. A system that closes the 09:30 bar at 09:31:00 must decide what to do with a trade
+stamped 09:30:59 that arrives at 09:31:02. Common choices are a short grace period before closing each window, a correction record
+that revises the closed bar, or a count of dropped late events. Pick one and document it, because downstream users need to know whether
+a closed bar can change.
+"""),
+    ("Retries with jitter, written out", r"""
+The function below puts this module's retry rule into code. It retries only errors you name, uses full jitter, stops at an overall deadline, and
+keeps the last error:
+
+```python
+import random, time
+
+def call_with_retries(fn, *, retry_on=(TimeoutError, ConnectionError),
+                      base=0.2, cap=10.0, deadline=60.0, rng=random.Random()):
+    start = time.monotonic()
+    attempt = 0
+    while True:
+        try:
+            return fn()
+        except retry_on as exc:
+            attempt += 1
+            wait = rng.uniform(0, min(cap, base * 2 ** attempt))
+            if time.monotonic() - start + wait > deadline:
+                raise RuntimeError(f"gave up after {attempt} attempts") from exc
+            time.sleep(wait)
+```
+
+Two more ideas keep retries from making outages worse. A retry budget caps retries at a share of normal traffic, for example 10%, so a
+failing dependency sees at most 1.1 times its usual load instead of three or four times. A circuit breaker stops calling a dependency
+for a cool-down period after a run of failures and then lets one trial request through. Both turn "every client hammers the service"
+into "the service gets room to recover".
+
+Messages that fail every retry go to a dead-letter queue or table with the error attached, so one poison record does not block the rest
+and someone can inspect it later.
+"""),
+    ("The outbox: updating a table and sending a message together", r"""
+A service that writes a fill to its database and then publishes a "fill booked" event to Kafka has a crash window between the two. Die
+after the commit and before the publish, and downstream systems never hear about the fill. Publish first and then fail to commit, and
+they hear about a fill that does not exist.
+
+The outbox pattern closes the window by turning the message into a database row. In the same transaction as the fill, insert a row into
+an <code>outbox</code> table. A separate relay reads unsent outbox rows in order, publishes each one, and marks it sent:
+
+```sql
+BEGIN;
+INSERT INTO fills (venue, exec_id, account, qty, px_ticks, event_time) VALUES (...);
+INSERT INTO outbox (event_id, topic, payload) VALUES (gen_random_uuid(), 'fills', '{...}');
+COMMIT;
+```
+
+The relay can crash after publishing and before marking the row sent, so it may publish twice. That is at-least-once again, and the
+<code>event_id</code> lets consumers drop the duplicate. Change-data-capture tools that read the database's write-ahead log, such as
+Debezium, are another way to build the relay.
+"""),
+    ("Watching a pipeline", r"""
+A pipeline can fail by not running at all, and an alert that fires only on errors never sees that. Track a few signals for every
+dataset. Freshness is how old the latest published data is, and it should alert when it passes the expected age plus a margin.
+Volume is the row count per run against recent runs. Duration per stage catches the job that is slowly getting longer before it misses
+its deadline. Check results show which audits passed.
+
+For the "did it run?" case, use a dead man's switch: the job pings a monitor at the end of each successful run, and the monitor alerts
+when the ping does not arrive by a set time. It catches a crashed scheduler, a paused job, and a cron entry deleted by mistake.
+
+Record lineage too: for each output partition, the input versions and code version that produced it. When a vendor tells you that
+Tuesday's file was wrong, lineage tells you which features, simulations, and reports used it, and therefore what to rebuild.
+"""),
+]
+
+MODULE["interview"] = [
+    ("Design a nightly load of a vendor price file that is safe to retry and never publishes bad data.", r"""
+Wait for the file and its manifest. Load into staging in one transaction with a unique key on the record's identity, plus a ledger row
+for the file. Run audits: row count against manifest and history, nulls, ranges, universe coverage, distribution change. Publish by
+an atomic swap only if every audit passes, otherwise alert and keep yesterday's release. Every step is idempotent, so a retry from the
+top is safe. Track freshness and use a dead man's switch for the case where the job never runs.
+"""),
+    ("How do you get exactly-once results from a system that delivers at least once?", r"""
+Make the effect idempotent. Give each record a stable identity and let the sink reject duplicates, through a unique key, an upsert, or
+an idempotency key stored with the result. Commit the progress marker, such as a consumer offset or high-water mark, in the same
+transaction as the output when possible. Then duplicates in delivery change nothing in the result. Say that true exactly-once delivery
+between independent systems is not available, and that this is what people mean by exactly-once processing.
+"""),
+    ("You need to backfill two years of a feature without hurting production. How?", r"""
+Make the daily job a pure function of its date that replaces its partition, so the backfill is just many runs of the same job. Run them
+on separate compute or with a concurrency limit and lower priority, so production jobs keep their resources. Write to a new table
+version or branch, audit it, compare a sample of dates with the old values, and publish the whole range in one switch. Record the
+code and input versions in lineage so downstream users know which simulations to rerun.
+"""),
+    ("A vendor file that usually arrives at 02:00 is now arriving at 06:00 some days. What do you change?", r"""
+Wait on the file's arrival and manifest instead of a fixed clock time, with a sensor that has its own timeout and alert. Set a
+freshness alert at the time the data is needed, not the time it usually arrives. Tell downstream jobs explicitly when data is late, by
+holding their start or publishing a status, rather than letting them run on yesterday's data unaware. Then raise the delay with the
+vendor, with the arrival times you logged.
+"""),
+]

@@ -256,3 +256,148 @@ row groups.
         ("Table snapshot", "A fixed list of the files that make up a table at one moment, used by formats such as Iceberg."),
     ],
 }
+
+MODULE["deeper"] = [
+    ("Encodings inside a column", r"""
+Before compression runs, Parquet encodes each column to make its values smaller and more regular. Dictionary encoding stores each
+distinct value once and replaces every occurrence with a small integer. A symbol column with 8,000 distinct names needs 13 bits per
+value instead of an 8-byte pointer plus a string. Run-length encoding stores a repeated value once with a count, so a column sorted by
+symbol, where <code>AAPL</code> repeats 390 times in a row, becomes one pair per symbol. Delta encoding stores the difference from the
+previous value, which turns sorted nanosecond timestamps, each about 1.7 × 10^18, into small numbers such as 60,000,000,000 for a
+minute. Bit packing then writes those small integers with only as many bits as the largest one needs.
+
+The general-purpose codec runs after that. Snappy and LZ4 are fast to decompress with moderate ratios. Zstandard compresses noticeably
+better at similar decompression speed and is a common default for research data that is written once and read many times. Gzip
+compresses well but decompresses slowly, which hurts scans.
+
+Sorting decides how well all of this works. The same table sorted by <code>(symbol, ts)</code> can be several times smaller than when
+sorted by <code>ts</code> alone, because each column has long runs and small deltas.
+"""),
+    ("Reading only what you need with pyarrow", r"""
+Projection and pruning happen only if you ask for them. Name the columns and pass filters that the reader can push down to the file
+statistics and the partition folders:
+
+```python
+import pyarrow.parquet as pq
+
+table = pq.read_table(
+    "bars/",
+    columns=["ts", "symbol", "close"],
+    filters=[("date", "=", "2024-05-06"), ("symbol", "in", ["AAPL", "MSFT"])],
+)
+```
+
+Here <code>date</code> is a partition column from folder names such as <code>date=2024-05-06/</code>, so whole folders are skipped,
+and the <code>symbol</code> filter uses each row group's min and max. Reading the whole table with <code>pd.read_parquet("bars/")</code>
+and filtering afterwards reads every byte and throws most of them away.
+
+You can look at the statistics yourself, which is the quickest way to check whether pruning can work on a file:
+
+```python
+meta = pq.ParquetFile("bars/date=2024-05-06/part-0.parquet").metadata
+print(meta.num_row_groups, meta.num_rows)
+stats = meta.row_group(0).column(1).statistics   # column 1 = symbol
+print(stats.min, stats.max)
+```
+
+If every row group's symbol range runs from <code>A</code> to <code>ZYXI</code>, the file was not sorted by symbol, and no symbol
+filter will skip anything.
+"""),
+    ("Object storage changes the cost model", r"""
+Most research data lives in object storage such as Amazon S3 rather than on a local disk. Each request has a fixed latency, often tens
+of milliseconds, and throughput per request is limited, so a reader fetches many byte ranges in parallel. A Parquet reader asks for the
+footer with one ranged request, then for each needed column chunk with more. So a query that touches 10,000 small files pays at least
+10,000 round trips before it reads any data, which is why the small-files problem is worse on object storage than on a local disk.
+
+Listing is slow too. Listing a prefix returns at most 1,000 keys per call, so finding the files of a table with a million objects takes
+a thousand sequential calls. Table formats avoid this by storing the file list in their own metadata.
+
+S3 has given strong read-after-write consistency since December 2020: once a write returns, every reader sees the new object. It has no
+atomic rename and no way to update several objects together. A writer that overwrites ten files in place can leave readers seeing a
+mix of old and new files. Write new files under new names and publish them all at once with one metadata change, which is what Iceberg
+and Delta Lake do.
+"""),
+    ("How Iceberg tracks a table", r"""
+An Iceberg table is a tree of metadata files above the data files. A catalog holds one pointer per table to its current metadata file.
+That file lists the schema, the partition spec, and the table's snapshots. Each snapshot points to a manifest list, which points to
+manifests, and each manifest lists data files with their partition values and column statistics.
+
+A write adds new data files, writes new manifests and a new metadata file, and then swaps the catalog pointer with a compare-and-swap.
+If another writer committed first, the swap fails, and the writer retries against the newer snapshot. So commits are atomic, and
+readers always see a complete snapshot.
+
+Because every snapshot is kept until it is expired, you can read the table as of an earlier time:
+
+```sql
+SELECT symbol, close
+FROM bars FOR TIMESTAMP AS OF '2024-06-03 06:00:00'
+WHERE date = DATE '2024-06-03';
+```
+
+Snapshots and small files pile up, so tables need upkeep. A compaction job rewrites many small files into fewer large ones, and a
+snapshot expiry job deletes snapshots older than your retention period along with files no live snapshot uses. Set the retention to
+cover how far back reproducible research needs to reach, because an expired snapshot can no longer be read.
+"""),
+    ("Schemas, types, and timestamps", r"""
+Parquet files carry their schema, and table formats track how it changes. Iceberg gives each column a numeric id, so renaming a column
+or adding a new one does not break old files. A reader matches columns by id and fills a new column with nulls in files written before
+it existed. Changing a column's type is limited to safe widenings, such as 32-bit to 64-bit integers.
+
+Timestamps deserve care. Parquet stores them as 64-bit integers with a unit, milliseconds, microseconds, or nanoseconds, and a flag
+that says whether the value is UTC. Writing nanosecond data through a tool that only supports microseconds truncates it, and two events
+3 microseconds apart can then compare as equal. A timestamp without the UTC flag means local time of unknown zone to most readers, which
+breaks any join across regions. Write UTC with the unit you need and check the written schema in a test:
+
+```python
+schema = pq.read_schema("fills/part-0.parquet")
+assert str(schema.field("event_time").type) == "timestamp[ns, tz=UTC]"
+```
+
+Store money as integers or as Parquet decimals with a fixed precision and scale, for the same reasons Module 03 gave.
+"""),
+    ("Query engines over files", r"""
+Once data sits in Parquet, several engines can query it without loading it into a database first. DuckDB runs SQL inside your Python
+process and reads Parquet directly, with projection and pruning:
+
+```python
+import duckdb
+query = (
+    "SELECT symbol, avg(close) AS avg_close "
+    "FROM read_parquet('bars/*/*.parquet', hive_partitioning = true) "
+    "WHERE date BETWEEN '2024-05-01' AND '2024-05-31' "
+    "GROUP BY symbol"
+)
+df = duckdb.sql(query).df()
+```
+
+Polars offers a lazy DataFrame API that also pushes filters and column selection into the scan. Spark and Trino spread a query over a
+cluster for tables too large for one machine. The same storage rules apply to all of them. Partition by the column most queries filter
+on, sort within files by the next one, keep files between about 100 MB and 1 GB, and check the bytes read in each engine's query
+statistics after any layout change.
+"""),
+]
+
+MODULE["interview"] = [
+    ("Why does a column store answer analytical queries faster than a row store?", r"""
+It reads only the columns the query names, so a query over 3 of 20 columns reads about 15% of the bytes. Values of one column sit
+together, so they compress well with dictionary, run-length, and delta encodings, which cuts the bytes again. Per-chunk min and max
+statistics let it skip whole row groups. And processing one column at a time suits vectorized CPU work. The price is slow single-row
+updates and lookups, which is why order and position records stay in a row store.
+"""),
+    ("A query for one symbol over one day reads 40 GB of Parquet. How do you fix the layout?", r"""
+Check whether the table is partitioned by date and whether the query filter hits the partition column directly. Then check row group
+statistics for the symbol column. If every group spans the whole alphabet, rewrite each date partition sorted by symbol and time, so
+min and max ranges are narrow and pruning skips most groups. Look at file counts and sizes, and compact small files. Measure bytes read
+before and after.
+"""),
+    ("Why not partition by date and symbol?", r"""
+With 8,000 symbols that makes 8,000 folders a day and about 10 million over five years, each with a tiny file. Listing, opening, and
+reading the footer of each file costs more than reading the data, especially on object storage, and metadata grows huge. Partition by
+date, which most queries filter on, and sort by symbol inside each file, so symbol filters still prune row groups.
+"""),
+    ("How does Iceberg let a nightly load and a research job run at the same time safely?", r"""
+The load writes new data files that no snapshot references yet, then commits a new snapshot by atomically swapping the table's metadata
+pointer. The research job pinned a snapshot when it started and keeps reading exactly those files. It never sees a half-written load,
+and it can be rerun later against the same snapshot id, as long as that snapshot has not been expired.
+"""),
+]

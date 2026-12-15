@@ -236,3 +236,46 @@ or less if a snapshot was taken.
         "repair": "if the backup disagrees after catch-up, print the first differing order and check whether either engine used anything not in the log entry.",
     },
 }
+
+PROBLEM["deeper"] = [
+    ("Proving failover works before you need it", r"""
+A failover path that runs once a year is a path that has not been tested. Run it on purpose. In a test environment, replay a recorded
+day through primary and backup, kill the primary at a random sequence number, let the backup take over, and compare the combined output
+stream with a run that had no failure. They must match message for message. Repeat with the kill at many points, including in the middle
+of a burst and just after a snapshot.
+
+Then practise in production during quiet hours, with everyone watching. Teams call these game days. Each one tends to find something the
+test environment missed, such as an alert that pages the wrong person or a client that reconnects to the old address.
+"""),
+    ("The client's side of the story", r"""
+Clients also retry. A gateway that sent an order and lost its connection before the acknowledgement does not know whether the order
+arrived. If it resends blindly, the order may be entered twice. Each client therefore gives every order its own client order id, and the
+engine keeps the ids it has seen for the session. A resend with a known id gets the original acknowledgement back instead of a second
+order.
+
+That table of seen ids is part of the engine's state, so it is in every snapshot and rebuilt by replay. A backup that took over without it
+would accept the resend as new, which is exactly the duplicate the design is meant to prevent.
+
+Recovery targets give the design its numbers. The recovery point objective says how much confirmed work you may lose, which here is
+none. The recovery time objective says how long the takeover may take, such as two seconds. Snapshot frequency and replay speed must
+fit inside that time.
+"""),
+]
+
+PROBLEM["interview"] = [
+    ("How would you test that a backup engine takes over without losing or duplicating anything?", r"""
+Replay a recorded day through both, kill the primary at random sequence numbers, and compare the combined outputs with a failure-free run,
+message by message. Include kills during snapshots and bursts. Check state hashes at checkpoints on both machines. Then run supervised
+failover drills in production at quiet times and track the takeover time against the target.
+"""),
+    ("A client resends an order after a timeout. How does the engine avoid entering it twice?", r"""
+Each order carries a client order id unique within the client's session. The engine keeps the set of ids it has accepted as part of its
+replicated state. A resend with a known id returns the original acknowledgement and status. Because the set is in snapshots and the log,
+a backup that takes over makes the same decision.
+"""),
+    ("What are RPO and RTO for a matching engine, and how do they drive the design?", r"""
+The recovery point objective is how much confirmed data may be lost, which for an engine is zero, so the log must be replicated before
+any acknowledgement. The recovery time objective is how long takeover may take, which sets the snapshot interval and the replay speed
+the backup must reach, and pushes toward a hot standby that is already caught up.
+"""),
+]

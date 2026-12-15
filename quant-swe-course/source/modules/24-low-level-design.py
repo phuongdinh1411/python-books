@@ -268,3 +268,220 @@ owners, interfaces, and injected clock carried over.
         ("Fail closed", "Rejecting requests when a safety check cannot run, instead of allowing them."),
     ],
 }
+
+MODULE["deeper"] = [
+    ("The token bucket, finished", r"""
+Here is the rate limiter from the small case with its clock injected and its one lock covering both refill and spend:
+
+```python
+import threading, time
+from typing import Protocol
+
+class Clock(Protocol):
+    def now(self) -> float: ...
+
+class MonotonicClock:
+    def now(self) -> float:
+        return time.monotonic()
+
+class TokenBucket:
+    # Thread-safe. Fails closed: callers treat False as reject.
+
+    def __init__(self, capacity: float, rate: float, clock: Clock):
+        self.capacity, self.rate, self.clock = capacity, rate, clock
+        self.tokens, self.last = capacity, clock.now()
+        self.lock = threading.Lock()
+
+    def allow(self, cost: float = 1.0) -> bool:
+        with self.lock:
+            now = self.clock.now()
+            self.tokens = min(self.capacity, self.tokens + (now - self.last) * self.rate)
+            self.last = now
+            if self.tokens >= cost:
+                self.tokens -= cost
+                return True
+            return False
+```
+
+With a fake clock whose <code>now</code> returns a number the test controls, 60 calls at time 0 let exactly 50 through, and moving the
+clock forward 0.05 seconds lets exactly one more through. Compare it with the other common designs. A fixed window counts calls per
+calendar second and allows a burst of twice the limit across a boundary. A sliding log stores every timestamp and is exact but uses
+memory per call. The token bucket allows a configured burst, uses two numbers per key, and is what most gateways use.
+"""),
+    ("A small order management system", r"""
+A design round often asks for something like an order manager. Start with the entities and who owns what. The <code>Order</code> owns
+its state and the rules for moving between states. The <code>OrderManager</code> owns the set of live orders and the flow: validate,
+check risk, send, apply reports. A <code>Gateway</code> protocol hides the venue. A list of <code>RiskCheck</code> objects each owns one
+rule.
+
+```python
+from enum import Enum, auto
+from typing import Protocol
+
+class State(Enum):
+    NEW = auto(); SENT = auto(); ACKED = auto(); PARTIAL = auto()
+    FILLED = auto(); CANCELLED = auto(); REJECTED = auto()
+
+ALLOWED = {
+    State.NEW: {State.SENT, State.REJECTED},
+    State.SENT: {State.ACKED, State.REJECTED},
+    State.ACKED: {State.PARTIAL, State.FILLED, State.CANCELLED},
+    State.PARTIAL: {State.PARTIAL, State.FILLED, State.CANCELLED},
+}
+
+class RiskCheck(Protocol):
+    def check(self, order: "Order", book: "Positions") -> str | None: ...   # reason, or None if fine
+
+class OrderManager:
+    def __init__(self, gateway: "Gateway", checks: list[RiskCheck], positions: "Positions"):
+        self.gateway, self.checks, self.positions = gateway, checks, positions
+        self.orders: dict[str, "Order"] = {}
+
+    def submit(self, order: "Order") -> str | None:
+        for c in self.checks:
+            if (reason := c.check(order, self.positions)) is not None:
+                order.move(State.REJECTED)
+                return reason
+        self.orders[order.client_id] = order
+        order.move(State.SENT)
+        self.gateway.send(order)
+        return None
+```
+
+The <code>ALLOWED</code> table is the state machine in one place, and <code>Order.move</code> raises on any transition not in it. Risk
+checks form a chain you can extend without touching <code>OrderManager</code>, such as a max-notional check and a fat-finger price band.
+Tests use a fake gateway and fake positions, so every path is a few lines.
+"""),
+    ("Patterns that come up, in plain terms", r"""
+A handful of design patterns cover most of these rounds, and naming them briefly helps the interviewer follow you. A strategy is an
+object you pass in to choose behavior, such as a retry policy or a cost model. A chain runs a request through a list of handlers in
+order, such as risk checks, stopping at the first rejection. An observer registers callbacks to hear about events, such as strategies
+subscribing to book updates for a symbol. A state machine, as above, lists allowed transitions in a table. An adapter wraps a vendor's
+client so the rest of your code sees your own interface, which keeps the vendor's quirks in one file.
+
+A registry maps names to implementations, which is how a research platform can let users write <code>ts_delta</code> or
+<code>rank</code> by name and look each one up. A command turns a request into an object you can log, queue, and replay, which is the
+idea behind the sequenced log in Module 22.
+
+Use the pattern when it solves a problem you have stated, and say which problem. An interviewer marks down a design that has a factory
+for every class more than one that has none.
+"""),
+    ("Designing an expression evaluator", r"""
+Research platforms evaluate expressions such as <code>rank(-ts_delta(close, 1))</code>, and "design the evaluator" is a natural
+low-level design question for that kind of firm. Parse the text into a tree, then evaluate the tree bottom up on wide matrices of dates
+by stocks. Each node type is a small class with one method:
+
+```python
+from dataclasses import dataclass
+import numpy as np
+
+@dataclass(frozen=True)
+class Field:
+    name: str
+    def eval(self, data): return data[self.name]          # shape (dates, stocks)
+
+@dataclass(frozen=True)
+class Neg:
+    arg: object
+    def eval(self, data): return -self.arg.eval(data)
+
+@dataclass(frozen=True)
+class TsDelta:
+    arg: object
+    days: int
+    def eval(self, data):
+        x = self.arg.eval(data)
+        out = np.full_like(x, np.nan)
+        out[self.days:] = x[self.days:] - x[:-self.days]  # only looks backwards
+        return out
+
+@dataclass(frozen=True)
+class Rank:
+    arg: object
+    def eval(self, data):
+        x = self.arg.eval(data)
+        return x.argsort(axis=1).argsort(axis=1) / (x.shape[1] - 1)
+
+expr = Rank(Neg(TsDelta(Field("close"), 1)))
+close = np.array([[50.0, 20.0, 10.0], [49.0, 21.0, 10.5]])
+print(expr.eval({"close": close})[1])   # [1.  0.  0.5], the Module 01 small case
+```
+
+This toy rank does not handle NaN: the first row is all NaN and still gets ranks. A real version leaves NaN as NaN and ranks only the
+valid values. Then talk about the parts that make it a platform. Frozen nodes can be hashed, so identical subtrees across thousands of
+alphas are computed once and cached. Each operator declares how many past days it reads, so the evaluator can check that no operator
+looks forward and can load only the history the tree needs. And the registry of operators makes the language extensible without
+changing the evaluator.
+"""),
+    ("An LRU cache, and what makes it production ready", r"""
+"Design an LRU cache" is a classic. The core is a hash map plus an order of use. In Python, <code>OrderedDict</code> gives both:
+
+```python
+from collections import OrderedDict
+
+class LRUCache:
+    def __init__(self, capacity: int):
+        self.capacity, self.data = capacity, OrderedDict()
+
+    def get(self, key):
+        if key not in self.data:
+            return None
+        self.data.move_to_end(key)
+        return self.data[key]
+
+    def put(self, key, value) -> None:
+        self.data[key] = value
+        self.data.move_to_end(key)
+        if len(self.data) > self.capacity:
+            self.data.popitem(last=False)
+```
+
+Both operations are O(1). In other languages the same structure is a hash map pointing into a doubly linked list. Then extend it the
+way a senior engineer would. Add a lock, or say the cache is per thread. Add a time to live per entry, checked on read, for data that
+goes stale. Bound it by bytes instead of entries when values vary in size. Count hits, misses, and evictions so you can tell whether the
+capacity is right. And handle many callers missing the same key at once, which would send them all to the slow source: let the first
+caller load the value and make the others wait for its result.
+"""),
+    ("Interfaces that age well", r"""
+An interface is easier to grow than to change. Keep it small, with the fewest methods and arguments that do the job, because every
+public method is a promise. Take and return value objects, such as a frozen <code>OrderRequest</code>, rather than long argument lists
+or dicts, so adding a field does not break callers. Make operations that may be retried idempotent, with a client-chosen id.
+
+Say what each method does on failure in its docstring and its types. <code>allow(key) -&gt; bool</code> that raises when the shared
+store is down is a different contract from one that returns False, and callers need to know which they have. Do not leak the
+implementation: a limiter whose interface exposes <code>tokens</code> cannot later switch to a sliding window.
+
+When a change is unavoidable, add the new method next to the old one, move callers over, and then delete the old one, instead of
+changing it in place. In a design round, a sentence such as "I would version this by adding <code>allow_n</code> rather than changing
+<code>allow</code>" shows the interviewer you have maintained code that other teams depend on.
+"""),
+]
+
+MODULE["interview"] = [
+    ("Design a rate limiter that each strategy calls before sending an order.", r"""
+Clarify limits per strategy or global, reject or wait, one process or many, and behavior on restart. Interface: <code>allow(key,
+cost=1) -&gt; bool</code>. A token bucket per key in a registry, with capacity and rate from configuration, an injected clock, and one
+lock around refill and spend. Test with a fake clock at exact boundaries. For several processes, move the state to a shared store with
+an atomic script, decide to fail closed if it is unreachable, and keep a local emergency limit so an outage of the store does not stop
+all trading or allow unlimited orders.
+"""),
+    ("Design the classes for an order management system.", r"""
+An <code>Order</code> value with an id and a state, a transition table, and a <code>move</code> method that enforces it. An
+<code>OrderManager</code> that owns live orders and the submit, cancel, and report flow. A <code>Gateway</code> protocol per venue,
+<code>RiskCheck</code> objects in a chain, and a <code>Positions</code> object updated from fills, keyed by execution id to ignore
+duplicates. Explain how a cancel that crosses a fill is handled, how you test with fakes, and which parts need locks if reports arrive on
+another thread.
+"""),
+    ("How would you design the evaluator for alpha expressions like rank(-ts_delta(close, 5))?", r"""
+Parse into a tree of operator nodes from a registry. Evaluate bottom up on date by stock matrices, so each operator is one vectorized
+call. Make nodes immutable and hashable to cache shared subtrees across alphas. Have each operator declare its lookback so the evaluator
+loads only the needed history and can reject any operator that reads forward. Handle NaN explicitly in every operator, and test each
+operator against a slow loop on random data.
+"""),
+    ("Inheritance or composition for adding a new retry behavior to a scheduler?", r"""
+Composition. Give the scheduler a <code>RetryPolicy</code> with one method, such as <code>next_delay(attempt, error) -&gt; float |
+None</code>, and pass in the policy you want. New behavior is a new small class, tested alone, and the scheduler does not change.
+Subclassing the scheduler for each policy multiplies classes when a second axis of variation appears, such as a different placement
+rule.
+"""),
+]

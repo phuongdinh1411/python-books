@@ -229,3 +229,43 @@ so at any moment one holder can write.
         "repair": "if stale writes still land with the check on, make sure the store updates its highest number in the same step as accepting the write.",
     },
 }
+
+PROBLEM["deeper"] = [
+    ("Finding where two copies differ", r"""
+Comparing two replicas row by row over the network is slow for a large table. A Merkle tree makes it cheap. Split the key space into
+ranges, hash each range's rows, and then hash pairs of hashes upwards to a single root. Two replicas compare roots first. If they match,
+the replicas agree. If not, they compare the two children and walk down only the branches that differ, so finding a handful of bad rows
+among a billion takes a few dozen hash comparisons. Cassandra's repair works this way.
+
+A simpler version is often enough for a job store: compute a count and a hash per hour of data on each side, compare, and drill into the
+hours that differ.
+"""),
+    ("Repairing after split brain", r"""
+Once two leaders have both accepted writes, there is no automatic right answer. List every key written by either side during the
+overlap. For each conflict, decide by a business rule, not by whichever timestamp is later. For a job store, an attempt with a lower
+fencing token loses. For money or positions, a person reviews the conflict with the source records, because merging two balances
+automatically can create or destroy money.
+
+Keep the losing writes in an audit table. Then fix the cause. Leader election should need a majority, storage should check fencing tokens,
+and some systems add STONITH, short for "shoot the other node in the head", which powers off the old leader through a management
+interface before the new one starts.
+"""),
+]
+
+PROBLEM["interview"] = [
+    ("How would you detect that two replicas of a large table have drifted apart?", r"""
+Compare hashes of key ranges rather than rows, organized as a Merkle tree, so matching ranges are skipped after one comparison and only
+differing branches are explored. Run it on a schedule and after every failover. For smaller stores, compare counts and hashes per time
+bucket and drill down. Alert on any difference, since replicas should match exactly.
+"""),
+    ("After a split brain, both sides accepted writes. Which writes do you keep?", r"""
+Decide by a rule tied to meaning. For leadership-based data, writes from the leader with the higher fencing token or epoch win, and the
+others are rejected and audited. For financial records, compare with the source of truth, such as the exchange's execution reports, and
+have a person approve repairs. Do not use last-write-wins by clock, since clocks on the two sides cannot be trusted to order the writes.
+"""),
+    ("What does STONITH do and why would you need it?", r"""
+It forcibly powers off or isolates a node suspected of having failed, before another node takes over its role. It removes the chance that
+a paused or cut-off leader wakes up and keeps writing. It complements fencing tokens: STONITH stops the old node, and fencing makes
+storage reject it if it still gets a write through.
+"""),
+]

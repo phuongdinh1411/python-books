@@ -256,3 +256,131 @@ changed from a batch job to a web page; the method of splitting time into shares
         ("RSS", "Resident set size: the memory the operating system counts as in use by a process."),
     ],
 }
+
+MODULE["deeper"] = [
+    ("Reading a cProfile report", r"""
+A profile has one row per function, and four columns carry most of the meaning. <code>ncalls</code> is how many times it ran.
+<code>tottime</code> is time spent inside the function itself, not counting the functions it called. <code>cumtime</code> includes
+everything it called. <code>percall</code> divides one of those by the call count.
+
+```python
+import pstats
+stats = pstats.Stats("out.prof")
+stats.sort_stats("cumulative").print_stats(12)   # where the time goes, top down
+stats.sort_stats("tottime").print_stats(12)      # which function does the work
+```
+
+Read the cumulative view first to find the stage, then the self-time view to find the line of work. A function with a huge
+<code>ncalls</code> and a tiny <code>percall</code>, such as a property called 40 million times, is a sign the cost comes from the loop
+around it. The fix is usually to move the loop into NumPy or to hoist the call out of the loop.
+
+cProfile adds a fixed cost to every Python call, so code with many tiny calls looks slower under the profiler than it is. Confirm a
+finding with a plain timer around the stage before and after your change.
+"""),
+    ("When the process hangs", r"""
+A job that stops making progress without crashing is often stuck on a lock, a network read with no timeout, or a child process that
+never exits. You need the stack of every thread, right now, without restarting it.
+
+<code>py-spy dump --pid 4242</code> prints the current Python stack of each thread in a running process, from outside, with no code
+change. If you see one thread in <code>acquire</code> and another thread waiting on a queue that the first thread fills, you have
+found a deadlock. For processes you start yourself, enable <code>faulthandler</code>, which can dump all stacks after a timeout:
+
+```python
+import faulthandler, sys
+faulthandler.dump_traceback_later(timeout=600, repeat=True, file=sys.stderr)
+```
+
+If the job is stuck in the operating system rather than in Python, look one layer down. <code>strace -p 4242</code> on Linux shows the
+system calls the process is making. A stream of <code>poll</code> calls that all time out points at a peer that stopped sending, and
+a single <code>read</code> that never returns points at a socket with no timeout. Add timeouts to every network call so a hang becomes
+an error with a stack trace.
+"""),
+    ("Using a debugger well", r"""
+<code>breakpoint()</code> stops the program and opens <code>pdb</code> at that line. A few commands cover most sessions: <code>p
+expr</code> prints a value, <code>n</code> runs the next line, <code>s</code> steps into a call, <code>c</code> continues, <code>w</code>
+shows the stack, and <code>u</code> and <code>d</code> move up and down it.
+
+The most useful mode is post-mortem. <code>python -m pdb -c continue job.py</code> runs the script and, when it crashes, drops you into
+the frame that raised, with every local variable intact. In a test run, <code>pytest --pdb</code> does the same on the first failure.
+You see the bad row and the state around it instead of guessing from the traceback.
+
+For a bug that appears on the 40,000th row, add a condition instead of stepping 40,000 times:
+<code>if fill.exec_id == "E-88123": breakpoint()</code>. Set <code>PYTHONBREAKPOINT=0</code> in production environments so a
+forgotten <code>breakpoint()</code> does nothing instead of freezing a service.
+"""),
+    ("Finding a memory leak with snapshots", r"""
+Take a snapshot, run the suspect work a few times, take another, and compare by source line:
+
+```python
+import tracemalloc
+tracemalloc.start(25)              # keep 25 frames of traceback per allocation
+before = tracemalloc.take_snapshot()
+for _ in range(10):
+    handle_batch()
+after = tracemalloc.take_snapshot()
+for stat in after.compare_to(before, "lineno")[:5]:
+    print(stat)
+```
+
+Each line reports a file and line number, the size growth, and the count growth. Growth that scales with the number of batches is a
+leak. Growth that appears once and then stops is a cache warming up. To see who holds the leaked objects, switch the key to
+<code>"traceback"</code> and print <code>stat.traceback.format()</code> for the top entry.
+
+Common findings are a module-level dict or list that only grows, an <code>lru_cache</code> with no <code>maxsize</code> on a function
+called with unique arguments, a list of callbacks that registers on every request, and exceptions stored with their tracebacks, which
+keep every frame and its locals alive.
+"""),
+    ("Automating git bisect", r"""
+Bisecting by hand means building and checking each commit yourself. <code>git bisect run</code> does it with a script whose exit code
+says good or bad: 0 means good, 125 means "cannot test this commit, skip it", and any other code from 1 to 127 means bad.
+
+```bash
+git bisect start HEAD v1.4.0        # bad commit first, then a known good one
+git bisect run python check_pnl.py  # exits 1 if ACME's P&L on the fixed input is wrong
+git bisect reset
+```
+
+The check script must be fast and must fail only on the bug you are chasing. Use a fixed input file and compare one number, for
+example the total P&L on 2024-06-03. If some old commits do not build, have the script exit 125 for them so bisect steps around them.
+Over 1,000 commits the run takes about 10 checks, so a 30-second check finds the culprit in five minutes.
+"""),
+    ("Timing that you can trust", r"""
+Use <code>time.perf_counter()</code> for elapsed time, never <code>time.time()</code>, because the wall clock can jump when the system
+adjusts it. Run the code a few times before you measure, so caches, imports, and lazy initialization are out of the way. Repeat the
+measurement and look at the spread of the runs.
+
+Machines add noise. A laptop slows its CPU when hot or on battery. A shared CI runner has neighbors. A cloud VM can be paused for
+another tenant's work. So compare two versions on the same machine, in alternating runs, and report the median and a high percentile.
+If two versions differ by 3% and the runs vary by 10%, you have not shown a difference.
+
+For a change that is supposed to make a job faster, write down the expected gain from Amdahl's law before you run it. If the measured
+gain is far from the prediction, your model of where the time goes is wrong, and that is worth knowing before the next change.
+"""),
+]
+
+MODULE["interview"] = [
+    ("A nightly job that used to take 20 minutes now takes two hours. Walk me through what you do.", r"""
+Confirm and scope it: when did it start, and did the input size, the code, the libraries, or the machine change on that date. Reproduce
+it on a copy of the slow night's input and a fast night's input. Profile both and compare stage times to find which stage grew. If the
+input grew, check whether the stage is quadratic. If the code changed, bisect between the fast and slow versions with a fixed input. Make
+one change, measure again, and add a timing alert per stage so the next regression is caught the first night.
+"""),
+    ("What is the difference between tottime and cumtime in cProfile, and which do you read first?", r"""
+<code>tottime</code> is time inside the function's own code. <code>cumtime</code> includes all the functions it calls. Read cumulative
+first to find which top-level stage dominates, then self time to find the functions doing the work. Keep in mind that cProfile's per-call
+overhead inflates code with many small calls, so confirm with a plain timer.
+"""),
+    ("A worker's memory grows by about 50 MB an hour and it gets killed overnight. How do you find the cause?", r"""
+Check whether the growth is Python objects or native memory by comparing <code>tracemalloc</code>'s traced total with the process's
+RSS. If the Python total grows, compare snapshots taken an hour apart by line and by traceback to find what holds the objects. Look for
+unbounded caches, growing module-level containers, and callbacks registered per request. If only RSS grows, look at native libraries
+with a tool like memray, and consider fragmentation. Ship a fix plus a memory metric with an alert, and as a stopgap restart workers
+after a fixed number of tasks.
+"""),
+    ("A production service is hung. You can't restart it yet. What do you look at?", r"""
+Dump every thread's stack without stopping it, with <code>py-spy dump</code>. Look for threads waiting on locks or blocked in network
+reads. Check the process's system calls with <code>strace</code> and its open sockets with <code>lsof</code> or <code>ss</code> to see
+which peer it is waiting on. Capture the evidence before restarting, then fix the cause, usually a missing timeout or a lock order
+problem, and add the timeout everywhere that call pattern appears.
+"""),
+]

@@ -227,3 +227,57 @@ so the batch moves about 10,000 × 500,000 = 5 × 10^9 pointers. Appending to th
         "repair": "if the list's time does not grow, check that pop(0) runs on every push once the window is full.",
     },
 }
+
+PROBLEM["deeper"] = [
+    ("The same shape in other clothes", r"""
+Any loop that does linear work on each step is quadratic in total, and Python makes several of these easy to write. Removing by value
+with <code>items.remove(x)</code> scans the list. Building a string with <code>s += part</code> can copy the whole string each time.
+Calling <code>sorted</code> inside a loop to keep a list in order re-sorts everything on every insert. The pandas version is the most
+common in research code:
+
+```python
+frames = []
+out = pd.DataFrame()
+for path in paths:
+    out = pd.concat([out, pd.read_parquet(path)])   # copies everything so far, every time
+
+frames = [pd.read_parquet(p) for p in paths]
+out = pd.concat(frames, ignore_index=True)         # one copy at the end
+```
+
+With 1,000 files of 100,000 rows each, the first loop copies about 1,000 × 1,000 / 2 × 100,000 = 5 × 10^10 rows in total, and the second
+copies 10^8. <code>DataFrame.append</code>, which did the same thing, was removed in pandas 2.0 for this reason.
+"""),
+    ("Catching quadratic code before production does", r"""
+Quadratic code is fast on test data and slow on real data, so time it at two sizes. Run the function on n and on 10n items. If the time
+grows about ten times, it is linear. If it grows about a hundred times, something inside is linear per item. A small test like this,
+run in CI on the hot functions, catches the regression the day it is written:
+
+```python
+def test_window_scales_linearly():
+    small = timed(lambda: run_window(10_000))
+    large = timed(lambda: run_window(100_000))
+    assert large / small < 20      # linear is about 10; quadratic is about 100
+```
+
+Use a loose bound such as 20, because timing on shared CI machines is noisy. The test is there to catch a factor of ten, not to measure
+precisely.
+"""),
+]
+
+PROBLEM["interview"] = [
+    ("Implement a FIFO queue using two stacks. What is the cost per operation?", r"""
+Push onto an inbox stack. To pop, if the outbox is empty, move every item from the inbox to the outbox, which reverses the order, then
+pop from the outbox. Each item moves at most once, so pop is amortized O(1) though a single pop can be O(n). In Python you would use
+<code>collections.deque</code> instead, but the question tests amortized reasoning.
+"""),
+    ("Why is indexing into the middle of a deque slow when both ends are fast?", r"""
+A CPython deque is a doubly linked list of fixed-size blocks. The ends are always at hand, but reaching position i means walking blocks
+from the nearer end, which is O(n). Use a deque for queues and windows, and a list when you need random access by index.
+"""),
+    ("A research script that concatenates daily files takes hours. What do you suspect?", r"""
+<code>pd.concat</code> inside the loop, which copies the growing result every iteration and makes the total quadratic. Collect the
+frames in a list and concatenate once, or read the whole folder with one Parquet or Arrow dataset call. Confirm with a profile showing
+most time in concat and with timing at two sizes.
+"""),
+]

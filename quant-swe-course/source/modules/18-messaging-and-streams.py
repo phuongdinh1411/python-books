@@ -262,3 +262,142 @@ be idempotent because replays happen. Lag tells you how stale a tablet is, and a
         ("Dead-letter queue", "A place to put messages that repeatedly fail, so they stop blocking the rest."),
     ],
 }
+
+MODULE["deeper"] = [
+    ("What a Kafka partition is on disk", r"""
+A partition is an append-only log split into segment files on a broker's disk. Each message gets the next offset in that partition, and
+consumers read by offset, so reading old data is a sequential file read. That is why Kafka can keep days of data cheaply and why many
+consumer groups reading the same partition cost the broker little extra.
+
+Each partition has a leader broker and follower replicas. Producers write to the leader, and followers copy from it. The followers that
+are caught up form the in-sync replica set. The producer setting <code>acks</code> decides when a write counts as done. With
+<code>acks=1</code>, the leader's own write is enough, so a leader crash right after can lose the message. With <code>acks=all</code>,
+every in-sync replica must have it. Pair that with a replication factor of 3 and <code>min.insync.replicas=2</code>, and the cluster
+can lose one broker without losing acknowledged data, while refusing writes if only one replica is left.
+
+Retries on the producer can reorder or duplicate messages: batch 1 times out, batch 2 succeeds, then batch 1 is retried and lands
+after it. The idempotent producer, on by default since Kafka 3.0, gives each batch a sequence number per partition so the broker drops
+duplicates and keeps order, as long as no more than five requests are in flight at once.
+"""),
+    ("Choosing keys and partition counts", r"""
+The key decides the partition, by hashing the key and taking it modulo the partition count. Pick a key whose events must stay in order,
+such as the symbol or the account. Then check the spread. If one symbol carries 15% of all messages on a busy day, its partition gets
+15% of the load whatever the partition count, and that partition's consumer sets your throughput ceiling. A hot key can sometimes be
+split, for example by symbol plus venue, if order only matters within that pair.
+
+The partition count caps how many consumers in one group can work in parallel. Raising it later is allowed, but the modulo changes, so
+new messages for a key can land in a different partition from the old ones, and ordering across the change is lost. Choose a count with
+headroom for a few years of growth, for example two to four times the consumers you expect, and plan any increase as a migration.
+
+Very large counts have costs too: more open files on brokers, longer leader elections after a failure, and more memory in producers
+that batch per partition. Tens to a few hundred partitions per topic covers most systems.
+"""),
+    ("A consumer loop that commits correctly", r"""
+Turn off automatic commits for any consumer whose output matters, and commit only after the work is durable:
+
+```python
+from confluent_kafka import Consumer, KafkaException
+
+consumer = Consumer({
+    "bootstrap.servers": "kafka:9092",
+    "group.id": "executions-to-postgres",
+    "enable.auto.commit": False,
+    "auto.offset.reset": "earliest",
+})
+consumer.subscribe(["executions"])
+
+while running:
+    batch = consumer.consume(num_messages=500, timeout=1.0)
+    if not batch:
+        continue
+    for msg in batch:
+        if msg.error():
+            raise KafkaException(msg.error())
+    write_idempotent([m.value() for m in batch])    # one DB transaction, unique key on trade_id
+    consumer.commit(asynchronous=False)              # offsets after the last message consumed
+```
+
+Batching makes the database write and the commit cheap per message. The consumer must also call <code>consume</code> or
+<code>poll</code> often enough. If processing one batch takes longer than <code>max.poll.interval.ms</code>, five minutes by default,
+the group decides the consumer is stuck and gives its partitions to someone else, who then reprocesses the batch. Keep batches small
+enough to finish well inside that limit, or move slow work to a separate stage.
+
+Newer cooperative rebalancing moves only the partitions that need to move, instead of stopping every consumer in the group, which
+shortens the pause when a consumer joins or leaves.
+"""),
+    ("Retention, compaction, and replay", r"""
+A topic keeps data by time or size, such as seven days. After that, old segments are deleted whether anyone read them or not. So a
+consumer that is down for longer than the retention period loses data, and its lag alert needs to fire well before then.
+
+Log compaction is a different policy. Kafka keeps at least the latest message for each key and removes older ones in the background. A
+compacted topic of positions keyed by account and instrument always holds the latest position for every key, so a new service can read
+the topic from the start and build the full current state. A message with a key and an empty value, called a tombstone, deletes the
+key after compaction.
+
+To replay from a point in time, ask the broker for the first offset at or after a timestamp and seek there:
+
+```python
+from confluent_kafka import TopicPartition
+when_ms = 1_717_400_000_000                     # 2024-06-03 07:33:20 UTC
+parts = [TopicPartition("executions", p, when_ms) for p in range(12)]
+for tp in consumer.offsets_for_times(parts):
+    consumer.seek(tp)                           # call after partitions are assigned
+```
+
+Replays are how you rebuild a downstream table after a bug fix. They only work if the consumer is idempotent and the topic still holds
+the data you need.
+"""),
+    ("Schemas and compatibility", r"""
+A message format changes over time, and producers and consumers are deployed on different days. A schema registry stores every version
+of each topic's schema, and producers tag each message with the id of the schema they used. Formats such as Avro and Protocol Buffers
+use those schemas to encode compactly and to check changes.
+
+Compatibility rules say which changes are allowed. Backward compatible means new consumers can read old messages, so you may add a
+field with a default or delete a field. Forward compatible means old consumers can read new messages, so you may add a field old readers
+will ignore. Full compatibility means both. Renaming a field or changing its type breaks both, so it needs a new field and a migration.
+
+For a trade topic that many teams read, require full compatibility in the registry. Then a producer deploy can never break a consumer
+that has not been updated, and the registry rejects a breaking change before it ships.
+"""),
+    ("Work queues: visibility, acknowledgement, and dead letters", r"""
+Queues such as SQS and RabbitMQ track each message separately. In SQS, a consumer receives a message, and the message becomes invisible
+to others for a visibility timeout, such as 60 seconds. If the consumer deletes it in time, it is done. If the consumer crashes or takes
+too long, the message becomes visible again and another consumer receives it. So set the timeout above the slowest normal processing
+time, and extend it for long jobs.
+
+A message that fails every time, such as a malformed record, would cycle forever. A redrive policy moves it to a dead-letter queue after
+a set number of receives, for example five, so it stops blocking work. Alert on any message arriving in the dead-letter queue, because
+each one is either a bug or bad input that someone must look at.
+
+Standard SQS queues may deliver a message more than once and out of order. FIFO queues keep order within a message group id and remove
+duplicates sent within a five-minute window, at lower throughput. Choose the group id the way you would choose a Kafka key.
+"""),
+]
+
+MODULE["interview"] = [
+    ("Design the event stream that carries executions from the trading system to risk, P&L, and a research recorder.", r"""
+One Kafka topic of executions keyed by account, or by symbol if per-symbol order matters more, with replication factor 3,
+<code>acks=all</code>, <code>min.insync.replicas=2</code>, and the idempotent producer. A schema in the registry with full
+compatibility. Each consumer is its own group with manual commits after idempotent writes keyed by execution id. Retention long enough
+to rebuild any consumer after an outage, plus a compacted topic for current positions. Monitor lag per group and alert before retention
+would drop unread data.
+"""),
+    ("How does Kafka order messages, and what can break that order?", r"""
+Only within a partition, in offset order. Messages with the same key go to the same partition as long as the partition count does not
+change. Order breaks if you increase partitions, if a producer without idempotence retries batches with several in flight, if two
+producers write the same key, or if a consumer processes a partition's messages in parallel threads. Events that must be ordered together,
+such as an order and its cancel, need the same key.
+"""),
+    ("Consumer lag on one partition keeps growing while the others are fine. Why?", r"""
+Most likely a hot key: one symbol or account carries far more messages and its partition gets that load. It could also be a poison
+message that fails and retries in a loop, or one consumer instance on a slow machine. Check per-partition message rates and the
+consumer's error logs. Fixes include splitting the hot key if order allows, moving a failing message to a dead-letter topic, and making
+the consumer's per-message work cheaper or batched.
+"""),
+    ("What happens if a consumer takes 10 minutes to process one batch?", r"""
+With the default five-minute <code>max.poll.interval.ms</code>, the group decides the consumer failed and rebalances its partitions to
+another member, which reprocesses from the last committed offset. When the slow consumer finishes, its commit is rejected. You get
+duplicate work and possibly a rebalance loop. Shrink the batches, raise the interval with care, or hand slow work to a separate queue,
+and keep writes idempotent so the reprocessing is harmless.
+"""),
+]

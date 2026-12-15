@@ -224,3 +224,43 @@ A service handles 2,000 requests a second. 0.2% take 50 ms and the rest take 2 m
         "repair": "if p99.9 does not move after the fix, check that the slow path has left the measured thread, and that you have enough samples in the busy minute.",
     },
 }
+
+PROBLEM["deeper"] = [
+    ("Why latency climbs near full load", r"""
+Queueing theory explains a pattern that surprises many teams: latency stays flat as load rises and then shoots up. In the simplest queue
+model, with random arrivals and one server, the average wait in the queue is the service time multiplied by ρ / (1 - ρ), where ρ is how
+busy the server is. At 50% busy the wait equals one service time. At 80% it is four service times. At 90% it is nine, and at 95% it is
+nineteen.
+
+Real systems are more complex, and the shape still holds. A service that answers in 2 ms at half load can answer in 20 ms at 90% load
+without any code change, and the tail grows faster than the average. Keep latency-sensitive services well below full use at peak, and
+measure peak in short windows, since a one-minute burst at 95% is hidden in an hourly average of 60%.
+"""),
+    ("Targets that match what users feel", r"""
+Write the target as a percentile over a window, such as "99% of order checks complete within 50 µs over each 5-minute window". A
+service-level objective like this, with an agreed share of windows allowed to miss, gives the team an error budget. When the budget is
+used up, reliability work comes before new features.
+
+Measure per user as well as overall. A system can meet its p99 overall while one strategy, whose requests hit a slow path, sees a p50 of
+10 ms. Break the histogram down by caller and by request type. To find causes, attach a trace id to the slowest requests and keep their
+detailed timing, then line them up with events such as garbage collection, cache misses, compactions, and deploys.
+"""),
+]
+
+PROBLEM["interview"] = [
+    ("Why does latency rise sharply as a service approaches full use?", r"""
+Requests arrive unevenly, so as the server gets busier the chance that a new request finds others ahead of it rises steeply. In a simple
+queue the wait grows with ρ / (1 - ρ), so going from 80% to 90% busy more than doubles it. Keep headroom at peak, shed or defer low
+priority work under load, and watch short-window utilization.
+"""),
+    ("How would you set a latency target for an internal pricing service?", r"""
+Start from what callers need, such as a strategy's decision deadline. Express it as a percentile over a short window, for example p99
+under 5 ms per minute, with an allowed share of bad windows per month. Measure it with histograms merged across instances, not
+averaged percentiles, and break it down by caller so a single unhappy client is visible.
+"""),
+    ("Your load test shows p99 of 1 ms, but production shows 15 ms. What might the load test be missing?", r"""
+Coordinated omission, if the test waits for each response before sending the next. Also production's burstiness, since a steady test
+rate hides queueing at peaks; real data sizes and cache misses; background work such as garbage collection, compaction, and logging; and
+noisy neighbours. Send on a fixed schedule, replay recorded production traffic, and run long enough to include background events.
+"""),
+]

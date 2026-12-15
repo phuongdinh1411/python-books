@@ -287,3 +287,172 @@ returning a new object, for example <code>{...defaults, limit: defaults.limit + 
         ("__slots__", "A class setting that replaces each instance's attribute dict with fixed slots, saving memory."),
     ],
 }
+
+MODULE["deeper"] = [
+    ("From source to bytecode", r"""
+CPython compiles each function to bytecode once, when the <code>def</code> runs, and then a loop in C executes one instruction at a
+time. The <code>dis</code> module shows you the instructions. For a function that adds up a list of fills you will see something like
+this, though the exact names change between Python versions:
+
+```text
+LOAD_FAST     fills
+GET_ITER
+FOR_ITER      (to end)
+STORE_FAST    f
+LOAD_FAST     s
+LOAD_FAST     f
+BINARY_OP     +=
+STORE_FAST    s
+JUMP_BACKWARD (to FOR_ITER)
+```
+
+Every <code>+=</code> in that loop is a dispatch, a type check, an int allocation, and a reference count update. That is why a Python
+loop over a million numbers takes tens of milliseconds while <code>np.sum</code> on the same numbers takes well under one: NumPy runs
+one C loop over raw machine numbers. Since 3.11 CPython specializes instructions it sees used the same way, for example an add that
+always sees two ints, which made ordinary code noticeably faster. It does not change the cost model. Work done per element in Python
+is expensive, and work handed to C in one call is cheap.
+
+Local variables live in a fixed array and load by index, while globals and builtins need a dict lookup. In older code you will see
+<code>sqrt = math.sqrt</code> before a hot loop for this reason. On current versions the gain is small, so measure before you do it.
+"""),
+    ("Scopes and closures", r"""
+Python looks a name up in four places, in order: the local function, any enclosing functions, the module's globals, and the builtins.
+Assigning to a name anywhere in a function makes it local for the whole function. So reading a global and then assigning to it in the
+same function raises <code>UnboundLocalError</code> on the read. <code>global</code> and <code>nonlocal</code> change that rule, and
+needing either one is often a sign the state belongs in an object.
+
+A closure keeps a reference to the variable, not a copy of its value. That causes a bug that shows up in callback code:
+
+```python
+handlers = [lambda: i for i in range(3)]
+print([h() for h in handlers])      # [2, 2, 2]: all three read the same i
+
+handlers = [lambda i=i: i for i in range(3)]
+print([h() for h in handlers])      # [0, 1, 2]: default captured at definition
+```
+
+Each lambda looks up <code>i</code> when it runs, and by then the loop has finished. Binding it as a default argument, or using
+<code>functools.partial</code>, freezes the value at the moment the function is made. You will meet the same bug when you register one
+callback per symbol in a loop and every callback handles the last symbol.
+"""),
+    ("Iterators and generators", r"""
+A <code>for</code> loop calls <code>iter()</code> on its object and then <code>next()</code> until <code>StopIteration</code>. A list
+gives a fresh iterator each time. A generator is its own iterator, so you can read it once:
+
+```python
+squares = (x * x for x in range(3))
+print(sum(squares), sum(squares))   # 5 0: the second sum sees nothing
+```
+
+This bites when a function receives "something iterable", checks it with one pass, and then processes it with a second pass that sees
+nothing. Convert to a list when you need two passes, or take an <code>Iterator</code> type hint so the caller knows.
+
+Generators keep only their current state, so they process a 50 GB file line by line in constant memory:
+
+```python
+def fills(path):
+    with open(path) as f:
+        for line in f:
+            exec_id, qty, px = line.rstrip().split(",")
+            yield exec_id, int(qty), px
+
+big = (q for _, q, _ in fills("fills.csv") if q > 10_000)
+```
+
+Nothing is read until something consumes <code>big</code>. The <code>with</code> block also closes the file when the generator
+finishes or is garbage collected. A generator abandoned halfway keeps its file open until then, so long-running services close them
+explicitly with <code>gen.close()</code> or <code>contextlib.closing</code>.
+"""),
+    ("Where an attribute comes from", r"""
+<code>obj.name</code> runs a lookup with a fixed order. Python first checks the class and its parents for a data descriptor, which is
+an object that defines <code>__get__</code> and <code>__set__</code>, such as a <code>property</code>. If there is none, it checks the
+instance's own <code>__dict__</code>. Then it falls back to anything else on the class, such as a plain method. Only if all of that
+fails does it call <code>__getattr__</code>.
+
+That order explains several everyday behaviors. A <code>property</code> wins over an instance attribute of the same name, so you can
+add validation to a field without changing callers:
+
+```python
+class Order:
+    def __init__(self, qty: int):
+        self.qty = qty            # goes through the property setter
+
+    @property
+    def qty(self) -> int:
+        return self._qty
+
+    @qty.setter
+    def qty(self, value: int) -> None:
+        if value <= 0:
+            raise ValueError(f"qty must be positive, got {value}")
+        self._qty = value
+```
+
+Methods are descriptors too. <code>order.cancel</code> builds a bound method that remembers <code>order</code>, which is why you can
+pass <code>order.cancel</code> as a callback. <code>__slots__</code> works by putting one descriptor per field on the class, which is
+how it removes the instance dict.
+"""),
+    ("Copies, views, and pandas", r"""
+<code>b = a</code> copies a reference. <code>a.copy()</code> or <code>copy.copy(a)</code> makes a shallow copy: a new outer container
+that holds the same inner objects. <code>copy.deepcopy(a)</code> copies the inner objects too, at a much higher cost. A shallow copy of
+a dict of lists still shares the lists, so appending to one of them shows up in both.
+
+NumPy slicing makes a view that shares memory with the original, so <code>window = prices[10:20]; window[:] = 0</code> zeroes part of
+<code>prices</code>. Fancy indexing with a list or a mask makes a copy. pandas has had a long-standing confusion here, warned about by
+<code>SettingWithCopyWarning</code>: <code>df[df.px > 0]["qty"] = 0</code> may change a temporary copy and leave <code>df</code>
+untouched. pandas 3.0 makes copy-on-write the default, so every derived object behaves like a copy and that chained assignment never
+changes <code>df</code>. Write <code>df.loc[df.px > 0, "qty"] = 0</code>, which is correct under every version.
+"""),
+    ("Context managers and cleanup", r"""
+A <code>with</code> block calls <code>__enter__</code> at the start and <code>__exit__</code> at the end, including when an exception
+escapes. That is how files close, locks release, and transactions commit or roll back without a <code>try</code> and
+<code>finally</code> in every caller. <code>contextlib.contextmanager</code> turns a generator into one:
+
+```python
+import time
+from contextlib import contextmanager
+
+@contextmanager
+def timed(label: str, log: list):
+    start = time.perf_counter_ns()
+    try:
+        yield
+    finally:
+        log.append((label, time.perf_counter_ns() - start))
+
+log = []
+with timed("load", log):
+    rows = sum(1 for _ in range(1_000_000))
+```
+
+Do not rely on <code>__del__</code> for cleanup. It runs when the reference count reaches zero, which in CPython is usually right
+away, but objects in a cycle wait for the garbage collector, and an exception during interpreter shutdown may skip it. A database
+connection closed in <code>__del__</code> works in tests and leaks in production.
+"""),
+]
+
+MODULE["interview"] = [
+    ("What is the difference between is and ==, and why does 256 is 256 behave differently from 1000 is 1000?", r"""
+<code>==</code> calls <code>__eq__</code> and compares values. <code>is</code> compares object identity. CPython keeps one shared
+object for each small int from -5 to 256, so two names holding 256 point at the same object. Larger ints are created on demand and
+may or may not be shared, depending on how the code was compiled. So <code>is</code> on numbers or strings is a bug waiting for an
+input that changes the answer. Use it for <code>None</code> and for sentinel objects you created.
+"""),
+    ("A list of callbacks created in a loop all act on the last item. Explain and fix.", r"""
+Closures capture the variable, not its value at creation. All the functions share the loop variable and read it after the loop has
+ended. Fix it by binding the value when the function is made: a default argument <code>lambda s=s: handle(s)</code>,
+<code>functools.partial(handle, s)</code>, or a factory function that takes the value as a parameter.
+"""),
+    ("How does CPython free memory, and why can a process stay large after you delete a big structure?", r"""
+Reference counting frees an object as soon as its count reaches zero, and a cyclic collector finds groups that only refer to each
+other. Freed small objects go back to Python's own allocator pools, which keep the memory for reuse instead of returning it to the
+operating system. Fragmentation can leave a pool mostly empty but still held. Large buffers, such as NumPy arrays, use the system
+allocator and are usually returned. So RSS can stay flat after a <code>del</code> even with no leak, and you confirm a leak by
+watching growth over repeated cycles of the same work.
+"""),
+    ("When would you use a generator instead of returning a list?", r"""
+When the data is large or unbounded, such as a file or a stream, and the consumer processes one item at a time, so memory stays
+constant. Also when the consumer may stop early, because the producer does no wasted work. Return a list when the caller needs
+<code>len</code>, indexing, or more than one pass, and say that a generator can be consumed only once.
+"""),
+]

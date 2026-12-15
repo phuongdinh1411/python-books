@@ -262,3 +262,128 @@ points at an in-memory geospatial index sharded by area.
         ("Non-goal", "Something a design explicitly does not try to do, written down so nobody assumes it."),
     ],
 }
+
+MODULE["deeper"] = [
+    ("A minute-by-minute plan", r"""
+Forty-five minutes go fast, so plan them. Minutes 0 to 5: restate the problem, ask the questions that change the design, and write the
+key guarantee. Minutes 5 to 10: estimate load, size, and growth, and circle the number that does not fit one machine. Minutes 10 to 20:
+draw the simplest design that fits, name each component's state, and trace one write and one read end to end. Minutes 20 to 35: go
+deep on the focus area the interviewer picks. Minutes 35 to 42: failures, overload, and operations. The last few minutes: trade-offs and
+what you would build first.
+
+Check the clock at each boundary and say where you are: "That covers the basic flow. Would you like me to go deeper on storage layout or
+on how corrections propagate?" Interviewers often have a part they want to see, and offering a choice finds it quickly.
+
+Keep the board tidy. Assumptions and numbers in one corner, the diagram in the middle, open questions in another corner. When the
+interviewer changes an assumption, update the corner and say which part of the design it moves.
+"""),
+    ("Numbers worth knowing by heart", r"""
+Estimates need reference points. These are rough and change with hardware, so state them as assumptions:
+
+<div class="table-wrap"><table><thead><tr><th>Thing</th><th>Rough figure</th></tr></thead><tbody>
+<tr><td>Seconds in a day, in an 8-hour working day</td><td>86,400; 28,800</td></tr>
+<tr><td>Memory read, SSD random read, disk seek</td><td>100 ns; 100 µs; 10 ms</td></tr>
+<tr><td>Round trip in a data centre, across the US, London to New York</td><td>0.5 ms; 60 ms; 70 ms</td></tr>
+<tr><td>Sequential read from NVMe SSD, from one object storage stream</td><td>2 to 7 GB/s; 50 to 100 MB/s</td></tr>
+<tr><td>10 Gbit/s network link</td><td>1.25 GB/s</td></tr>
+<tr><td>One PostgreSQL primary, simple writes</td><td>thousands to tens of thousands a second</td></tr>
+<tr><td>One Kafka partition</td><td>tens of MB/s</td></tr>
+<tr><td>One large server</td><td>64 to 192 cores; 512 GB to 2 TB RAM</td></tr>
+<tr><td>US stocks, trading days a year, years of daily history</td><td>about 8,000 listed; 252; 20 years is about 5,000 days</td></tr>
+</tbody></table></div>
+
+Use them to reject designs quickly. If a design needs 4 GB a second out of one service, as in the small case, it cannot be one box
+behind one 10 Gbit/s link. If it needs 100,000 random reads a second from object storage at 50 ms each, Little's law says 5,000 requests
+in flight, which calls for a cache or a different layout.
+"""),
+    ("Worked prompt: record and replay market data", r"""
+Prompt: record every message from the firm's equity market data feeds and let researchers replay any day at any speed. Ask: which feeds,
+how long to keep, how fast must replay start, and must replay be exact down to message order? Assume exact order per feed, ten years of
+retention, and replay starting within a minute.
+
+Numbers. Assume 2 billion messages a day at an average of 60 bytes: 120 GB a day raw, perhaps 30 GB compressed. Ten years of 252 days is
+about 76 TB compressed, which fits object storage cheaply. Peak rate at the open, assume 3 million messages a second: 180 MB a second,
+about 1.4 Gbit/s, fine for one capture host per feed with a 10 Gbit/s card.
+
+Design. Capture hosts read each feed's A and B lines, arbitrate by sequence number, stamp a hardware receive time, and append to local
+files rotated every few minutes, keeping the raw bytes. A gap fills from the exchange's recovery service and is recorded. An uploader
+copies closed files to object storage, checksums them, and records them in a catalog by feed, date, and sequence range. At day end a job
+checks that sequence ranges are complete and builds an index of sequence number to file offset every few seconds of market time.
+
+Replay reads the catalog, streams files in order, and offers a cursor: start at a time or sequence, play at real speed or as fast as
+possible. Focus areas to offer: gap handling and completeness proofs, or converting raw messages into Parquet for research queries.
+Failures: capture host dies, so run two per feed in different racks and compare; upload fails, so local disks keep two days; a corrupt
+file, so checksums are verified on read.
+"""),
+    ("Worked prompt: real-time risk across strategies", r"""
+Prompt: show the firm's current exposure by strategy, sector, and in total, updated as fills arrive, and block new orders that would
+breach a limit. Ask: how many strategies and instruments, how fast must the view update, and is the pre-trade check in the order path?
+Assume 500 strategies, 10,000 instruments, 50,000 fills a second at peak, view updates within a second, and a pre-trade check under
+50 µs.
+
+The numbers split the problem in two. The pre-trade check is on the order path with a microsecond budget, so it cannot call a remote
+service. Each order gateway keeps the positions and limits it needs in memory, updates them from its own fills at once, and checks
+locally. The firm-wide view can be a second behind, so it can be a stream job.
+
+Design. Fills flow into a Kafka topic keyed by strategy. Gateways consume it to see fills from other gateways that share a limit. A risk
+aggregator consumes the same topic, keeps positions per strategy and instrument, multiplies by prices from the market data service, and
+publishes exposures every few hundred milliseconds to a dashboard and an alerting service.
+
+The focus area is usually the shared limit. Two gateways each see 60% of a limit used and each send an order for 30%: the local checks
+pass and the firm breaches. Options: give each gateway a fixed slice of the limit, have gateways reserve capacity from a central service
+in batches ahead of time, or route every strategy that shares a limit through one gateway. Say which you choose and what it costs.
+Failures: the aggregator falls behind, so the dashboard shows its lag; a gateway loses its stream, so it fails closed on shared limits.
+"""),
+    ("A vocabulary for failure", r"""
+Name the failure, then the mitigation, then the cost. A short list covers most rounds. Replication keeps a copy for when a node dies,
+at the cost of write latency or possible loss on failover. Timeouts and retries with backoff handle slow or flaky dependencies, at the
+cost of extra load. Circuit breakers stop calling a failing dependency so it can recover. Bulkheads separate resources, such as a
+thread pool per downstream service, so one slow dependency cannot use up every thread.
+
+Backpressure and bounded queues turn overload into slower producers or explicit drops instead of memory exhaustion. Load shedding
+rejects low-priority work first, for example research queries before production reports. Idempotency keys make retries safe.
+Fencing tokens stop a deposed leader from writing. Snapshots plus logs make recovery fast and exact. Checksums and audits catch bad data
+before it spreads, and an atomic publish step keeps readers on the last good version.
+
+For each, the interviewer wants the trade-off and the signal you would watch, such as "replica lag in seconds" or "share of requests
+shed", more than the name itself.
+"""),
+    ("What the interviewer is scoring", r"""
+Most firms score a design round on a small set of things, whatever the prompt. Requirements: did you ask questions that changed the
+design, and did you name the guarantee that matters? Estimation: are your numbers in the right order of magnitude, and did they drive a
+decision? Design: is it the simplest thing that works, with clear ownership of state? Depth: in the focus area, did you know how the
+parts work inside, such as how a quorum write or a Parquet footer behaves? Operations: did you cover failure, monitoring, deployment, and
+data migrations? Communication: could the interviewer follow and steer you?
+
+Senior and lead candidates are also judged on judgment: knowing what to leave out, saying what you would build first, and recognizing
+when an off-the-shelf system is the right answer. "I would use PostgreSQL here until writes pass about 10,000 a second, and here is how
+I would know we are getting close" scores better than a custom distributed store.
+"""),
+]
+
+MODULE["interview"] = [
+    ("Design a service that tells any researcher whether a dataset version is safe to use.", r"""
+Clarify what "safe" means: passed audits, complete for the date range, no open incident. Store dataset versions with their audit
+results, lineage, and status in a transactional store, and expose a read API plus a change stream. Publishing a version and recording its
+status happen in one transaction. Clients cache status with a short time to live and subscribe to changes, so an incident that marks a
+version unsafe reaches running jobs within seconds. Numbers are small, so the focus is correctness and propagation: what happens to
+simulations already run on a version later marked bad, which the lineage graph answers.
+"""),
+    ("The interviewer says your design must handle ten times the load. What do you do?", r"""
+Rerun the numbers on the board with the new load and find the first component that no longer fits. Change only that part, for example
+by sharding the store by a key that spreads load, adding a cache with a stated hit rate, batching writes, or moving work closer to the
+data. Say what the change costs in complexity, consistency, or money, and which metric would tell you when you need it, rather than
+redrawing the whole design.
+"""),
+    ("How do you decide between building a component and using an existing system?", r"""
+Start from the guarantee and the numbers. If a well-known system meets both, use it, because it comes with years of fixes, tooling, and
+people who know it. Build when the requirement is unusual for the firm's core business, such as deterministic replay of a matching
+engine or microsecond risk checks, or when the numbers are past what existing systems do well. Mention the operating cost, since a
+system your team runs needs on-call, upgrades, and documentation.
+"""),
+    ("You are 30 minutes in and realize your storage choice is wrong. What do you do?", r"""
+Say it out loud, explain which requirement or number it fails, and propose the replacement and what else it changes. Interviewers treat a
+mistake you catch and fix yourself as a good sign. Keep the rest of the board, adjust the parts the
+change touches, and use the remaining time on the focus area.
+"""),
+]

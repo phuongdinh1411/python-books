@@ -234,3 +234,63 @@ scan over all 400,000 fills on that date, then a filter keeping 2,000 for A17. A
         "repair": "if the plan still scans after adding the index, check that the WHERE clause uses the column directly and that statistics are up to date with ANALYZE.",
     },
 }
+
+PROBLEM["deeper"] = [
+    ("Covering indexes", r"""
+Even with the right index, the database still visits the table for each matching row to fetch columns the index does not hold. If the
+query reads only a few columns, you can put them in the index and skip the table entirely:
+
+```sql
+CREATE INDEX CONCURRENTLY trades_desk_time_cover
+    ON trades (desk, trade_time DESC) INCLUDE (symbol, qty, px_ticks);
+```
+
+The plan then shows an index-only scan. In PostgreSQL that works best on tables that are vacuumed regularly, because the database must
+know each page holds only visible rows before it trusts the index alone. Covering indexes are bigger and slower to update, so use them
+for hot queries, not for every query.
+"""),
+    ("Pagination that does not slow down", r"""
+A trades screen often pages with <code>LIMIT 100 OFFSET 5000</code>. The database still reads and throws away the first 5,000 rows, so
+each page is slower than the one before. Keyset pagination remembers where the last page ended and starts from there, using the same
+index:
+
+```sql
+SELECT trade_time, id, symbol, qty, px_ticks
+  FROM trades
+ WHERE desk = :desk
+   AND (trade_time, id) < (:last_time, :last_id)
+ ORDER BY trade_time DESC, id DESC
+ LIMIT 100;
+```
+
+Including <code>id</code> breaks ties between trades with the same timestamp, so no row is skipped or shown twice. Each page now costs
+the same, whether it is the first or the five-hundredth.
+"""),
+    ("Adding an index to a big live table", r"""
+A plain <code>CREATE INDEX</code> blocks writes to the table until it finishes, which on 400 million rows can be many minutes. In
+PostgreSQL, <code>CREATE INDEX CONCURRENTLY</code> builds it while writes continue, taking longer and doing two passes. If it fails
+partway, it leaves an invalid index that you must drop and retry, so check afterwards.
+
+Every index also costs on each insert and update, plus disk and memory. Check that an index is used before you keep it:
+<code>pg_stat_user_indexes</code> shows how many scans each index has served since statistics were reset. An index with zero scans over
+a month of normal traffic is a candidate to drop.
+"""),
+]
+
+PROBLEM["interview"] = [
+    ("Why does OFFSET pagination get slower on later pages, and what do you use instead?", r"""
+The database must produce and discard every row before the offset, so page n costs work proportional to n. Keyset pagination filters on
+the last seen sort key, with a unique tiebreaker such as id, and uses the index to start right there, so every page costs the same. The
+trade-off is that you cannot jump to an arbitrary page number.
+"""),
+    ("How would you add an index to a 400-million-row table in production?", r"""
+Use <code>CREATE INDEX CONCURRENTLY</code> so writes continue, run it in a quiet period, and watch I/O and replication lag. Check the
+index is valid afterwards and drop and retry if not. Confirm with <code>EXPLAIN ANALYZE</code> that the target query uses it, and plan to
+check its usage stats later.
+"""),
+    ("An index on (trade_time, desk) exists. Why doesn't it help a query for one desk's latest trades?", r"""
+The index is sorted by time first, so one desk's rows are spread across the whole index. The database must scan from the newest entry
+backwards and filter by desk, which reads many entries for other desks. An index on (desk, trade_time) groups one desk's rows together in
+time order, so the query reads exactly the rows it returns.
+"""),
+]

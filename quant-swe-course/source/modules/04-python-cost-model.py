@@ -256,3 +256,131 @@ carries over the heap and names the update cost as the new problem.
         ("Lazy deletion", "Leaving a removed item in a structure and skipping it when it is reached later."),
     ],
 }
+
+MODULE["deeper"] = [
+    ("What an object costs in memory", r"""
+Every Python value is a full object on the heap with a reference count and a type pointer. On a 64-bit CPython build a small int
+takes 28 bytes, a float 24, an empty list 56, and an empty dict 64. A container holds 8-byte pointers to its items, and the items
+are counted separately. So the shape you choose for a record decides how much memory a million of them need.
+
+The table below measures 100,000 order records with three integer fields, including the integers themselves, on CPython 3.15.
+The numbers move a little between versions, and the ranking stays the same:
+
+```text
+shape                         bytes per record
+dict {"id":, "px":, "qty":}   288
+plain class                   200
+tuple (id, px, qty)           176
+class with __slots__          160
+NumPy structured array         24
+```
+
+A plain class stores its fields in a per-instance dict. <code>__slots__</code>, or <code>@dataclass(slots=True)</code>, removes that
+dict and stores the fields in fixed places, which saves memory and makes attribute access a little faster. A NumPy array stores raw
+8-byte numbers with no object per value, which is why research code holds price history in arrays and keeps Python objects for things
+that need behavior, such as live orders.
+"""),
+    ("Costs hidden in ordinary lines", r"""
+Some one-line operations do far more work than they look like. A slice <code>a[i:j]</code> copies j - i pointers, so a loop that
+slices the remaining list on every step is O(n^2). <code>x in some_list</code> is a scan. <code>list.insert(0, x)</code> and
+<code>del a[0]</code> shift everything. <code>" ".join(parts)</code> is linear, while building a string with <code>+=</code> in a loop
+may copy the whole string each time.
+
+Sorting is O(n log n) in general, but Python's sort (Timsort) finds runs that are already in order and merges them. Sorting a list that
+is already sorted, or two sorted lists glued together, takes close to O(n). So appending a few late ticks to a sorted day and calling
+<code>sort</code> again is cheaper than you might expect, while <code>heapq.merge</code> streams the merge without building a new list.
+
+A <code>key</code> function runs once per item, not once per comparison, so <code>sorted(orders, key=lambda o: (o.px, o.ts))</code>
+builds n keys and then compares tuples. Tuple comparison checks fields left to right and stops at the first difference, which makes
+compound keys cheap when the first field usually differs.
+"""),
+    ("Inside a dict", r"""
+A CPython dict has two arrays. A dense array holds entries in insertion order, each with the hash, the key, and the value. A sparse
+index table maps hash slots to positions in the dense array. Lookup hashes the key, probes the index table, and compares the key at
+each candidate until it finds a match or an empty slot. The table is kept at most about two thirds full so probes stay short.
+
+When the table fills, the dict allocates a bigger one and reinserts every entry. That makes most inserts cheap and a few expensive.
+For a dict that grows to ten million orders during the day, those resizes show up as latency spikes of many milliseconds. If you know
+the size in advance, building the dict in one step with a comprehension or <code>dict.fromkeys</code> avoids repeated growth, and some
+systems pre-allocate structures before the market opens for the same reason.
+
+Keys must be hashable and must not change while they sit in the dict. A tuple of ints works. A list does not. If you define
+<code>__eq__</code> on your own class, define <code>__hash__</code> from the same fields, or the class becomes unhashable. A frozen
+dataclass does both for you.
+"""),
+    ("Heap patterns for interviews and order books", r"""
+<code>heapq</code> compares whole items, so pushing <code>(price, order)</code> fails with a TypeError when two prices tie and Python
+tries to compare two order objects. Add a sequence number as a tie breaker. It also gives first-in, first-out order among equal
+priorities:
+
+```python
+import heapq, itertools
+seq = itertools.count()
+asks = []
+heapq.heappush(asks, (101_00, next(seq), "order-7"))
+heapq.heappush(asks, (101_00, next(seq), "order-9"))
+print(heapq.heappop(asks)[2])   # order-7: same price, earlier arrival
+```
+
+A heap cannot remove an item from the middle in O(log n). The usual fix is lazy deletion. Keep a set of cancelled ids, leave the entry in
+the heap, and discard it when it reaches the top. This keeps cancel at O(1). The cost is that the heap can fill with dead entries, so
+track how many there are and rebuild with <code>heapify</code> when they pass, say, half of the heap.
+
+For a top-k query over a stream, keep a min-heap of size k. Each new item is compared with <code>heap[0]</code> and replaces it only when
+it is bigger. That is O(n log k) time and O(k) memory, against O(n log n) and O(n) for sorting everything.
+"""),
+    ("The rest of the standard library toolbox", r"""
+A few more containers cover most interview and production needs. <code>collections.Counter</code> counts hashable items and has
+<code>most_common(k)</code>. <code>defaultdict(list)</code> groups items without the "check, then create" dance.
+<code>OrderedDict</code> has <code>move_to_end</code> and <code>popitem(last=False)</code>, so a least-recently-used cache is a few lines.
+<code>functools.lru_cache</code> gives you one for a pure function.
+
+<code>bisect</code> works on any sorted list, and since Python 3.10 it accepts a <code>key</code> argument. For a sorted collection that
+also needs fast inserts, the third-party <code>sortedcontainers.SortedList</code> keeps a list of short sorted lists, so inserts and
+deletes cost about O(log n) and indexing still works. It is a common answer in a coding round when you can name it and say how it works.
+
+The <code>array</code> module stores numbers of one C type compactly, like a one-dimensional NumPy array without the math. It is handy
+when you need compact storage and no third-party packages.
+"""),
+    ("Measuring instead of guessing", r"""
+Big-O tells you how cost grows. It does not tell you the constant. To compare two structures on your sizes, use <code>timeit</code>,
+which runs a snippet many times and turns off garbage collection while it runs. Report the minimum of several repeats, because the
+minimum is the run with the least noise from other processes.
+
+```python
+import timeit
+setup = "from collections import deque; a = list(range(10_000)); d = deque(a)"
+print(min(timeit.repeat("a.insert(0, 1); a.pop(0)", setup, number=10_000, repeat=5)))
+print(min(timeit.repeat("d.appendleft(1); d.popleft()", setup, number=10_000, repeat=5)))
+```
+
+Time at three sizes, such as 10^3, 10^4, and 10^5. If the time grows ten times when n grows ten times, the operation is linear. If it
+grows a hundred times, it is quadratic. That ratio is a better check of your cost model than any single number.
+"""),
+]
+
+MODULE["interview"] = [
+    ("You need to store ten million live orders in Python and look them up by id. What structure and what record type?", r"""
+A dict keyed by order id gives O(1) lookup, insert, and delete. For the records, use a class with <code>__slots__</code> or a slotted
+dataclass to save memory compared with a dict per order, since a plain dict per record costs roughly twice as much. Estimate the
+memory: about 160 bytes per record plus the dict entry and the key, so roughly 2 to 3 GB for ten million. If that is too much, keep
+the numeric fields in NumPy arrays indexed by a slot number and map id to slot in the dict.
+"""),
+    ("Why does Python's heapq not support decrease-key, and how do you work around it?", r"""
+A heap knows where an item is only by scanning, which is O(n), so there is no cheap way to find an entry to change. Two workarounds:
+lazy deletion, where you push the new entry and mark the old one dead, and an indexed heap, where you keep a dict from item to its
+position and update it on every swap. Lazy deletion is simpler and is enough for Dijkstra and for order books, as long as you rebuild
+when dead entries pile up.
+"""),
+    ("When would a sorted list beat a heap even though inserting into it is O(n)?", r"""
+When n is small, say a few thousand, because the O(n) shift is one fast memory move in C while each heap operation runs several Python
+level comparisons. Also when you need things a heap cannot give, such as the k-th item, a range query, or iteration in order. Say you
+would measure on real sizes, and for large n with frequent inserts you would reach for a balanced structure such as
+<code>SortedList</code>.
+"""),
+    ("Find the 100 largest trades in a stream of a billion without storing the stream.", r"""
+Keep a min-heap of size 100. For each trade, if the heap has fewer than 100 items push it, otherwise compare with <code>heap[0]</code>
+and use <code>heapreplace</code> when the new one is bigger. Time is O(n log 100) and memory O(100). Mention ties, the sequence-number
+tie breaker, and that <code>heapq.nlargest</code> does the same thing for an iterable.
+"""),
+]

@@ -230,3 +230,50 @@ A backtest takes 40 minutes: 28 loading prices, 8 simulating, 4 writing results.
         "repair": "if your prediction is far off, check that the stage you sped up was timed on the same input both times and that no other stage changed.",
     },
 }
+
+PROBLEM["deeper"] = [
+    ("Reading a flame graph", r"""
+A sampling profiler can draw its results as a flame graph. <code>py-spy record -o profile.svg --pid 4242</code> samples a running
+process for as long as you let it, then writes an SVG you open in a browser. Each box is a function. Its width is the share of samples
+in which that function was on the stack, and the boxes above it are the functions it called.
+
+Read it from the widest boxes down. A wide box with nothing above it is doing the work itself, which is where to look. A wide box made
+of many thin children is a dispatcher, and the time is spread across what it calls. A box for a network or file function means the
+program is waiting, and the fix is fewer or overlapping calls rather than faster code.
+
+For this job you would see <code>fetch_market_data</code> spanning most of the width, with <code>socket.recv</code> or an SSL read
+on top. That picture says "waiting on the network 3,000 times" at a glance, before you read any numbers.
+"""),
+    ("Fixing the step you found", r"""
+The profile tells you where, and the kind of time tells you how. Time spent waiting on many small requests responds to batching and to
+overlap. If the market data service has a bulk endpoint, one call for 3,000 symbols replaces 3,000 round trips. If it does not, a pool of
+threads or an async client with a concurrency limit runs many requests at once. Twenty in flight turns 3,000 sequential waits into about
+150. A cache keyed by symbol and date removes repeat calls across runs.
+
+After the change, profile again. The old second-slowest step is now the slowest, and Amdahl's law applies to it next. Stop when the job
+meets its deadline with margin, because each further step usually costs more and gains less.
+"""),
+    ("Keeping it fast", r"""
+A job that was made fast tends to drift back. Record the duration of each stage on every run and alert when one grows past its usual
+range, for example 50% above its 20-day median. For library code, a benchmark in CI catches regressions before they ship. Tools such as
+<code>pytest-benchmark</code> store results and compare them with a saved baseline. Run benchmarks on the same machine type each time,
+and set the failure threshold well above the normal noise.
+"""),
+]
+
+PROBLEM["interview"] = [
+    ("A profile shows 70% of time in one function called 3,000 times. What do you ask next?", r"""
+Whether that time is CPU work or waiting. Look at what sits on top of it in the stack, or compare wall time with CPU time. If it is
+waiting on the network, batch the calls, overlap them with a bounded pool, or cache results. If it is CPU work, look inside for the
+expensive lines or a quadratic pattern. Either way, predict the gain with Amdahl's law before changing anything.
+"""),
+    ("Why use a sampling profiler on a production service instead of cProfile?", r"""
+cProfile instruments every call, which slows code with many small calls a lot and changes its timing. A sampling profiler such as py-spy
+reads stacks from outside the process a hundred or so times a second, adds very little overhead, needs no code change or restart, and
+can attach to a process that is already misbehaving.
+"""),
+    ("You made one stage ten times faster but the job only got 8% faster. What happened?", r"""
+That stage was a small share of the total, so Amdahl's law capped the gain. If the stage was about 8.9% of the run time, a perfect
+tenfold speedup gives about 1 / (0.911 + 0.0089) ≈ 1.087. Profile again to find the stage that now dominates and work on that one.
+"""),
+]

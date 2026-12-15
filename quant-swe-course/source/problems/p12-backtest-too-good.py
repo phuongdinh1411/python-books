@@ -230,3 +230,47 @@ can still be placed after the final volume is known. Using the average up to day
         "repair": "if the corrected join still fails the test, print the rows it returns for one company around the publication date and compare them with available_at.",
     },
 }
+
+PROBLEM["deeper"] = [
+    ("A catalog of leaks", r"""
+Lookahead hides in more places than date columns. Back-adjusted prices are one. Adjusting history for splits divides old prices by
+factors that were only known later, so a filter such as "price below $5" applied to adjusted prices selects stocks by a price nobody saw
+at the time. Use raw prices for anything that depends on the price level, and adjusted prices for returns.
+
+Normalizing with the whole history is another. A z-score that subtracts the mean and divides by the standard deviation of ten years of
+data gives every past day knowledge of later years. Use rolling or expanding statistics that end on the decision day.
+
+Universe membership is a third. Today's index members, applied to the past, are survivors. And trading assumptions can leak: a signal
+that uses today's close and also trades at today's close assumes you could compute it and trade in the same instant.
+"""),
+    ("Too good because of the future, or too good because of luck", r"""
+A backtest can also look great with no leak at all, because the researcher tried many variants and kept the best one. Try 200 random
+signals and a handful will show a Sharpe ratio above 1 over a few years by chance alone. The two problems need different checks.
+
+For lookahead, perturb the future, as in the test above, and see if the past changes. Delay the signal by a day and see whether its
+performance collapses. For overfitting, keep a period the researcher never looked at and test the final choice there once. Count how many
+variants were tried, and discount the best result for that number; methods such as the deflated Sharpe ratio do this formally.
+
+A platform can help with both. It can run the perturbation test on every submitted alpha, record every variant a researcher simulates,
+and report the number alongside the winning result.
+"""),
+]
+
+PROBLEM["interview"] = [
+    ("Name five ways a backtest can use information it would not have had.", r"""
+Joining on the period a figure covers instead of when it was published. Using revised data instead of the first-published value.
+Today's universe membership applied to the past. Price-level filters on back-adjusted prices. Normalizing with full-sample statistics.
+Also: trading at the same close used to compute the signal, time zone offsets that stamp prices early, and <code>bfill</code> or
+nearest-match joins that pull later values backwards.
+"""),
+    ("How can you tell a lookahead bug from plain overfitting?", r"""
+Lookahead fails a mechanical test: change data after a date and earlier signals change, or delay the signal and its edge disappears.
+Overfitting passes those tests but fails on a held-out period and weakens as you account for how many variants were tried. So run the
+perturbation and delay tests first, then the out-of-sample check.
+"""),
+    ("What would you build into a research platform to prevent lookahead?", r"""
+A point-in-time data layer that filters every read on availability time, with revisions stored. Operators that can only look backwards,
+each declaring its lookback. A platform-wide delay setting. An automatic perturbation test on submitted alphas. And lineage that records
+which data versions each simulation used, so a later fix can find affected results.
+"""),
+]

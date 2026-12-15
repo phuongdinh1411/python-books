@@ -262,3 +262,121 @@ with what else the phone is doing.
         ("OOM killer", "The Linux mechanism that kills a process when memory runs out or a container exceeds its limit."),
     ],
 }
+
+MODULE["deeper"] = [
+    ("How processes start: fork, exec, and spawn", r"""
+On Linux a new process starts with <code>fork</code>, which makes a copy of the parent, and usually <code>exec</code>, which replaces
+that copy with a new program. The copy is cheap because of copy-on-write: parent and child share the same physical pages until one of
+them writes to a page, and only then does the kernel copy that page. A research job that loads 20 GB of prices and then forks 16 workers
+does not use 340 GB, as long as the workers only read.
+
+Python's reference counts weaken that saving. Reading an object updates its reference count, which writes to the page that holds it,
+so pages full of small Python objects get copied anyway. NumPy arrays hold their data in large buffers that are not touched by reference
+counting, which is one more reason to keep big data in arrays.
+
+Forking a process that has threads is risky. The child gets a copy of the memory, including any lock another thread was holding, but
+only the thread that called <code>fork</code>. A lock held at that moment stays locked forever in the child. That is why
+<code>multiprocessing</code> offers other start methods. <code>spawn</code> starts a fresh interpreter, which is slower but safe, and has
+been the default on macOS since Python 3.8. <code>forkserver</code> forks from a clean helper process, and Python 3.14 made it the
+default on Linux. Set it explicitly in code that must behave the same everywhere:
+
+```python
+import multiprocessing as mp
+ctx = mp.get_context("spawn")
+with ctx.Pool(processes=8) as pool:
+    results = pool.map(score_alpha, alpha_ids)
+```
+"""),
+    ("CPU limits inside containers", r"""
+A container's CPU limit is enforced as a time quota. A limit of 2 CPUs means the container may use 200 ms of CPU time in every 100 ms
+period, spread across any number of cores. A process with 8 busy threads on an 8-core host burns that 200 ms in about 25 ms of wall
+time. Then the kernel stops every thread until the next period starts, 75 ms later. Average CPU use looks fine, and yet requests that
+arrive in the stopped window wait up to 75 ms. That throttling shows up as tail latency that nobody can explain from CPU graphs.
+
+The fix is to size thread and process pools to the limit, not to the host. <code>os.cpu_count()</code> reports the host's cores, and
+<code>os.process_cpu_count()</code>, added in 3.13, reports the cores the process may be scheduled on. Neither one reads the container
+quota, so pass the worker count in through configuration. The throttle counters live in the container's cgroup files, such as
+<code>cpu.stat</code>, where <code>nr_throttled</code> and <code>throttled_usec</code> grow when this is happening.
+
+Memory limits work differently. There is no slowing down; the container is killed when it goes over, as the section above described.
+"""),
+    ("The page cache, writes, and fsync", r"""
+Linux keeps recently read file data in memory, in the page cache. The second read of a 2 GB file can be ten times faster than the
+first, because it comes from RAM. So time a read benchmark both cold and warm, and say which one you report. The <code>free</code>
+command lists this memory as buff/cache. It is reclaimed when programs need it, so a host with little "free" memory and a lot of cache
+is healthy.
+
+Writes are cached too. <code>write()</code> returns once the data is in the page cache, and the kernel writes it to disk later. If the
+machine loses power before then, the data is gone even though your program saw success. <code>os.fsync(fd)</code> waits until the
+device reports the data stored. Databases call it on every commit, which is why commit latency depends on the disk.
+
+A safe way to replace a file, used by most loaders, writes a temporary file, fsyncs it, and renames it over the old name. The rename is
+atomic, so a reader sees the old file or the new one and never a half-written mix:
+
+```python
+import os
+def write_atomic(path: str, data: bytes) -> None:
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+```
+
+For full safety after a crash, also fsync the directory that holds the file, so the rename itself is on disk.
+"""),
+    ("System calls and buffering", r"""
+Each system call crosses from your program into the kernel and back. That costs from well under a microsecond to a few microseconds,
+plus whatever work the call does. Code that makes one call per small item pays that cost millions of times. Writing a log line with an
+unbuffered <code>os.write</code> per line, or reading a socket one byte at a time, can spend most of its time crossing into the kernel.
+
+Python's file objects buffer for you. <code>open(path, "w")</code> collects writes in an 8 KB buffer and issues one
+<code>write</code> call when it fills. That is also why output can appear late or be lost if a process is killed: the buffer had not
+been flushed. Pass <code>flush=True</code> to <code>print</code>, or set <code>PYTHONUNBUFFERED=1</code>, for logs that must appear at
+once, such as a container's stdout.
+
+To see what a program asks the kernel for, run <code>strace -c python job.py</code> on Linux. It counts system calls by type. A job with
+four million <code>read</code> calls on a 400 MB file is reading 100 bytes at a time, and a bigger buffer is the fix.
+"""),
+    ("Reading the failure the OS reports", r"""
+Most "mystery" crashes leave a clear mark if you know where to look. A process killed by a signal exits with 128 plus the signal
+number, so 137 is SIGKILL, often the out-of-memory killer, and 143 is SIGTERM. The kernel log, read with <code>dmesg</code> or
+<code>journalctl -k</code>, names the process the OOM killer chose and how much memory it held.
+
+Error numbers name the cause. <code>ENOSPC</code> means no space left, which can also mean the disk ran out of inodes while bytes are
+still free, after a job created millions of tiny files; <code>df -i</code> shows it. <code>EMFILE</code> is the descriptor limit from
+the section above. <code>ECONNREFUSED</code> means nothing listens on that port. <code>ETIMEDOUT</code> means no answer at all, which
+often points at a firewall dropping packets.
+
+A short list of tools covers first checks on a Linux box: <code>top</code> or <code>htop</code> for CPU and memory per process,
+<code>vmstat 1</code> for swapping and run queue length, <code>iostat -x 1</code> for disk wait, <code>lsof -p PID</code> for open files
+and sockets, and <code>/proc/PID/status</code> for a process's resident memory and thread count.
+"""),
+]
+
+MODULE["interview"] = [
+    ("What happens, step by step, when a Linux process forks?", r"""
+The kernel creates a new process with a copy of the parent's page tables, file descriptor table, and signal settings, and marks the
+shared pages copy-on-write. Both return from <code>fork</code>, the child with 0 and the parent with the child's pid. Pages are copied
+only when one side writes. Only the calling thread exists in the child, so locks held by other threads stay locked. Usually the child
+then calls <code>exec</code> to load a new program. Mention that Python's reference counting writes to object pages and defeats some of
+the sharing.
+"""),
+    ("A container exits with code 137 and no traceback. What happened and how do you confirm it?", r"""
+137 is 128 + 9, so it received SIGKILL, most often from the out-of-memory killer when the container went over its memory limit. Confirm
+with the container runtime's status, such as Kubernetes showing <code>OOMKilled</code>, or with the kernel log. Then measure the job's
+peak memory against the limit, find what grew, and either fix the growth or raise the limit with a reason. Mention that no
+<code>finally</code> blocks ran, so check for half-written outputs.
+"""),
+    ("Why might a service with 30% average CPU still show 80 ms latency spikes in a container?", r"""
+CPU quota throttling. The container's limit is a time budget per 100 ms period, and many threads can spend it early in the period, after
+which every thread is paused until the next one. Check <code>nr_throttled</code> in the cgroup's <code>cpu.stat</code>. Fix it by sizing
+thread pools to the limit, raising the limit, or removing the CPU limit for latency-sensitive services while keeping a request.
+"""),
+    ("How do you write a file so readers never see a partial version, even after a crash?", r"""
+Write to a temporary file in the same directory, flush and fsync it, then <code>os.replace</code> it over the target, which is an
+atomic rename on the same filesystem. Fsync the directory so the rename survives a crash. Readers open either the old file or the new
+one. On object storage, which has no rename, write to a new key and publish by updating a pointer or a table snapshot.
+"""),
+]

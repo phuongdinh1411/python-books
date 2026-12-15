@@ -47,14 +47,41 @@ def esc(s: str) -> str:
     return html.escape(str(s), quote=True)
 
 
+def _code_blocks(text: str) -> tuple[str, list[str]]:
+    """Pull code out before paragraph splitting so blank lines inside code survive.
+
+    Accepts ```lang fenced blocks (escaped here) and raw <pre>...</pre> blocks (kept as written).
+    """
+    import re
+    blocks: list[str] = []
+
+    def keep(html_block: str) -> str:
+        blocks.append(html_block)
+        return f"\n\n@@CODE{len(blocks) - 1}@@\n\n"
+
+    def fence(m: "re.Match[str]") -> str:
+        lang = m.group(1) or "python"
+        body = html.escape(m.group(2).strip("\n"), quote=False)
+        return keep(f'<pre><code class="language-{lang}">{body}</code></pre>')
+
+    text = re.sub(r"```([a-z]*)\n(.*?)```", fence, text, flags=re.S)
+    text = re.sub(r"<pre>.*?</pre>", lambda m: keep(m.group(0)), text, flags=re.S)
+    return text, blocks
+
+
 def paras(text: str | list[str]) -> str:
     """Accept a string of blank-line separated paragraphs or a list; keep inline HTML."""
+    blocks: list[str] = []
     if isinstance(text, list):
         parts = text
     else:
-        parts = [p.strip() for p in text.strip().split("\n\n")]
+        text, blocks = _code_blocks(text)
+        parts = [p.strip() for p in text.strip().split("\n\n") if p.strip()]
     out = []
     for p in parts:
+        if p.startswith("@@CODE") and p.endswith("@@"):
+            out.append(blocks[int(p[6:-2])])
+            continue
         p = " ".join(p.split()) if not p.lstrip().startswith(("<pre", "<div", "<table", "<ul", "<ol")) else p.strip()
         out.append(p if p.startswith("<") and not p.startswith(("<code", "<strong", "<em", "<a ")) else f"<p>{p}</p>")
     return "\n".join(out)
@@ -142,7 +169,7 @@ def render_module(meta: dict, track: dict, m: dict) -> str:
         f'<div><h3>{t}</h3><p class="card-lead">{lead}</p><ul class="card-points">{"".join(f"<li>{b}</li>" for b in bullets)}</ul></div>'
         for t, (lead, bullets) in zip(grid_titles, m["grid"])
     )
-    core = "".join(f"<h3>{h}</h3>{paras(body)}" for h, body in m["core"])
+    core = "".join(f"<h3>{h}</h3>{paras(body)}" for h, body in m["core"] + m.get("deeper", []))
     recall = "".join(f"<li>{r}</li>" for r in m["recall"])
     return f"""<header class="module-header">
   <p class="module-eyebrow">{esc(track["title"])}</p>
@@ -181,6 +208,7 @@ def render_module(meta: dict, track: dict, m: dict) -> str:
 <section class="expert-upgrade" id="s-reason">
   <h2>How to reason about this</h2>
   {moves_html(m["moves"])}
+  {interview_html(m.get("interview", []))}
   <h3>Recall without looking</h3>
   <ul>{recall}</ul>
   <h3>Show you understand</h3>
@@ -197,6 +225,28 @@ def render_module(meta: dict, track: dict, m: dict) -> str:
 </section>
 {build_section(m["build"])}
 """
+
+
+def interview_html(qs: list[tuple[str, str]]) -> str:
+    if not qs:
+        return ""
+    items = "".join(
+        f'<div class="interview-q" data-interview><p class="interview-stem">{q}</p>'
+        f'<details><summary>Compare with a strong answer</summary>{paras(a)}</details></div>'
+        for q, a in qs
+    )
+    return (
+        '<h3>Questions an interviewer will ask</h3>'
+        '<p>Answer each one out loud in under two minutes, then open the strong answer and compare.</p>'
+        f"{items}"
+    )
+
+
+def deeper_html(sections: list[tuple[str, str]]) -> str:
+    if not sections:
+        return ""
+    body = "".join(f"<h3>{h}</h3>{paras(b)}" for h, b in sections)
+    return f'<div class="going-deeper" data-deeper>{body}</div>'
 
 
 def prompt_html(kind: str, p: dict) -> str:
@@ -236,6 +286,7 @@ def render_problem(meta: dict, track: dict, p: dict) -> str:
   <h2>The name for it</h2>
   {paras(p["expert_name"])}
   <div class="teach-back"><h3>Explain It to a Friend</h3><p>{p["teach_back"]}</p></div>
+  {deeper_html(p.get("deeper", []))}
 </section>
 <section class="lesson-diagram" id="s-picture" data-lesson-diagram>
   <h2>Picture the idea</h2>
@@ -253,6 +304,7 @@ def render_problem(meta: dict, track: dict, p: dict) -> str:
   <h2>How to reason about this</h2>
   {moves_html(p["moves"])}
   {paras(p["trap"])}
+  {interview_html(p.get("interview", []))}
 </section>
 <section class="practice-levels" id="s-practice">
   <h2>Practice in levels</h2>

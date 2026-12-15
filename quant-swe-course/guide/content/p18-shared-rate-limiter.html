@@ -27,6 +27,29 @@
   <p>The limiter in each process is a token bucket: a bucket holds up to a burst capacity of tokens, refills at a steady rate, and each order spends one. Option C keeps a central bucket per strategy and lets each process take tokens in batches, which is how many large systems share rate limits without a network call per request. Whatever the design, refill and take must happen as one atomic step at the store, or two processes can both take the last tokens.</p>
 <p>The second decision is what to do when the central store cannot be reached. Rejecting orders while the safety check cannot run is called fail closed; allowing them is fail open. For an order gateway, fail closed is usually right, because a broken strategy sending unlimited orders is worse than a short pause, while a read-only data API might fail open. Write the choice down in the limiter's interface, so nobody discovers it during an outage.</p>
   <div class="teach-back"><h3>Explain It to a Friend</h3><p>Eight processes each allowing 100 orders a second together allowed 800, because nobody counted the total. To share one limit you either split it into fixed shares, which wastes capacity when traffic is uneven, or keep the count in one place. A central count checked on every order is exact and adds a round trip to each one. Borrowing tokens in batches of 20 from the central store makes the round trip rare and bounds the error at 160 orders. When the store is down, an order gateway should reject orders rather than allow them, because unlimited orders are the danger the limit exists for. Batching only works if the processes return or expire unused tokens, or a crashed process strands its batch.</p></div>
+  <div class="going-deeper" data-deeper><h3>The atomic step, as a Redis script</h3><p>In Redis, a Lua script runs as one step. No other command runs in the middle of it. So refill and take can live in one script. Use the server's clock, not each client's, so clients with skewed clocks cannot cheat:</p>
+<pre><code class="language-lua">-- KEYS[1] = bucket key; ARGV = capacity, rate per second, cost
+local capacity = tonumber(ARGV[1])
+local rate     = tonumber(ARGV[2])
+local cost     = tonumber(ARGV[3])
+local t   = redis.call("TIME")
+local now = tonumber(t[1]) + tonumber(t[2]) / 1e6
+
+local state  = redis.call("HMGET", KEYS[1], "tokens", "ts")
+local tokens = tonumber(state[1]) or capacity
+local ts     = tonumber(state[2]) or now
+tokens = math.min(capacity, tokens + (now - ts) * rate)
+
+local allowed = 0
+if tokens &gt;= cost then
+  tokens = tokens - cost
+  allowed = 1
+end
+redis.call("HSET", KEYS[1], "tokens", tokens, "ts", now)
+redis.call("EXPIRE", KEYS[1], 3600)
+return allowed</code></pre>
+<p>Each call costs one round trip, often a few hundred microseconds in one data centre. To take tokens in batches, pass a larger <code>cost</code> and spend the batch locally.</p><h3>How big should a batch be?</h3><p>Batches trade accuracy for speed. With the lesson's 8 processes each holding a batch of 20, up to 160 tokens can sit in local hands at once, which is where the 160-order error bound comes from. A process that holds unused tokens also blocks the others until its batch runs out or expires. Smaller batches shrink both problems and cost more round trips. A batch of 5 cuts the bound to 40 and needs four times as many calls to the store.</p>
+<p>Give each batch a short life, such as one second, so unused tokens lapse. Then the most a strategy can send in any second is its limit plus the tokens still held. Test the limiter with many processes calling at once. Check the total allowed per second against the limit, and check what happens when the store is slow or down.</p></div>
 </section>
 <section class="lesson-diagram" id="s-picture" data-lesson-diagram>
   <h2>Picture the idea</h2>
@@ -44,6 +67,7 @@
   <h2>How to reason about this</h2>
   <p class="move-ref" data-move="bound-every-queue">Bound every queue and buffer, including the flow of orders from each strategy. The limit is that bound; what this problem adds is that the bound must count the total across copies and must decide what happens at the limit, rejecting orders rather than queueing them, since a queued order is sent late at a price the strategy no longer wants. <a href="./?view=patterns#pattern-bound-every-queue">Playbook: Bound every queue and buffer</a></p>
   <p>The tempting fix is to divide the limit evenly and give each process 12.5 orders a second. It caps the total and needs no network, so it looks free. It breaks whenever traffic is uneven, which load balancers make common: a strategy whose orders land mostly on two processes gets 25 a second, a quarter of its allowance, during exactly the busy moments when it needs to trade. Fixed shares fit only when traffic is spread evenly and stays that way; otherwise share the count.</p>
+  <h3>Questions an interviewer will ask</h3><p>Answer each one out loud in under two minutes, then open the strong answer and compare.</p><div class="interview-q" data-interview><p class="interview-stem">Why must refill and take be one atomic step in a shared limiter?</p><details><summary>Compare with a strong answer</summary><p>If two processes each read 1 token and then each write 0, both send an order on the last token. That is the classic read, then write race. A script or transaction at the store does the read, refill, check, and write together. No other client can act between them.</p></details></div><div class="interview-q" data-interview><p class="interview-stem">Should the limiter fail open or fail closed when Redis is down?</p><details><summary>Compare with a strong answer</summary><p>For an order gateway, fail closed, or fall back to a strict local limit. Sending unlimited orders while the safety check is blind can break venue rules and cause losses. For a less critical limit, such as a research API, failing open with a local cap may be fine. Say the choice in the interface and alert on the fallback.</p></details></div><div class="interview-q" data-interview><p class="interview-stem">Each process takes tokens in batches of 20. What can go wrong, and how do you bound it?</p><details><summary>Compare with a strong answer</summary><p>Idle processes can hold tokens others need, and the total sent in a second can exceed the limit by what is held. Use small batches next to the limit, give batches a short expiry, and return or drop unused tokens. Then the worst case is the limit plus the outstanding batches, which you can state as a number.</p></details></div>
 </section>
 <section class="practice-levels" id="s-practice">
   <h2>Practice in levels</h2>

@@ -235,3 +235,55 @@ With one transaction for the file, the first run's 3,000 committed rows would ne
         "repair": "if a retry doubles rows, check that the unique rule exists on the table and that the inserts and marker share one transaction.",
     },
 }
+
+PROBLEM["deeper"] = [
+    ("Cleaning up duplicates that already exist", r"""
+You cannot add a unique constraint while the table holds duplicates, so clean first. Find them with a window function, keep one row per
+key by a stated rule, such as the earliest <code>loaded_at</code>, and delete the rest inside a transaction after saving them to a side
+table:
+
+```sql
+BEGIN;
+CREATE TABLE fills_dupes_20240604 AS
+SELECT * FROM (
+    SELECT f.*, ROW_NUMBER() OVER (PARTITION BY venue, exec_id ORDER BY loaded_at) AS rn
+      FROM fills f
+) t WHERE rn > 1;
+
+DELETE FROM fills f
+ USING fills_dupes_20240604 d
+ WHERE f.ctid = d.ctid;         -- ctid: PostgreSQL's physical row id, needed because the rows are otherwise identical
+COMMIT;
+
+CREATE UNIQUE INDEX CONCURRENTLY fills_venue_exec ON fills (venue, exec_id);
+```
+
+Check the saved count against your estimate before you commit, and recompute any positions or reports built from the doubled rows. The
+side table is your undo if the rule was wrong.
+"""),
+    ("When the data has no natural key", r"""
+Some sources do not give each record an id. Ask the source to add one first, since the producer is the only place that knows whether two
+identical rows are a resend or two real events. Two trades of 100 shares at the same price in the same millisecond can both be real.
+
+If that is not possible, build a key from the file and position: vendor, file name, and line number identify a row uniquely as long as
+the vendor never rewrites a file under the same name. A hash of the row's content only works when identical content truly means
+the same event, and for trades it often does not. Whatever you choose, write the rule down next to the constraint.
+"""),
+]
+
+PROBLEM["interview"] = [
+    ("How do you make an order submission API safe to retry?", r"""
+The client generates an idempotency key, such as a client order id, and sends it with each attempt. The server stores the key with the
+result in the same transaction that creates the order, under a unique constraint. A retry with the same key returns the stored result.
+A retry with the same key and a different payload is rejected, because it means the client is confused.
+"""),
+    ("You find 6,000 duplicated fills in production. What are your steps?", r"""
+Stop the source of new duplicates, for example by pausing the retrying job. Measure which reports and positions used the doubled rows.
+Save the duplicates to a side table, delete them by a stated rule in a transaction, then add the unique index concurrently. Recompute
+affected positions and reports, tell their users what changed, and add the retry test that would have caught it.
+"""),
+    ("Why put the uniqueness rule in the database instead of in the loader code?", r"""
+Every writer obeys a database constraint, including scripts written next year and manual fixes. A check in one loader protects only that
+loader and races with concurrent writers that check at the same moment. The database also enforces it atomically with the insert.
+"""),
+]

@@ -230,3 +230,50 @@ Table rows: A closes 10, 11, 12; B closes 40, 42. Ungrouped <code>diff()</code> 
         "repair": "if the comparison fails after the fix, print the first mismatching stock's rows from both versions and check the sort order of its dates.",
     },
 }
+
+PROBLEM["deeper"] = [
+    ("The same leak through other operations", r"""
+Anything that reads neighbouring rows can cross from one stock into the next when the group is missing. <code>rolling(20).mean()</code>
+on a long table blends the last 19 days of one stock into the first day of the next. <code>ffill</code> carries the last price of one
+company into the first missing row of another. <code>cumsum</code> keeps adding across the boundary. And <code>shift(1)</code> used to
+lag a signal puts one stock's yesterday onto another stock's today.
+
+Order matters as much as grouping. Concatenating two files, one for January and one for February, and forgetting to sort gives rows in
+file order, so a groupby by stock still computes a February return from the wrong neighbour if the files overlap. Duplicate rows for one
+stock and date, often from a vendor resend, turn a return into 0% followed by the real move.
+"""),
+    ("Guard rails that catch it every time", r"""
+Put the checks in the function that builds features, so they run on every call:
+
+```python
+def check_panel(df: pd.DataFrame) -> None:
+    dup = df.duplicated(subset=["stock", "date"]).sum()
+    if dup:
+        raise ValueError(f"{dup} duplicate (stock, date) rows")
+    if not df.groupby("stock")["date"].is_monotonic_increasing.all():
+        raise ValueError("dates are not sorted within each stock")
+```
+
+Then add a sanity report on outputs. List the largest absolute daily returns each day with the stock and date. A -50% day in a large,
+liquid stock is almost always a data problem: a missing group, a split that was not adjusted, or a ticker that now points at a different
+company. A human glancing at the top ten each morning catches what no unit test was written for.
+"""),
+]
+
+PROBLEM["interview"] = [
+    ("Compute a 5-day moving average of close per stock from a long table. What can go wrong?", r"""
+Sort by stock and date, then <code>df.groupby("stock")["close"].transform(lambda s: s.rolling(5).mean())</code> or the groupby rolling
+form with the extra index level dropped. Things that go wrong: no group, so windows span two stocks; unsorted dates; duplicates; missing
+days counted as rows; and prices not adjusted for splits. Mention <code>min_periods</code> for the first rows.
+"""),
+    ("How would you detect this class of bug in a dataset that is already in production?", r"""
+Scan for returns on the first row of each stock and for extreme daily returns, and list them. Check uniqueness of (stock, date) and
+sorting within stock. Recompute a sample of features with a slow per-stock loop and compare. Then add those checks to the pipeline so
+they run on every load.
+"""),
+    ("When do you group by date instead of by stock?", r"""
+For cross-sectional features that compare stocks on the same day, such as ranks, z-scores, or subtracting the day's average. Time-series
+features such as returns, lags, and rolling windows group by stock. Mixing them up gives numbers that look plausible and mean something
+else, so name the grouping in the feature's docstring.
+"""),
+]
