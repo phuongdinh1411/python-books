@@ -98,7 +98,7 @@ import logging
 from confluent_kafka import Producer, KafkaException
 from confluent_kafka.admin import AdminClient, NewTopic
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 
 logger = logging.getLogger(__name__)
 
@@ -133,7 +133,7 @@ class OrderProducer:
         value = json.dumps({
             **order,
             "event_type": "order_created",
-            "event_time": datetime.utcnow().isoformat(),
+            "event_time": datetime.now(timezone.utc).isoformat(),  # utcnow() is deprecated
         }).encode()
 
         try:
@@ -162,7 +162,7 @@ class OrderProducer:
         self.flush()
 
 
-# Usage:
+# Usage (get_orders() is your source of order dicts):
 with OrderProducer() as producer:
     for order in get_orders():
         producer.send_order(order)
@@ -215,7 +215,7 @@ class OrderConsumer:
         logger.info("Shutdown signal received")
         self.running = False
 
-    def consume(self, process_fn: Callable[[dict], None], batch_size: int = 100) -> None:
+    def consume(self, process_fn: Callable[[list[dict]], None], batch_size: int = 100) -> None:
         """Consume and process messages in batches."""
         try:
             while self.running:
@@ -233,8 +233,13 @@ class OrderConsumer:
 
                     try:
                         record = json.loads(msg.value().decode("utf-8"))
+                        # keep the source position, so the sink can store it (Section 3)
+                        record["_partition"] = msg.partition()
+                        record["_offset"] = msg.offset()
                         batch.append(record)
                     except json.JSONDecodeError as e:
+                        # Skipped here and committed with the batch, i.e. dropped.
+                        # In production send it to a dead-letter topic (Section 7).
                         logger.error(f"Invalid JSON at offset {msg.offset()}: {e}")
                         continue
 
@@ -286,17 +291,15 @@ def get_consumer_lag(group_id: str, topics: list[str]) -> dict:
             TopicPartition(topic, p)
             for p in metadata.topics[topic].partitions
         ]
-        # Get committed offsets (where consumer is)
-        committed = consumer.committed(partitions)
-        # Get end offsets (where producer is)
-        end_offsets = consumer.get_watermark_offsets
+        # Committed offsets: where the group is
+        committed = consumer.committed(partitions, timeout=10)
 
-        for partition in partitions:
-            tp = TopicPartition(partition.topic, partition.partition)
-            low, high = consumer.get_watermark_offsets(tp)
-            committed_offset = committed[partitions.index(partition)].offset
-            lag = high - committed_offset if committed_offset >= 0 else high
-            lag_report[f"{topic}[{partition.partition}]"] = lag
+        for tp in committed:
+            # Watermarks: low = oldest offset still retained, high = next offset to be written
+            low, high = consumer.get_watermark_offsets(tp, timeout=10)
+            # No commit yet (offset < 0): the group would start from low with "earliest"
+            lag = high - tp.offset if tp.offset >= 0 else high - low
+            lag_report[f"{topic}[{tp.partition}]"] = lag
 
     consumer.close()
     return lag_report
@@ -320,18 +323,24 @@ Exactly-once   → Kafka Transactions: atomically produce outputs + commit input
 ```
 
 ```python
-# Idempotent consumer pattern (at-least-once + dedup = exactly-once *effects*)
+# Idempotent consumer pattern (at-least-once + dedup = exactly-once *effects*).
+# The consumer in Section 2 adds _partition and _offset to each record.
 def upsert_orders(orders: list[dict]) -> None:
     with db_session() as session:
         for order in orders:
             session.execute("""
-                INSERT INTO orders (id, customer_id, total, kafka_offset)
-                VALUES (:id, :customer_id, :total, :kafka_offset)
+                INSERT INTO orders (id, customer_id, total, kafka_partition, kafka_offset)
+                VALUES (:id, :customer_id, :total, :kafka_partition, :kafka_offset)
                 ON CONFLICT (id) DO UPDATE
-                    SET total        = EXCLUDED.total,
-                        kafka_offset = EXCLUDED.kafka_offset
-                -- Idempotent: same message processed twice = same result
-            """, {**order, "kafka_offset": order["_offset"]})
+                    SET total           = EXCLUDED.total,
+                        kafka_partition = EXCLUDED.kafka_partition,
+                        kafka_offset    = EXCLUDED.kafka_offset
+                    -- Skip a replay of an OLDER message for this id, which would undo a newer
+                    -- update. Offsets only compare within a partition; the key (customer_id)
+                    -- keeps one id's messages in one partition.
+                    WHERE orders.kafka_partition <> EXCLUDED.kafka_partition
+                       OR orders.kafka_offset   <  EXCLUDED.kafka_offset
+            """, {**order, "kafka_partition": order["_partition"], "kafka_offset": order["_offset"]})
 ```
 
 ## Section 4: Spark Structured Streaming
@@ -341,9 +350,11 @@ from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 from pyspark.sql.types import StructType, StringType, DoubleType, TimestampType
 
+# Needs the Kafka connector: spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_2.13:<spark version>
+# (spark.streaming.stopGracefullyOnShutdown only affects the old DStream API; a Structured
+# Streaming query restarts cleanly from its checkpoint, or you call query.stop().)
 spark = SparkSession.builder \
     .appName("Order Stream Processor") \
-    .config("spark.streaming.stopGracefullyOnShutdown", "true") \
     .getOrCreate()
 
 # Define schema for JSON messages
@@ -456,7 +467,9 @@ query_kafka.awaitTermination()
 
 ```python
 # Enrich streaming orders with customer data from a static DataFrame
-customers = spark.read.parquet("customers/")  # static data
+from pyspark.sql.functions import broadcast
+
+customers = spark.read.parquet("customers/")  # static data, read once at query start
 customers.cache()
 
 enriched = valid_orders.join(
@@ -469,10 +482,14 @@ enriched = valid_orders.join(
 ### Pattern 2: Deduplication
 
 ```python
-# Deduplicate within a watermark window
+# Deduplicate by order id (Spark 3.5+): drops any repeat of an id seen within the watermark,
+# even when the retry carries a different event_time
 deduplicated = valid_orders \
     .withWatermark("event_time", "1 hour") \
-    .dropDuplicates(["id", "event_time"])  # dedup by order_id within window
+    .dropDuplicatesWithinWatermark(["id"])
+
+# Older pattern: dropDuplicates(["id", "event_time"]) only drops exact (id, event_time) pairs.
+# Tested: a retry of order 1 with event_time 3 minutes later was kept as a second row.
 ```
 
 ### Pattern 3: Late data handling
@@ -486,6 +503,9 @@ orders_with_watermark = orders \
         F.window("event_time", "5 minutes")
     ).count()
 # State is kept until: window end + watermark delay = safe to output
+# The watermark (max event time seen - 10 minutes) moves at the end of each micro-batch,
+# so an old event in the SAME batch as a newer one is still counted; it is dropped only
+# once an earlier batch has moved the watermark past its window.
 ```
 
 ## Section 6: Schema Registry and Avro (production Kafka)
@@ -568,30 +588,31 @@ while True:
 
 ## Section 7: Dead-letter queue (DLQ) pattern
 
-A message that fails processing (bad schema, a downstream error that retries cannot fix) should not block the partition or vanish. Route it to a DLQ topic with the error and the original offset in the headers, then inspect and replay it once the cause is fixed.
+A message that fails processing (bad schema, a downstream error that retries cannot fix) should not block the partition or vanish. Route it to a DLQ topic together with the error and its original topic, partition, and offset (here in the message body; Kafka headers work too), then inspect and replay it once the cause is fixed.
 
 ```python
 import json
 import logging
-from confluent_kafka import Producer, Consumer, KafkaException
+from datetime import datetime, timezone
+from confluent_kafka import Consumer, KafkaException, Producer, TopicPartition
 
 logger = logging.getLogger(__name__)
 
 DLQ_TOPIC = "orders.dlq"
 
-dlq_producer = Producer({"bootstrap.servers": "localhost:9092"})
+dlq_producer = Producer({"bootstrap.servers": "localhost:9092", "enable.idempotence": True})
 
-def send_to_dlq(msg, error: str, context: dict = {}) -> None:
+
+def send_to_dlq(msg, error: str) -> None:
     """Route a failed message to the Dead-Letter Queue with error metadata."""
     dlq_record = {
         "original_topic":     msg.topic(),
         "original_partition": msg.partition(),
         "original_offset":    msg.offset(),
         "original_key":       msg.key().decode("utf-8") if msg.key() else None,
-        "original_value":     msg.value().decode("utf-8") if msg.value() else None,
+        "original_value":     msg.value().decode("utf-8", errors="replace") if msg.value() else None,
         "error_message":      error,
-        "error_context":      context,
-        "failed_at":          datetime.utcnow().isoformat(),
+        "failed_at":          datetime.now(timezone.utc).isoformat(),
     }
     dlq_producer.produce(
         topic=DLQ_TOPIC,
@@ -602,51 +623,74 @@ def send_to_dlq(msg, error: str, context: dict = {}) -> None:
     logger.warning("Sent to DLQ: offset=%s error=%s", msg.offset(), error)
 
 
+def validate(record: dict) -> None:
+    if not record.get("id"):
+        raise ValueError("Missing field: id")
+    total = record.get("total")
+    if total is None or total < 0:
+        raise ValueError(f"Invalid total: {total!r}")
+
+
 def process_with_dlq(messages: list) -> None:
-    """Process a batch; send failures to DLQ instead of crashing."""
-    successes, failures = 0, 0
+    """Process a batch; send bad records to the DLQ instead of crashing.
+    The caller commits the batch's offsets after this returns."""
+    good, failures = [], 0
     for msg in messages:
         try:
-            record = json.loads(msg.value().decode("utf-8"))
-            # Validate required fields
-            if not record.get("id"):
-                raise ValueError("Missing field: id")
-            if record.get("total", -1) < 0:
-                raise ValueError(f"Negative total: {record['total']}")
-            # Process the valid record
-            save_to_db(record)
-            successes += 1
-        except (json.JSONDecodeError, ValueError, KeyError) as e:
-            # Recoverable / data error → DLQ
-            send_to_dlq(msg, str(e), {"record": msg.value().decode("utf-8")[:200]})
+            record = json.loads(msg.value())
+            validate(record)
+            good.append(record)
+        except (json.JSONDecodeError, UnicodeDecodeError, ValueError) as e:
+            # Data error: retrying will not help, so park it in the DLQ
+            send_to_dlq(msg, str(e))
             failures += 1
-        except Exception as e:
-            # Unrecoverable / infrastructure error → re-raise (triggers retry)
-            logger.error("Unrecoverable error: %s", e)
-            raise
+    save_to_db(good)            # infrastructure errors propagate: no commit, batch is retried
+    # Make sure the DLQ copies are stored before the caller commits the source offsets;
+    # otherwise a crash right after the commit loses those messages.
+    if dlq_producer.flush(10) > 0:
+        raise KafkaException("DLQ messages not delivered; not committing")
+    logger.info("Batch complete: saved=%d dlq=%d", len(good), failures)
 
-    logger.info("Batch complete: success=%d dlq=%d", successes, failures)
 
-# DLQ Replay: re-process DLQ messages after fixing the bug
 def replay_dlq(from_timestamp: str) -> None:
-    """Re-process DLQ messages from a given timestamp."""
+    """Re-process DLQ records written at or after from_timestamp, once the bug is fixed.
+    Reads up to the end offsets seen at start, so a quiet second (or the 3-second
+    group join on startup) does not end the replay early."""
     consumer = Consumer({
         "bootstrap.servers": "localhost:9092",
         "group.id": "dlq-replay",
         "auto.offset.reset": "earliest",
         "enable.auto.commit": False,
     })
-    consumer.subscribe([DLQ_TOPIC])
-    while True:
+    meta = consumer.list_topics(DLQ_TOPIC, timeout=10)
+    partitions = [TopicPartition(DLQ_TOPIC, p) for p in meta.topics[DLQ_TOPIC].partitions]
+    end = {tp.partition: consumer.get_watermark_offsets(tp, timeout=10)[1] for tp in partitions}
+    start = {tp.partition: tp.offset for tp in consumer.committed(partitions, timeout=10)}
+    todo = {p for p in end if end[p] > max(start[p], 0)}
+    consumer.assign([TopicPartition(DLQ_TOPIC, p, start[p]) for p in todo])
+
+    replayed, still_failing = 0, 0
+    while todo:
         msg = consumer.poll(1.0)
         if msg is None:
-            break
-        dlq_record = json.loads(msg.value().decode("utf-8"))
+            continue
+        if msg.error():
+            raise KafkaException(msg.error())
+        dlq_record = json.loads(msg.value())
         if dlq_record["failed_at"] >= from_timestamp:
-            original = json.loads(dlq_record["original_value"])
-            save_to_db(original)   # re-process with the fixed code
-            consumer.commit(asynchronous=False)
+            try:
+                original = json.loads(dlq_record["original_value"])
+                validate(original)
+                save_to_db([original])         # re-process with the fixed code
+                replayed += 1
+            except (json.JSONDecodeError, TypeError, ValueError) as e:
+                still_failing += 1             # bad data, not a bug: fix by hand or drop
+                logger.error("Still failing at DLQ offset %s: %s", msg.offset(), e)
+        consumer.commit(message=msg, asynchronous=False)
+        if msg.offset() + 1 >= end[msg.partition()]:
+            todo.discard(msg.partition())
     consumer.close()
+    logger.info("Replay done: replayed=%d still_failing=%d", replayed, still_failing)
 ```
 
 ## Exercises
