@@ -184,12 +184,17 @@ result = con.execute("""
     ORDER BY month
 """).df()
 
-# PIVOT (DuckDB 0.8+)
+# PIVOT (DuckDB 0.8+): one column per status value.
+# GROUP BY takes column names, not expressions, so compute the month in a subquery first.
 result = con.execute("""
-    PIVOT orders
+    PIVOT (
+        SELECT DATE_TRUNC('month', created_at) AS month, status, total
+        FROM read_parquet('orders.parquet')
+    )
     ON status
     USING SUM(total)
-    GROUP BY DATE_TRUNC('month', created_at)
+    GROUP BY month
+    ORDER BY month
 """).df()
 ```
 
@@ -262,6 +267,7 @@ df = dataset.read().to_pandas()
 ```python
 # 1. Choose good partition columns
 # GOOD: low-ish cardinality (10s to 1000s of values), often filtered
+# (assumes year and month columns were derived from created_at first)
 pq.write_to_dataset(table, "data/", partition_cols=["year", "month", "status"])
 # BAD: high cardinality (never partition by user_id or order_id!)
 
@@ -273,11 +279,17 @@ pq.write_to_dataset(table, "data/", partition_cols=["year", "month", "status"])
 # 3. Use Polars for faster Parquet processing
 import polars as pl
 
-df = pl.read_parquet(
-    "data/orders/*.parquet",
-    columns=["id", "total", "status"],   # column pruning
+# A partitioned dataset keeps its files in status=.../ subfolders, so "data/orders/*.parquet"
+# matches nothing. Point at the folder and let Polars read the partition values from the paths.
+# scan_parquet is lazy: the filter and the column list are pushed down into the read.
+(
+    pl.scan_parquet("data/orders/", hive_partitioning=True)
+    .select("id", "total", "status")      # column pruning
+    .filter(pl.col("total") > 100)        # row-group skipping by min/max statistics
+    .group_by("status")
+    .agg(pl.col("total").sum())
+    .collect()
 )
-df.filter(pl.col("total") > 100).group_by("status").agg(pl.col("total").sum())
 ```
 
 ## Section 4: Dimensional modeling (star schema)
@@ -299,8 +311,9 @@ Star Schema (OLAP):
                           │
   ┌──────────────┐    ┌───▼──────────────────┐    ┌──────────────┐
   │ dim_customer │    │   fact_orders         │    │ dim_product  │
-  │ customer_key ├────┤ order_key      PK     ├────┤ product_key  │
-  │ full_name    │    │ customer_key   FK      │    │ name         │
+  │ customer_key ├────┤ order_line_key PK     ├────┤ product_key  │
+  │ full_name    │    │ order_id              │    │ name         │
+  │              │    │ customer_key   FK      │    │              │
   │ country      │    │ product_key    FK      │    │ category     │
   │ segment      │    │ date_key       FK      │    │ brand        │
   └──────────────┘    │ quantity              │    └──────────────┘
@@ -327,9 +340,36 @@ CREATE TABLE dim_customer (
     is_current   BOOLEAN DEFAULT TRUE
 );
 
--- Fact table: measurements, keys, no descriptions
+CREATE TABLE dim_product (
+    product_key  SERIAL PRIMARY KEY,
+    product_id   INTEGER,              -- source system key
+    name         TEXT,
+    category     TEXT,
+    brand        TEXT
+);
+
+CREATE TABLE dim_date (
+    date_key     INTEGER PRIMARY KEY,  -- 20240115: readable and sorts by date
+    full_date    DATE NOT NULL,
+    year         SMALLINT,
+    quarter      SMALLINT,
+    month        SMALLINT,
+    month_name   TEXT,
+    day_of_week  SMALLINT,
+    is_weekend   BOOLEAN
+);
+
+-- Fill dim_date once for the years you need
+INSERT INTO dim_date
+SELECT TO_CHAR(d, 'YYYYMMDD')::int, d, EXTRACT(YEAR FROM d), EXTRACT(QUARTER FROM d),
+       EXTRACT(MONTH FROM d), TO_CHAR(d, 'FMMonth'), EXTRACT(ISODOW FROM d), EXTRACT(ISODOW FROM d) >= 6
+FROM generate_series('2020-01-01'::date, '2030-12-31'::date, interval '1 day') AS g(d);
+
+-- Fact table: measurements, keys, no descriptions.
+-- Grain: one row per order line (one product in one order).
 CREATE TABLE fact_orders (
-    order_key     SERIAL PRIMARY KEY,
+    order_line_key SERIAL PRIMARY KEY,
+    order_id      INTEGER NOT NULL,     -- degenerate dimension: the source order number
     customer_key  INTEGER REFERENCES dim_customer(customer_key),
     product_key   INTEGER REFERENCES dim_product(product_key),
     date_key      INTEGER REFERENCES dim_date(date_key),
@@ -345,9 +385,9 @@ SELECT
     dc.segment,
     dd.year,
     dd.month_name,
-    SUM(fo.total_price)   AS revenue,
-    COUNT(DISTINCT fo.order_key) AS orders,
-    AVG(fo.total_price)   AS avg_order_value
+    SUM(fo.total_price)                                 AS revenue,
+    COUNT(DISTINCT fo.order_id)                         AS orders,       -- not COUNT(*): that counts lines
+    SUM(fo.total_price) / COUNT(DISTINCT fo.order_id)   AS avg_order_value  -- AVG(total_price) would be per line
 FROM fact_orders fo
 JOIN dim_customer dc ON fo.customer_key = dc.customer_key
 JOIN dim_date     dd ON fo.date_key     = dd.date_key
@@ -364,6 +404,9 @@ ORDER BY revenue DESC;
 -- SCD Type 2: keep history of changes
 -- When a customer changes country, we keep the old record and add a new one
 
+-- At most one current row per customer, enforced by the database
+CREATE UNIQUE INDEX dim_customer_one_current ON dim_customer (customer_id) WHERE is_current;
+
 -- SCD2 upsert procedure
 CREATE OR REPLACE PROCEDURE upsert_dim_customer(
     p_customer_id INTEGER,
@@ -373,30 +416,33 @@ CREATE OR REPLACE PROCEDURE upsert_dim_customer(
 )
 LANGUAGE plpgsql AS $$
 DECLARE
-    existing_key INTEGER;
+    cur dim_customer%ROWTYPE;
 BEGIN
-    -- Check if current record is different
-    SELECT customer_key INTO existing_key
+    -- Lock the current version, if there is one
+    SELECT * INTO cur
     FROM dim_customer
-    WHERE customer_id = p_customer_id
-      AND is_current = TRUE
-      AND (full_name != p_full_name OR country != p_country OR segment != p_segment);
+    WHERE customer_id = p_customer_id AND is_current
+    FOR UPDATE;
 
+    -- Nothing changed: do nothing, so reruns are harmless.
+    -- IS NOT DISTINCT FROM treats NULL = NULL as equal; != would miss NULL -> 'DE'.
+    IF FOUND
+       AND cur.full_name IS NOT DISTINCT FROM p_full_name
+       AND cur.country   IS NOT DISTINCT FROM p_country
+       AND cur.segment   IS NOT DISTINCT FROM p_segment THEN
+        RETURN;
+    END IF;
+
+    -- Something changed: expire the current version
     IF FOUND THEN
-        -- Expire old record
         UPDATE dim_customer
         SET valid_to = NOW(), is_current = FALSE
-        WHERE customer_key = existing_key;
-
-        -- Insert new record
-        INSERT INTO dim_customer (customer_id, full_name, country, segment, valid_from, is_current)
-        VALUES (p_customer_id, p_full_name, p_country, p_segment, NOW(), TRUE);
-    ELSIF NOT FOUND THEN
-        -- No current record exists — insert fresh
-        INSERT INTO dim_customer (customer_id, full_name, country, segment, valid_from, is_current)
-        VALUES (p_customer_id, p_full_name, p_country, p_segment, NOW(), TRUE)
-        ON CONFLICT DO NOTHING;
+        WHERE customer_key = cur.customer_key;
     END IF;
+
+    -- New customer or changed attributes: insert the new current version
+    INSERT INTO dim_customer (customer_id, full_name, country, segment, valid_from, is_current)
+    VALUES (p_customer_id, p_full_name, p_country, p_segment, NOW(), TRUE);
 END;
 $$;
 ```
@@ -481,11 +527,12 @@ con.execute("""
     JOIN other_db.ref_table b ON a.id = b.id
 """)
 
-# ATTACH a PostgreSQL database (read-only via postgres scanner)
+# ATTACH a PostgreSQL database. The postgres extension can read and write;
+# add READ_ONLY when you only mean to query it.
 con.execute("""
     INSTALL postgres;
     LOAD postgres;
-    ATTACH 'host=localhost dbname=ecommerce user=de password=de' AS pg (TYPE postgres);
+    ATTACH 'host=localhost dbname=ecommerce user=de password=de' AS pg (TYPE postgres, READ_ONLY);
 """)
 result = con.execute("SELECT * FROM pg.orders LIMIT 10").df()
 
@@ -505,15 +552,15 @@ con.execute("""
     TO 'sample.csv' (FORMAT CSV, HEADER TRUE)
 """)
 
-# S3 access with credentials
+# S3 credentials are configured as secrets (DuckDB 0.10+)
 con.execute("""
     INSTALL httpfs; LOAD httpfs;
-    SET s3_region = 'us-east-1';
-    SET s3_access_key_id = 'AKIA...';
-    SET s3_secret_access_key = '...';
-    -- Or use IAM role on EC2/ECS (no keys needed):
-    SET s3_use_ssl = true;
+    -- explicit keys
+    CREATE SECRET aws_keys (TYPE s3, KEY_ID 'AKIA...', SECRET '...', REGION 'us-east-1');
 """)
+# Or pick up credentials the way the AWS SDK does: environment, ~/.aws, or the
+# IAM role of the EC2 instance or ECS task (needs the aws extension)
+con.execute("CREATE SECRET aws_role (TYPE s3, PROVIDER credential_chain)")
 
 # Query S3 directly (no download!)
 df = con.execute("""
@@ -553,15 +600,15 @@ Rule of thumb:
 # Interop: DuckDB ↔ Polars ↔ Pandas (zero-copy via Arrow)
 import duckdb, polars as pl, pandas as pd
 
-# Polars → DuckDB
+# Polars → DuckDB: DuckDB finds the DataFrame by its Python variable name
 df_pl = pl.read_parquet("orders.parquet")
-result = duckdb.execute("SELECT status, SUM(total) FROM df_pl GROUP BY status").df()
+result = duckdb.sql("SELECT status, SUM(total) FROM df_pl GROUP BY status").df()
 
-# DuckDB → Polars
-result_pl = duckdb.execute("SELECT * FROM read_parquet('orders.parquet')").pl()
+# DuckDB → Polars (.pl() is a method of the relation that duckdb.sql returns)
+result_pl = duckdb.sql("SELECT * FROM read_parquet('orders.parquet')").pl()
 
 # DuckDB → Pandas
-result_pd = duckdb.execute("SELECT * FROM orders LIMIT 1000").df()
+result_pd = duckdb.sql("SELECT * FROM df_pl LIMIT 1000").df()
 ```
 
 ## Section 8: Time-series stores and as-of joins
@@ -819,7 +866,7 @@ Answer aloud first, then open the answer.
 | High-cardinality partition column creates explosion of tiny files | Never partition by `user_id` or `order_id`; use low-cardinality columns (`year`, `month`, `status`) |
 | Columnar store slow for point lookups (single-row fetch) | Columnar is for analytics: keep OLTP data in PostgreSQL; use columnar store for aggregations only |
 | Star schema query slow due to too many JOINs | Pre-aggregate into Gold tables; use materialized views; ensure fact table uses surrogate integer keys (not strings) |
-| SCD Type 2 accidentally returns multiple current rows | Always filter `WHERE is_current = TRUE`; add partial unique index `ON dim_table (source_id) WHERE is_current = TRUE` |
+| SCD Type 2 accidentally returns multiple current rows | Add a partial unique index `ON dim_table (source_id) WHERE is_current` so the database refuses a second current row, and make the load skip unchanged rows; filtering on `is_current` only hides the duplicates |
 | DuckDB out-of-memory on large Parquet scans | Set `memory_limit` and `temp_directory` so large joins and sorts spill to disk; `SET preserve_insertion_order = false` for big exports; select only the columns you need |
 | Pandas `read_csv` OOM on large files | Use Polars `scan_csv` (lazy) or DuckDB `read_csv_auto`; both stream without loading into RAM |
 | ClickHouse "too many parts" errors | Inserts are too small or too frequent. Batch rows (thousands or more per insert) or turn on `async_insert`; check that `PARTITION BY` is not too fine (daily partitions over years means thousands of partitions) |
