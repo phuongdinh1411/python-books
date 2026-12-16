@@ -1,7 +1,10 @@
 name: Deploy sites to GitHub Pages
 
 # Publishes the main page in site/ at the root, and every site marked "live" in
-# site/sites.json under its own short path. To add a site, add an entry there.
+# site/sites.json under its own short path. Entries with "build": "markdown" are
+# rendered from Markdown by tools/pages/build_books.py. To add a site, add an
+# entry to sites.json. tools/pages/assemble.sh does the work; run it locally
+# with `make pages`.
 
 on:
   push:
@@ -26,40 +29,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the Markdown renderer
+        run: python -m pip install --quiet -r tools/pages/requirements.txt
+
       - name: Assemble sites
-        run: |
-          set -euo pipefail
-          mkdir -p _site
-          # The main page: site/index.html, its CSS and JS, and sites.json.
-          cp -r site/. _site/
-
-          # Every live site in sites.json goes to _site/<slug>/.
-          jq -r '.sites[] | select(.status == "live") | "\(.slug)\t\(.source)"' site/sites.json |
-          while IFS=$'\t' read -r slug dir; do
-            if [ ! -f "$dir/index.html" ]; then
-              echo "::error::$dir/index.html not found for site '$slug'"; exit 1
-            fi
-            rsync -a \
-              --exclude node_modules --exclude tests --exclude tools \
-              --exclude test-results --exclude playwright-report \
-              --exclude 'package*.json' --exclude 'playwright.config.*' \
-              --exclude '.gitignore' --exclude '*.md' \
-              "$dir/" "_site/$slug/"
-          done
-
-          # Keep the old long URL working.
-          mkdir -p _site/quant-swe-course/guide
-          cat > _site/quant-swe-course/guide/index.html <<'EOF'
-          <!doctype html>
-          <meta charset="utf-8">
-          <meta http-equiv="refresh" content="0; url=../../quant-swe/">
-          <link rel="canonical" href="../../quant-swe/">
-          <a href="../../quant-swe/">This course has moved.</a>
-          <script>location.replace("../../quant-swe/" + location.search + location.hash)</script>
-          EOF
-
-          touch _site/.nojekyll
-          find _site -maxdepth 2 | sort
+        run: bash tools/pages/assemble.sh _site
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

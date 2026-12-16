@@ -11,6 +11,51 @@
       "status": "live"
     },
     {
+      "slug": "data-engineering",
+      "source": "data-engineering",
+      "build": "markdown",
+      "title": "Data Engineering",
+      "description": "SQL and PostgreSQL internals, query optimization, columnar and time-series stores, Airflow and dbt, Spark, Kafka, Delta and Iceberg, system design with financial reference data, and running pipelines in production.",
+      "meta": "12 pillars, a capstone, and a WorldQuant prep guide",
+      "status": "live",
+      "order": [
+        "README.md",
+        "WORLDQUANT_PREP.md",
+        "01-sql-fundamentals/README.md",
+        "02-postgresql-deep-dive/README.md",
+        "03-query-optimization/README.md",
+        "04-analytical-stores/README.md",
+        "05-etl-elt-pipelines/README.md",
+        "06-batch-processing/README.md",
+        "07-streaming-data/README.md",
+        "08-large-scale-processing/README.md",
+        "09-capstone/README.md",
+        "10-databricks-vs-iceberg/README.md",
+        "11-system-design/README.md",
+        "12-production-operations/README.md",
+        "mysql-vs-postgresql/README.md",
+        "GITHUB_RESOURCES.md"
+      ]
+    },
+    {
+      "slug": "effective-python",
+      "source": "effective-python",
+      "build": "markdown",
+      "title": "Effective Python",
+      "description": "The 90 items of Effective Python, with notes on what changed up to Python 3.14 (asyncio TaskGroup, the GIL and free threading, profilers, packaging) and interview questions for every chapter.",
+      "meta": "10 chapters, based on the second edition",
+      "status": "live"
+    },
+    {
+      "slug": "robust-python",
+      "source": "robust-python",
+      "build": "markdown",
+      "title": "Robust Python",
+      "description": "Types, interfaces, and tests that keep Python code safe to change: mypy, protocols, Pydantic v2, dependency management, event-driven design, property-based and mutation testing.",
+      "meta": "24 chapters with interview questions",
+      "status": "live"
+    },
+    {
       "slug": "high-performance-python",
       "source": "",
       "title": "High Performance Python",

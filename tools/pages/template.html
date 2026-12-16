@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{title}} · {{book}}</title>
+  <meta name="description" content="{{description}}">
+  <link rel="stylesheet" href="{{base}}assets/book.css">
+</head>
+<body data-base="{{base}}" data-book="{{slug}}" data-page="{{page}}" data-count="{{count}}">
+  <a class="skip-link" href="#content">Skip to content</a>
+  <header class="topbar">
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="sidebar">
+      <span aria-hidden="true">☰</span><span class="visually-hidden">Contents</span>
+    </button>
+    <a class="brand" href="{{home}}">{{home_title}}</a>
+    <span class="crumb-sep" aria-hidden="true">/</span>
+    <a class="book-title" href="{{base}}">{{book}}</a>
+    <span class="progress" id="progress" aria-live="polite"></span>
+  </header>
+
+  <div class="layout">
+    <nav class="sidebar" id="sidebar" aria-label="{{book}} contents">
+      <div class="search">
+        <label for="search-input" class="visually-hidden">Search {{book}}</label>
+        <input id="search-input" type="search" placeholder="Search this book" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="results" id="search-results" hidden aria-live="polite"></div>
+      <ol class="outline" id="outline">{{nav}}</ol>
+    </nav>
+    <div class="scrim" id="scrim" hidden></div>
+
+    <main id="content" class="reader" tabindex="-1">
+      <article class="prose">
+{{body}}
+      </article>
+      <div class="page-actions">
+        <button class="done-toggle" id="done-toggle" type="button" aria-pressed="false">Mark this page as done</button>
+        <a class="source-link" href="{{source}}" rel="noopener">View the Markdown on GitHub</a>
+      </div>
+      <nav class="pager" aria-label="Previous and next page">{{prev}}{{next}}</nav>
+    </main>
+
+    <aside class="toc" aria-label="On this page">{{toc}}</aside>
+  </div>
+  <script src="{{base}}assets/book.js" defer></script>
+</body>
+</html>

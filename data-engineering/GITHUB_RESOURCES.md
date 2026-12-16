@@ -4,7 +4,7 @@ Repositories with exercises and reference projects, ordered by how much they add
 
 ## If you only do five
 
-1. [danielbeach/data-engineering-practice](https://github.com/danielbeach/data-engineering-practice): do all 10 exercises. A local copy is already in this repository at [`../data-engineering-practice/`](../data-engineering-practice/README.md).
+1. [danielbeach/data-engineering-practice](https://github.com/danielbeach/data-engineering-practice): do all 10 exercises.
 2. [DataTalksClub/data-engineering-zoomcamp](https://github.com/DataTalksClub/data-engineering-zoomcamp): the homework for modules 2 to 7 (orchestration, BigQuery, dbt, Spark, Kafka). The community Slack is active.
 3. [josephmachado/efficient_data_processing_spark](https://github.com/josephmachado/efficient_data_processing_spark): the Spark optimization notebooks, alongside Pillar 6.
 4. [delta-io/delta-examples](https://github.com/delta-io/delta-examples): runnable reference code while you work through Pillars 8 and 10.

@@ -1,7 +1,7 @@
 # Interview-prep checks. Run from the repository root: `make test-prep`.
 PY ?= .venv/bin/python
 
-.PHONY: test-prep test-prep-docs test-prep-labs test-prep-inventory test-algomonster test-tradermath
+.PHONY: pages test-pages test-prep test-prep-docs test-prep-labs test-prep-inventory test-algomonster test-tradermath
 
 test-prep: test-prep-inventory test-prep-docs test-prep-labs test-algomonster test-tradermath
 
@@ -19,3 +19,9 @@ test-algomonster:
 
 test-tradermath:      ## tradermath is its own uv project
 	cd quant-prep/tradermath && uv run pytest -q
+
+pages:                ## build the GitHub Pages site into _site/ (preview: python3 -m http.server -d _site 8000)
+	PYTHON=$(PY) bash tools/pages/assemble.sh _site
+
+test-pages:           ## Markdown book sites build, links resolve, pages render
+	$(PY) -m unittest discover -s tests -p 'test_pages_build.py'

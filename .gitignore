@@ -8,3 +8,7 @@ wheels/
 
 # Virtual environments
 .venv
+
+# GitHub Pages build output
+_build/
+_site/
