@@ -221,17 +221,22 @@ PostgreSQL WAL (Write-Ahead Log)
     "database.user": "debezium",
     "database.password": "dbz_password",
     "database.dbname": "ecommerce",
-    "database.server.name": "ecommerce",
     "table.include.list": "public.orders,public.customers,public.products",
     "publication.autocreate.mode": "filtered",
     "plugin.name": "pgoutput",
     "decimal.handling.mode": "double",
     "time.precision.mode": "adaptive",
     "tombstones.on.delete": "true",
-    "topic.prefix": "cdc"
+    "topic.prefix": "cdc",
+    "key.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "key.converter.schemas.enable": "false",
+    "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "value.converter.schemas.enable": "false"
   }
 }
 ```
+
+Each table gets its own topic named `<topic.prefix>.<schema>.<table>`, here `cdc.public.orders`. The converter settings matter. With Kafka Connect's default JSON converter, every message is wrapped as `{"schema": {...}, "payload": {"before": ..., "after": ..., "op": ...}}`, so code that parses `before`, `after`, and `op` at the top level reads NULL for every field and writes nothing, with no error. Turning `schemas.enable` off sends the bare event. Debezium 2 and later name topics with `topic.prefix`; the older `database.server.name` setting is gone. Tested with Debezium 3.7 and PostgreSQL 16.
 
 ### Processing CDC events
 
@@ -260,11 +265,14 @@ cdc_schema = (StructType()
 
 cdc_stream = (
     spark.readStream.format("kafka")
+    .option("kafka.bootstrap.servers", "kafka:9092")
     .option("subscribe", "cdc.public.orders")
     .load()
     .where(F.col("value").isNotNull())        # skip tombstones (null value after deletes)
     .select(F.from_json(F.col("value").cast("string"), cdc_schema).alias("cdc"))
     .select("cdc.*")
+    # With value.converter.schemas.enable left at true, parse
+    # StructType().add("payload", cdc_schema) and select "cdc.payload.*" instead.
 )
 
 
@@ -354,7 +362,15 @@ if not result.success:
 
 ```python
 # Enforce schema strictly in Spark
-from pyspark.sql.utils import AnalysisException
+import logging
+from pyspark.sql.types import DoubleType, IntegerType, StringType, StructField, StructType
+
+logger = logging.getLogger(__name__)
+
+
+class SchemaError(Exception):
+    pass
+
 
 EXPECTED_SCHEMA = StructType([
     StructField("id", IntegerType(), nullable=False),
@@ -386,19 +402,20 @@ def enforce_schema(df, expected):
 
 ## Section 5: Horizontal sharding (database level)
 
-```sql
--- Application-level sharding: route writes based on a shard key
+Application-level sharding routes each write to a database chosen from a shard key:
 
--- Shard 0: customers where id % 4 = 0
--- Shard 1: customers where id % 4 = 1
--- ...
-
--- In Python:
+```python
+# Shard 0: customers where id % 4 = 0, shard 1: id % 4 = 1, ...
 def get_shard(customer_id: int) -> str:
     shard_num = customer_id % 4
     return f"shard_{shard_num}"
+# Changing 4 to 5 later moves most keys to a different shard; consistent hashing
+# or a lookup table of key ranges keeps resharding to a fraction of the data.
+```
 
-# PostgreSQL partitioning is simpler for single-node sharding:
+Within one PostgreSQL server, hash partitioning gives the same spread without routing code:
+
+```sql
 CREATE TABLE orders (
     id BIGINT,
     customer_id INTEGER
@@ -420,16 +437,19 @@ Run off-peak hours to avoid impacting query performance.
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta
-from pathlib import Path
+from datetime import datetime
 
-from airflow.decorators import dag, task
+from airflow.sdk import dag, task   # Airflow 3. On Airflow 2: from airflow.decorators import dag, task
 
 SILVER_TABLES = [
     "/data/lake/silver/orders",
     "/data/lake/silver/customers",
     "/data/lake/silver/products",
 ]
+
+# Match Delta to your Spark: delta-spark_2.13:4.x for Spark 4, delta-spark_2.12:3.x for Spark 3.5
+DELTA_PACKAGE = "io.delta:delta-spark_2.13:4.0.0"
+
 
 @dag(
     dag_id="delta_maintenance_weekly",
@@ -448,7 +468,7 @@ def delta_maintenance():
         """Compact small files and Z-ORDER by common filter columns."""
         import subprocess
         subprocess.run(
-            ["spark-submit", "--packages", "io.delta:delta-spark_2.12:3.1.0",
+            ["spark-submit", "--packages", DELTA_PACKAGE,
              "/opt/jobs/delta_maintenance.py", "optimize", table_path],
             check=True,            # fail the task (and alert) if Spark fails
         )
@@ -458,14 +478,21 @@ def delta_maintenance():
         """Remove unreferenced files older than 7 days (limits time travel to 7d)."""
         import subprocess
         subprocess.run(
-            ["spark-submit", "--packages", "io.delta:delta-spark_2.12:3.1.0",
+            ["spark-submit", "--packages", DELTA_PACKAGE,
              "/opt/jobs/delta_maintenance.py", "vacuum", table_path],
             check=True,
         )
 
-    # Run maintenance for each table (sequential to limit resource usage)
+    # One table at a time, to limit cluster load. A plain loop of
+    # optimize(t) >> vacuum(t) would create independent chains that Airflow runs in parallel.
+    previous = None
     for table in SILVER_TABLES:
-        optimize_and_zorder(table) >> vacuum_old_files(table)
+        optimize, vacuum = optimize_and_zorder(table), vacuum_old_files(table)
+        optimize >> vacuum
+        if previous is not None:
+            previous >> optimize
+        previous = vacuum
+
 
 delta_maintenance_dag = delta_maintenance()
 ```
