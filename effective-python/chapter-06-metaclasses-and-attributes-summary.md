@@ -1,12 +1,12 @@
-# Chapter 6 – Metaclasses and Attributes
+# Chapter 6: Metaclasses and attributes
 
-## Core Idea
-Python's metaclass and dynamic attribute systems allow you to intercept class creation and attribute access at a deep level. These tools power many frameworks (Django ORM, dataclasses, attrs). Used with the **principle of least surprise**, they're powerful; used carelessly, they produce incomprehensible code.
+## Core idea
+Python lets you intercept attribute access and class creation: properties, descriptors, `__getattr__`, `__init_subclass__`, class decorators, and metaclasses. Frameworks such as Django's ORM and attrs are built on them. Reach for the simplest tool that works, because each step up makes the code harder for the next reader.
 
-## Items Summary
+## Items summary
 
-### Item 44: Use Plain Attributes Instead of Setter and Getter Methods
-- Java-style getters/setters are **not Pythonic**:
+### Item 44: Use plain attributes instead of setter and getter methods
+- Java-style getters/setters are not Pythonic:
   ```python
   # Bad (Java style)
   r.set_ohms(r.get_ohms() + 1000)
@@ -14,10 +14,10 @@ Python's metaclass and dynamic attribute systems allow you to intercept class cr
   # Good (Python style)
   r.ohms += 1000
   ```
-- Start with simple public attributes — you can always add `@property` later without changing the API
+- Start with simple public attributes: you can always add `@property` later without changing the API
 - Python's `@property` means you never need to pre-emptively wrap everything in getters/setters "just in case"
 
-### Item 45: Consider `@property` Instead of Refactoring Attributes
+### Item 45: Consider `@property` instead of refactoring attributes
 - `@property` adds computed or validated behavior to an attribute access without changing the calling code:
   ```python
   class Battery:
@@ -36,11 +36,11 @@ Python's metaclass and dynamic attribute systems allow you to intercept class cr
           self._charge = value * self._capacity
   ```
 - Ideal for migrating from simple attributes to validated/computed ones with zero caller changes
-- **Warning**: avoid side effects in `@property` getters — they violate the principle of least surprise
+- Warning: avoid side effects in `@property` getters: they violate the principle of least surprise
 
-### Item 46: Use Descriptors for Reusable `@property` Methods
-- `@property` is per-class — can't be shared across multiple attributes or classes
-- **Descriptors** implement `__get__`, `__set__`, `__delete__` and can be reused:
+### Item 46: Use descriptors for reusable `@property` methods
+- `@property` is per-class: can't be shared across multiple attributes or classes
+- Descriptors implement `__get__`, `__set__`, `__delete__` and can be reused:
   ```python
   class Validated:
       def __set_name__(self, owner, name):
@@ -62,8 +62,8 @@ Python's metaclass and dynamic attribute systems allow you to intercept class cr
   ```
 - Use descriptors when the same validation/logic needs to apply to multiple class attributes
 
-### Item 47: Use `__getattr__`, `__getattribute__`, and `__setattr__` for Lazy Attributes
-- `__getattr__(self, name)`: called only when normal attribute lookup fails — use for **lazy loading**:
+### Item 47: Use `__getattr__`, `__getattribute__`, and `__setattr__` for lazy attributes
+- `__getattr__(self, name)`: called only when normal attribute lookup fails: use for lazy loading:
   ```python
   class LazyDB:
       def __getattr__(self, name):
@@ -71,13 +71,13 @@ Python's metaclass and dynamic attribute systems allow you to intercept class cr
           setattr(self, name, value)
           return value
   ```
-- `__getattribute__(self, name)`: called on **every** attribute access — extremely powerful but dangerous (infinite recursion risk)
+- `__getattribute__(self, name)`: called on every attribute access, including inside its own body, so careless code recurses infinitely
   - Must call `super().__getattribute__(name)` to actually get the value
-- `__setattr__(self, name, value)`: called on every attribute assignment — useful for logging, validation, or proxy objects
+- `__setattr__(self, name, value)`: called on every attribute assignment: useful for logging, validation, or proxy objects
 - Avoid `__getattribute__` unless you truly need to intercept every access
 
-### Item 48: Validate Subclasses with `__init_subclass__`
-- Classic `__init_subclass__` validates subclass definitions at **class creation time**, before any instance is created:
+### Item 48: Validate subclasses with `__init_subclass__`
+- Classic `__init_subclass__` validates subclass definitions at class creation time, before any instance is created:
   ```python
   class Polygon:
       def __init_subclass__(cls, sides, **kwargs):
@@ -89,10 +89,10 @@ Python's metaclass and dynamic attribute systems allow you to intercept class cr
   class Triangle(Polygon, sides=3): pass   # OK
   class Line(Polygon, sides=2): pass       # Raises ValueError
   ```
-- Prefer `__init_subclass__` over metaclasses for subclass validation — cleaner and composable
+- Prefer `__init_subclass__` over metaclasses for subclass validation: cleaner and composable
 
-### Item 49: Register Class Existence with `__init_subclass__`
-- Use `__init_subclass__` to auto-register subclasses in a global registry — enables plugin patterns:
+### Item 49: Register class existence with `__init_subclass__`
+- Use `__init_subclass__` to auto-register subclasses in a global registry: enables plugin patterns:
   ```python
   registry = {}
 
@@ -104,13 +104,13 @@ Python's metaclass and dynamic attribute systems allow you to intercept class cr
   class Dog(Base): pass
   class Cat(Base): pass
 
-  print(registry)  # {'Dog': <class 'Dog'>, 'Cat': <class 'Cat'>}
+  print(registry)  # {'Dog': <class '__main__.Dog'>, 'Cat': <class '__main__.Cat'>}
   ```
 - Eliminates the need for manual registration calls; works automatically on subclass definition
 - Useful for serialization, plugin systems, command registries
 
-### Item 50: Annotate Class Attributes with `__set_name__`
-- Descriptors don't know their own attribute name — `__set_name__` tells them:
+### Item 50: Annotate class attributes with `__set_name__`
+- Descriptors don't know their own attribute name: `__set_name__` tells them:
   ```python
   class Field:
       def __set_name__(self, owner, name):
@@ -128,11 +128,11 @@ Python's metaclass and dynamic attribute systems allow you to intercept class cr
       last_name = Field()
   ```
 - Called automatically when the class is defined; `owner` = the class, `name` = attribute name
-- This is how `dataclasses` and similar libraries inspect and name fields
+- Descriptor-based libraries (ORM column objects, validation fields) use it to learn their attribute names. `dataclasses` works differently: it reads the class's `__annotations__`
 
-### Item 51: Prefer Class Decorators Over Metaclasses for Composable Class Extensions
-- **Metaclasses**: powerful but hard to compose (only one metaclass per class); confusing syntax
-- **Class decorators**: just a function that takes a class and returns a modified class — simple and composable:
+### Item 51: Prefer class decorators over metaclasses for composable class extensions
+- Metaclasses: powerful but hard to compose (only one metaclass per class); confusing syntax
+- Class decorators: just a function that takes a class and returns a modified class, simple and composable:
   ```python
   def add_logging(cls):
       original_init = cls.__init__
@@ -147,12 +147,46 @@ Python's metaclass and dynamic attribute systems allow you to intercept class cr
       def __init__(self, x):
           self.x = x
   ```
-- Multiple class decorators can be stacked; metaclass conflicts are nearly impossible to resolve
+- Multiple class decorators can be stacked. A class can have only one metaclass, so combining two libraries that each need their own metaclass requires a third metaclass that inherits from both
 - Use class decorators for most class extension needs; reserve metaclasses for framework-level infrastructure
 
-## Key Takeaways
+## Key takeaways
 - Start with plain attributes; upgrade to `@property` only when needed
 - Use descriptors to share property logic across attributes/classes
 - Use `__getattr__` for lazy loading; avoid `__getattribute__` unless necessary
 - `__init_subclass__` is the modern, composable way to validate/register subclasses
-- Prefer class decorators over metaclasses — they're simpler and composable
+- Prefer class decorators over metaclasses: they're simpler and composable
+
+## How attribute lookup works
+
+`obj.name` is resolved by `type(obj).__getattribute__`, which for normal classes checks, in order:
+
+1. A data descriptor on the class (an object defining `__set__` or `__delete__`, such as a `property`)
+2. The instance's `__dict__`
+3. A non-data descriptor or plain attribute on the class (functions are non-data descriptors; that is how methods bind `self`)
+4. `__getattr__`, if defined, only after all of the above failed
+
+This order explains several behaviors in this chapter: a `property` cannot be shadowed by assigning to the instance, a method can be shadowed by an instance attribute, and `__getattr__` is the safe place for lazy loading because it runs only on a miss.
+
+## Interview questions
+
+1. How does `@property` work under the hood?
+   <details><summary>Answer</summary>
+
+   `property` is a data descriptor: a class attribute with `__get__`, `__set__`, and `__delete__` methods. Because data descriptors take precedence over the instance dictionary, `obj.x` calls the getter and `obj.x = v` calls the setter, even if the instance has an `x` in its `__dict__`.
+
+   </details>
+
+2. What is the difference between `__getattr__` and `__getattribute__`?
+   <details><summary>Answer</summary>
+
+   `__getattribute__` runs on every attribute access; overriding it is rarely needed and easy to get wrong (any `self.x` inside it recurses). `__getattr__` runs only when normal lookup fails, which makes it suitable for lazy attributes, proxies, and delegation.
+
+   </details>
+
+3. When is a metaclass justified?
+   <details><summary>Answer</summary>
+
+   Rarely in application code. `__init_subclass__` covers subclass validation and registration, class decorators cover most class modification, and `__set_name__` gives descriptors their names. Metaclasses remain for frameworks that must control class creation itself, such as ORMs building tables from class definitions or ABCs.
+
+   </details>

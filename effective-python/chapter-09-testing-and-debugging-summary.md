@@ -1,12 +1,12 @@
-# Chapter 9 – Testing and Debugging
+# Chapter 9: Testing and debugging
 
-## Core Idea
-Python's dynamic nature makes runtime errors possible even when code "looks right." Tests are your insurance policy — they give confidence, catch regressions, and make refactoring safe. Python's standard library and dynamic features make writing tests and debugging surprisingly easy.
+## Core idea
+Python finds most errors only at runtime, so tests carry more of the load than in compiled languages. This chapter covers `repr` for debugging output, `unittest` structure and isolation, mocks and dependency injection, the debugger, and `tracemalloc` for memory problems.
 
-## Items Summary
+## Items summary
 
-### Item 75: Use `repr` Strings for Debugging Output
-- `print(value)` calls `str()` — often ambiguous: `print("5")` and `print(5)` look the same
+### Item 75: Use `repr` strings for debugging output
+- `print(value)` calls `str()`: often ambiguous: `print("5")` and `print(5)` look the same
 - `repr()` produces an unambiguous, machine-readable representation:
   ```python
   print(repr("hello"))   # 'hello'  (quotes included)
@@ -20,9 +20,9 @@ Python's dynamic nature makes runtime errors possible even when code "looks righ
           return f"Point({self.x!r}, {self.y!r})"
   ```
 - Use `f"{value!r}"` in f-strings to get the `repr` form
-- Always implement `__repr__` on custom classes — makes debugging 10× easier
+- Implement `__repr__` on custom classes; logs and debugger output then show what the object holds
 
-### Item 76: Verify Related Behaviors in `TestCase` Subclasses
+### Item 76: Verify related behaviors in `TestCase` subclasses
 - Use `unittest.TestCase` to group related test methods:
   ```python
   class TestMyFunction(unittest.TestCase):
@@ -37,20 +37,20 @@ Python's dynamic nature makes runtime errors possible even when code "looks righ
               add("a", 1)
   ```
 - Key assertions: `assertEqual`, `assertNotEqual`, `assertTrue`, `assertFalse`, `assertIs`, `assertIsNone`, `assertIn`, `assertRaises`, `assertAlmostEqual`
-- Group tests by the unit they test — one `TestCase` subclass per module or class
+- Group tests by the unit they test: one `TestCase` subclass per module or class
 - `pytest` can discover and run `unittest.TestCase` subclasses automatically
 
-### Item 77: Isolate Tests from Each Other with `setUp`, `tearDown`, `setUpModule`, and `tearDownModule`
-- Each test method should be independent — shared state between tests causes order-dependent failures
-- **`setUp(self)`**: runs before each test method — create fresh state
-- **`tearDown(self)`**: runs after each test method — clean up (even if test fails)
-- **`setUpModule()`**: module-level setup, runs once before all tests in the file
-- **`tearDownModule()`**: module-level teardown, runs once after all tests
+### Item 77: Isolate tests from each other with `setUp`, `tearDown`, `setUpModule`, and `tearDownModule`
+- Each test method should be independent: shared state between tests causes order-dependent failures
+- `setUp(self)`: runs before each test method: create fresh state
+- `tearDown(self)`: runs after each test method: clean up (even if test fails)
+- `setUpModule()`: module-level setup, runs once before all tests in the file
+- `tearDownModule()`: module-level teardown, runs once after all tests
 - Use `setUp`/`tearDown` for: creating temp files, opening DB connections, initializing mocks
 - Tests with clean setup are deterministic and order-independent
 
-### Item 78: Use Mocks to Test Code with Complex Dependencies
-- A **mock** replaces a real dependency with a controlled stand-in that records calls and returns configured values
+### Item 78: Use mocks to test code with complex dependencies
+- A mock replaces a real dependency with a controlled stand-in that records calls and returns configured values
 - Use `unittest.mock.Mock` and `unittest.mock.patch`:
   ```python
   from unittest.mock import Mock, patch
@@ -62,11 +62,11 @@ Python's dynamic nature makes runtime errors possible even when code "looks righ
           mock_smtp.assert_called_once_with("alice@example.com", "Hello")
           assert result is True
   ```
-- `patch` replaces the named object only within the `with` block — restored afterward
-- `Mock(spec=RealClass)` creates a mock that mirrors the real interface — catches typos in method names
-- Mock sparingly — overmocking leads to tests that pass even when real integrations break
+- `patch` replaces the named object only within the `with` block: restored afterward
+- `Mock(spec=RealClass)` creates a mock that mirrors the real interface: catches typos in method names
+- Mock sparingly: overmocking leads to tests that pass even when real integrations break
 
-### Item 79: Encapsulate Dependencies to Facilitate Mocking and Testing
+### Item 79: Encapsulate dependencies to facilitate mocking and testing
 - Code that directly instantiates dependencies is hard to test:
   ```python
   # Hard to test
@@ -75,7 +75,7 @@ Python's dynamic nature makes runtime errors possible even when code "looks righ
           smtp = smtplib.SMTP("mail.example.com")  # hard-coded
           ...
   ```
-- Inject dependencies instead — pass them in, don't create them internally:
+- Inject dependencies instead: pass them in, don't create them internally:
   ```python
   class EmailSender:
       def __init__(self, smtp_factory=smtplib.SMTP):
@@ -87,7 +87,7 @@ Python's dynamic nature makes runtime errors possible even when code "looks righ
 - In tests, inject a mock factory; in production, use the real one
 - This pattern (dependency injection) is the key to testable code
 
-### Item 80: Consider Interactive Debugging with `pdb`
+### Item 80: Consider interactive debugging with `pdb`
 - Drop into the Python debugger at any point:
   ```python
   import pdb; pdb.set_trace()    # Python < 3.7
@@ -108,7 +108,7 @@ Python's dynamic nature makes runtime errors possible even when code "looks righ
 - Post-mortem debugging: `python -m pdb -c continue my_script.py` or `pdb.pm()` after an exception
 - Better alternatives: `ipdb` (IPython-enhanced), VS Code / PyCharm integrated debuggers
 
-### Item 81: Use `tracemalloc` to Understand Memory Usage and Leaks
+### Item 81: Use `tracemalloc` to understand memory usage and leaks
 - Python has a garbage collector, but memory leaks still occur (lingering references, caches, circular refs)
 - `tracemalloc` traces memory allocations to find the source:
   ```python
@@ -126,12 +126,43 @@ Python's dynamic nature makes runtime errors possible even when code "looks righ
   snapshot2 = tracemalloc.take_snapshot()
   stats = snapshot2.compare_to(snapshot1, "lineno")
   ```
-- Output shows file/line and size of allocations — pinpoints exactly where memory is being allocated
+- Output shows file/line and size of allocations: pinpoints exactly where memory is being allocated
 
-## Key Takeaways
-- Implement `__repr__` on all custom classes — it pays for itself the first time you debug
+## Key takeaways
+- Implement `__repr__` on all custom classes: it pays for itself the first time you debug
 - Group related tests in `TestCase` subclasses; use `setUp`/`tearDown` for isolation
-- Use `Mock` and `patch` to replace dependencies in tests — but keep mocking targeted
-- Inject dependencies rather than hard-coding them — this is the key to testable design
+- Use `Mock` and `patch` to replace dependencies in tests: but keep mocking targeted
+- Inject dependencies rather than hard-coding them: this is the key to testable design
 - Use `breakpoint()` for quick interactive debugging
 - Use `tracemalloc` to find memory leaks and unexpected allocation hotspots
+
+## Since the book: the pytest versions
+
+The book uses `unittest`. Most Python teams use pytest, which runs `unittest` tests too:
+
+| unittest | pytest |
+|---|---|
+| `self.assertEqual(a, b)` | `assert a == b` (pytest shows both values on failure) |
+| `setUp` / `tearDown` | A fixture with `yield`: code before runs as setup, after as teardown |
+| `setUpModule` | A fixture with `scope="module"` |
+| `self.assertRaises(E)` | `with pytest.raises(E, match="..."):` |
+| Subclasses per case | `@pytest.mark.parametrize` |
+| `mock.patch` | `mock.patch` still works; the `monkeypatch` fixture for env vars and attributes |
+
+Use `create_autospec(RealClass)` or `patch(..., autospec=True)` instead of a bare `Mock`. A bare mock accepts any method name and any arguments, so a test keeps passing after the real method is renamed.
+
+## Interview questions
+
+1. What is the risk of `patch("module.function")`, and where do you patch?
+   <details><summary>Answer</summary>
+
+   You must patch the name where it is looked up, not where it is defined. If `jobs.py` does `from clients import fetch`, patch `jobs.fetch`; patching `clients.fetch` leaves the reference `jobs` already holds unchanged. Without `autospec`, the mock also hides signature changes.
+
+   </details>
+
+2. A service's memory grows slowly until it is killed. How do you investigate?
+   <details><summary>Answer</summary>
+
+   Confirm it is growth, not a high but stable level, by watching memory over time. Then take two `tracemalloc` snapshots some minutes apart and compare them by line, or run `memray`, to find what allocates the growing objects. The usual causes are unbounded caches (`lru_cache` without `maxsize`, module-level dicts), lists that accumulate per request, and references kept by closures or exception tracebacks.
+
+   </details>

@@ -1,9 +1,9 @@
-# Chapter 21 – Testing Strategy
+# Chapter 21: Testing strategy
 
-## Core Idea
-Tests are your most important safety net — but only if they're the right tests, written the right way. Without a strategy, tests become a burden rather than a benefit. This chapter is about **choosing what to test, how to write tests economically, and Python-specific best practices**.
+## Core idea
+Tests are a safety net only if they test the right things and stay cheap to maintain. The chapter treats a test strategy as a plan for spending testing effort where the risk is, and covers the Python mechanics (pytest, fixtures, test doubles) that keep tests cheap.
 
-## Defining Your Test Strategy
+## Defining your test strategy
 A test strategy is a deliberate plan for spending testing effort to mitigate risk. It answers:
 - What questions does this system need to answer?
 - What tests will answer those questions?
@@ -15,16 +15,16 @@ Example strategy questions:
 - Will it perform under load? → Performance tests, run weekly
 - Is it secure? → Security audits, ongoing
 
-Every team's strategy will differ — tailor it to your risk profile.
+Every team's strategy will differ: tailor it to your risk profile.
 
-## What Is a Test?
-A test is an executable specification: it defines **expected behavior** and verifies it automatically. Good tests:
+## What is a test?
+A test is an executable specification: it defines expected behavior and verifies it automatically. Good tests:
 - Are deterministic (same result every run)
 - Are independent (don't rely on run order or shared state)
 - Are fast (slow tests get skipped)
 - Have a single reason to fail (easy to diagnose)
 
-### Test Pyramid
+### Test pyramid
 ```
         /\
        /  \  ← E2E / Acceptance (few, slow, high-confidence)
@@ -36,9 +36,9 @@ A test is an executable specification: it defines **expected behavior** and veri
 ```
 Invest heavily in unit tests, moderately in integration, sparingly in E2E.
 
-## Reducing Test Cost
+## Reducing test cost
 
-### AAA Testing (Arrange, Act, Assert)
+### AAA testing (arrange, act, assert)
 A consistent structure reduces cognitive load:
 ```python
 def test_apply_discount():
@@ -52,21 +52,21 @@ def test_apply_discount():
     # Assert
     assert discounted.price == 9.00
 ```
-- **Arrange**: set up the system under test and its dependencies
-- **Act**: invoke the behavior being tested
-- **Assert**: verify the outcome
+- Arrange: set up the system under test and its dependencies
+- Act: invoke the behavior being tested
+- Assert: verify the outcome
 
 Keep each section small. If Arrange is huge, your code may need dependency injection. If Assert is huge, the test may be doing too much.
 
-### Test Doubles
+### Test doubles
 Replace real dependencies with controlled stand-ins:
 
 | Double | Purpose |
 |---|---|
-| **Stub** | Returns pre-defined values |
-| **Mock** | Records calls; asserts interactions |
-| **Fake** | Simplified working implementation (in-memory DB) |
-| **Spy** | Records calls but still executes real code |
+| Stub | Returns pre-defined values |
+| Mock | Records calls; asserts interactions |
+| Fake | Simplified working implementation (in-memory DB) |
+| Spy | Records calls but still executes real code |
 
 Python's `unittest.mock` / `pytest-mock`:
 ```python
@@ -79,18 +79,67 @@ def test_notify_on_order(mocker):
     mock_notifier.send.assert_called_once_with("Order confirmed")
 ```
 
-### pytest Best Practices
-- Use **fixtures** (`@pytest.fixture`) for reusable setup/teardown
-- Use **parametrize** (`@pytest.mark.parametrize`) to run the same test with multiple inputs
+### pytest best practices
+- Use fixtures (`@pytest.fixture`) for reusable setup/teardown
+- Use parametrize (`@pytest.mark.parametrize`) to run the same test with multiple inputs
 - Keep fixtures small and focused
 - Use `conftest.py` for shared fixtures
 - Name tests clearly: `test_<what>_when_<condition>_returns_<expected>`
 
-### What NOT to Test
+### What not to test
 - Private implementation details (test behavior, not internals)
 - Third-party library code
 - Generated code (auto-generated migrations, etc.)
 - Simple attribute accessors with no logic
 
-## Closing Thoughts
-A thoughtful test strategy saves time by focusing effort where it matters most. Write tests that give confidence proportional to their cost. Well-structured, deterministic tests written in the AAA pattern become assets; poorly organized tests become liabilities.
+## pytest features used daily
+
+```python
+import pytest
+
+@pytest.fixture
+def store(tmp_path):                         # tmp_path: a fresh temporary directory per test
+    return ParquetStore(tmp_path)
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [("1,234.50", 1234.5), ("-0.5", -0.5), ("0", 0.0)],
+)
+def test_parse_amount(raw, expected):
+    assert parse_amount(raw) == pytest.approx(expected)    # approx for floats
+
+def test_reads_env(monkeypatch):
+    monkeypatch.setenv("LAKE_PATH", "/tmp/lake")            # undone after the test
+    assert load_settings().lake_path == "/tmp/lake"
+
+def test_rejects_negative():
+    with pytest.raises(ValueError, match="negative"):
+        parse_amount("-")
+```
+
+Fixture scope (`function`, `module`, `session`) controls how often setup runs. Use `session` for expensive resources such as a database container started once, and give each test its own transaction or schema so tests stay independent.
+
+The book's test pyramid is a starting point. For data code, the most valuable tests are often small integration tests that run the real SQL or Spark transform on a handful of rows, because a mocked database cannot tell you that the query is wrong.
+
+## Interview questions
+
+1. What makes a test flaky, and how do you fix it?
+   <details><summary>Answer</summary>
+
+   Dependence on things the test does not control: the current time, random seeds, test order, shared state between tests, network calls, timing and sleeps. Fix it by injecting the clock and the random generator, isolating state in fixtures, replacing network calls with fakes, and waiting on conditions instead of sleeping.
+
+   </details>
+
+2. When is mocking the wrong choice?
+   <details><summary>Answer</summary>
+
+   When the mock replaces the thing you most need to verify: a mocked database cannot tell you the SQL is wrong, and a mocked HTTP client cannot tell you the request format is wrong. Mock at the edges you do not own and cannot run locally; for databases and brokers, run the real thing in a container.
+
+   </details>
+
+3. How do you test a function that uses the current time?
+   <details><summary>Answer</summary>
+
+   Pass the time (or a clock function) in as a parameter with a default, so tests can supply a fixed value. Libraries such as `time-machine` or `freezegun` can patch the clock, but an explicit parameter keeps the dependency visible.
+
+   </details>
