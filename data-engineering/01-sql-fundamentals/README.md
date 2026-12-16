@@ -59,6 +59,7 @@ CREATE TABLE customers (
     email       VARCHAR(255) UNIQUE NOT NULL,
     full_name   VARCHAR(255),
     country     VARCHAR(100),
+    referred_by_id INTEGER REFERENCES customers(id),
     created_at  TIMESTAMPTZ DEFAULT NOW()
 );
 
@@ -130,7 +131,7 @@ ORDER BY price DESC, name ASC;
 -- Pagination
 SELECT * FROM products
 ORDER BY id
-LIMIT 20 OFFSET 40;   -- page 3 (0-indexed)
+LIMIT 20 OFFSET 40;   -- page 3 of 20-row pages (rows 41 to 60)
 ```
 
 ### NULL handling: the most common trap
@@ -266,18 +267,28 @@ HAVING COUNT(*) >= 5           -- only customers with 5+ orders
    AND SUM(total) > 1000
 ORDER BY lifetime_value DESC;
 
--- ROLLUP: add subtotals and grand total
+-- ROLLUP: add subtotals and grand total.
+-- GROUPING(col) is 1 on subtotal rows, so it tells a subtotal apart from a real NULL.
+-- COALESCE(country, 'ALL') would label customers with no country as 'ALL' too.
 SELECT
-    COALESCE(country, 'ALL') AS country,
-    COALESCE(status, 'ALL')  AS status,
-    COUNT(*)                  AS orders,
-    SUM(total)                AS revenue
+    CASE WHEN GROUPING(c.country) = 1 THEN 'ALL' ELSE COALESCE(c.country, '(none)') END AS country,
+    CASE WHEN GROUPING(o.status)  = 1 THEN 'ALL' ELSE o.status END                    AS status,
+    COUNT(*)     AS orders,
+    SUM(o.total) AS revenue
 FROM orders o
 JOIN customers c ON o.customer_id = c.id
-GROUP BY ROLLUP (country, status);
+GROUP BY ROLLUP (c.country, o.status);
 
--- CUBE: all combinations of subtotals
-GROUP BY CUBE (country, status, DATE_TRUNC('month', o.created_at));
+-- CUBE: subtotals for every combination of the listed columns
+SELECT
+    c.country,
+    o.status,
+    DATE_TRUNC('month', o.created_at) AS month,
+    COUNT(*) AS orders,
+    GROUPING(c.country, o.status, DATE_TRUNC('month', o.created_at)) AS grouping_level  -- bitmask, 7 = grand total
+FROM orders o
+JOIN customers c ON o.customer_id = c.id
+GROUP BY CUBE (c.country, o.status, DATE_TRUNC('month', o.created_at));
 ```
 
 ## Section 4: Subqueries and CTEs
@@ -300,7 +311,8 @@ WHERE id IN (
     WHERE total > 500
 );
 
--- EXISTS (more efficient than IN for large sets)
+-- EXISTS: PostgreSQL plans IN (subquery) and EXISTS the same way, as a semi-join.
+-- The difference that matters is NOT IN vs NOT EXISTS: NOT IN returns nothing if the subquery yields a NULL.
 SELECT * FROM customers c
 WHERE EXISTS (
     SELECT 1
@@ -367,7 +379,7 @@ SELECT
     revenue,
     prev_month_revenue,
     ROUND(
-        (revenue - prev_month_revenue) / prev_month_revenue * 100, 2
+        (revenue - prev_month_revenue) / NULLIF(prev_month_revenue, 0) * 100, 2
     ) AS mom_growth_pct
 FROM revenue_with_lag
 ORDER BY month;
@@ -454,7 +466,11 @@ SELECT
     SUM(SUM(total)) OVER (ORDER BY created_at::date) AS running_total,
     AVG(SUM(total)) OVER (
         ORDER BY created_at::date
-        ROWS BETWEEN 6 PRECEDING AND CURRENT ROW   -- 7-day moving average
+        ROWS BETWEEN 6 PRECEDING AND CURRENT ROW   -- last 7 rows: 7 days only if no day is missing
+    ) AS moving_avg_7_rows,
+    AVG(SUM(total)) OVER (
+        ORDER BY created_at::date
+        RANGE BETWEEN INTERVAL '6 days' PRECEDING AND CURRENT ROW  -- true 7 calendar days
     ) AS moving_avg_7d
 FROM orders
 WHERE status = 'completed'
@@ -555,27 +571,33 @@ FROM funnel;
 ### Retention analysis (N-day retention)
 
 ```sql
--- Day-N retention: % of users who return N days after signup
-WITH user_days AS (
-    SELECT
-        user_id,
-        MIN(occurred_at::date) AS first_day,
-        (occurred_at::date - MIN(occurred_at::date) OVER (PARTITION BY user_id)) AS day_number
+-- Day-N retention: % of users active again N days after their first active day
+WITH activity AS (
+    SELECT DISTINCT user_id, occurred_at::date AS day
     FROM events
-    GROUP BY user_id, occurred_at::date
+),
+first_seen AS (
+    SELECT user_id, MIN(day) AS first_day
+    FROM activity
+    GROUP BY user_id
+),
+cohort AS (
+    -- only users who have had 30 days to come back; newer users would drag day 30 down
+    SELECT user_id, first_day
+    FROM first_seen
+    WHERE first_day <= CURRENT_DATE - 30
 )
 SELECT
-    day_number,
-    COUNT(DISTINCT user_id)                               AS retained_users,
-    COUNT(DISTINCT user_id) FILTER (WHERE day_number = 0) AS cohort_size,
-    ROUND(
-        COUNT(DISTINCT user_id)::numeric /
-        COUNT(DISTINCT user_id) FILTER (WHERE day_number = 0) * 100, 2
-    ) AS retention_pct
-FROM user_days
-WHERE day_number BETWEEN 0 AND 30
-GROUP BY day_number
-ORDER BY day_number;
+    a.day - c.first_day AS day_number,
+    COUNT(*)            AS retained_users,
+    ROUND(COUNT(*)::numeric / (SELECT COUNT(*) FROM cohort) * 100, 2) AS retention_pct
+FROM activity a
+JOIN cohort c USING (user_id)
+WHERE a.day - c.first_day BETWEEN 0 AND 30
+GROUP BY 1
+ORDER BY 1;
+-- The cohort size must be computed over the whole cohort. Counting it inside
+-- GROUP BY day_number (FILTER (WHERE day_number = 0)) gives 0 for every day after 0.
 ```
 
 ## Section 7: Date/Time operations
@@ -612,13 +634,14 @@ SELECT
     MIN(created_at) AS first_order,
     MAX(created_at) AS last_order,
     AGE(MAX(created_at), MIN(created_at)) AS customer_tenure,
-    EXTRACT(DAYS FROM AGE(MAX(created_at), MIN(created_at))) AS tenure_days
+    MAX(created_at)::date - MIN(created_at)::date AS tenure_days
+    -- not EXTRACT(DAYS FROM AGE(...)): that is only the days part of '2 mons 14 days', i.e. 14
 FROM orders
 GROUP BY customer_id;
 
 -- Time zones
 SELECT
-    created_at                              AS utc,
+    created_at                              AS session_tz,  -- shown in the session's TimeZone setting
     created_at AT TIME ZONE 'UTC'           AS utc_explicit,
     created_at AT TIME ZONE 'America/New_York' AS eastern,
     created_at AT TIME ZONE 'Asia/Tokyo'    AS tokyo
@@ -629,6 +652,7 @@ FROM orders;
 
 ```sql
 -- UNION: combine result sets, removes duplicates
+-- (assumes a newsletter_subscribers(email) table)
 SELECT email FROM customers
 UNION
 SELECT email FROM newsletter_subscribers;
@@ -643,7 +667,7 @@ SELECT customer_id FROM orders WHERE status = 'completed'
 INTERSECT
 SELECT customer_id FROM orders WHERE total > 1000;
 
--- EXCEPT: rows in first but NOT second (find churned users)
+-- EXCEPT: rows in first but NOT second (no order in 90 days, including customers who never ordered)
 SELECT id FROM customers
 EXCEPT
 SELECT DISTINCT customer_id FROM orders WHERE created_at > NOW() - INTERVAL '90 days';
@@ -667,7 +691,7 @@ LEFT JOIN LATERAL (
 ) latest ON TRUE
 ORDER BY c.id, latest.total DESC;
 
--- LATERAL with a function
+-- LATERAL with a function (products.attributes and posts are defined in Pillar 2, section 4)
 SELECT p.id, kv.key, kv.value
 FROM products p,
 LATERAL jsonb_each_text(p.attributes) AS kv(key, value);  -- expand JSONB per row
@@ -715,7 +739,7 @@ SELECT * FROM orders WHERE customer_id = 100;
 --   Index Scan = using an index (good)
 --   cost=X..Y  = planner estimate (startup_cost..total_cost)
 --   actual time=X..Y rows=N  = measured real execution
---   Buffers: hit=N read=N    = N pages from cache, N from disk
+--   Buffers: hit=N read=N    = pages found in shared_buffers vs requested from the OS (page cache or disk)
 
 -- Example output to recognise:
 --   Seq Scan on orders  (cost=0.00..2500.00 rows=100000 ...)
@@ -825,11 +849,11 @@ Answer aloud first, then open the answer.
 | Duplicate rows after JOIN on 1-to-many | Use `DISTINCT`, or aggregate before joining; understand cardinality first |
 | Window function vs GROUP BY confusion | Window functions don't collapse rows: use `GROUP BY` to aggregate, window functions to annotate |
 | Correlated subquery performance | Runs once per outer row (O(n)); replace with JOIN or lateral join when possible |
-| OR on different columns defeats index | Rewrite as `UNION ALL`: each branch can use its own index |
+| OR on different columns is slow | PostgreSQL combines one index per column with a `BitmapOr`, so index both columns first; rewrite as `UNION ALL` only if the plan still scans |
 | Leading wildcard `LIKE '%term%'` | Use `pg_trgm` GIN index or full-text search (`tsvector` / `tsquery`) |
 | Pagination with large OFFSET is slow | Use keyset pagination (`WHERE id > last_seen_id LIMIT 20`) instead of `OFFSET` |
 | Date arithmetic time-zone bugs | Store all timestamps as `TIMESTAMPTZ`; always truncate/extract in explicit time zone |
-| ROLLUP/CUBE producing unexpected NULLs | Wrap dimension columns in `COALESCE(col, 'ALL')` to distinguish real NULLs from subtotal markers |
+| ROLLUP/CUBE producing unexpected NULLs | Use `GROUPING(col)`, which is 1 on subtotal rows; `COALESCE(col, 'ALL')` mislabels real NULLs as subtotals |
 | Recursive CTE infinite loops | Always include a termination condition and test depth limit (`WHERE depth < 100`) |
 | Case-sensitive string comparison | Use `ILIKE` or `LOWER(col) = LOWER(:param)` for case-insensitive matching |
 | Funnel analysis over-counting | Dedup with `MAX(CASE WHEN ...)` per user, not `COUNT(*)` per event |

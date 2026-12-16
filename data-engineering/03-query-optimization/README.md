@@ -145,10 +145,12 @@ SELECT * FROM orders WHERE DATE(created_at) = '2024-01-15';
 SELECT * FROM orders
 WHERE created_at >= '2024-01-15' AND created_at < '2024-01-16';
 
--- OR: functional index
-CREATE INDEX idx_orders_date ON orders (DATE(created_at));
-SELECT * FROM orders WHERE DATE(created_at) = '2024-01-15';
--- Now uses the index!
+-- OR: expression index. On a TIMESTAMPTZ column, DATE(created_at) depends on the session
+-- time zone, so CREATE INDEX rejects it ("functions in index expression must be marked
+-- IMMUTABLE"). Fix the zone in the expression, and use the same expression in the query:
+CREATE INDEX idx_orders_date ON orders (((created_at AT TIME ZONE 'UTC')::date));
+SELECT * FROM orders WHERE (created_at AT TIME ZONE 'UTC')::date = '2024-01-15';
+-- Now uses the index. On a plain TIMESTAMP column, DATE(created_at) can be indexed directly.
 
 -- Same trap with LOWER():
 SELECT * FROM customers WHERE LOWER(email) = 'alice@example.com';  -- BAD
@@ -158,12 +160,19 @@ CREATE INDEX idx_customers_email_lower ON customers (LOWER(email)); -- functiona
 ### Pattern 2: Implicit type cast
 
 ```sql
--- BAD: int column vs string literal causes implicit cast
-CREATE TABLE orders (id BIGINT, customer_id INTEGER, ...);
-SELECT * FROM orders WHERE customer_id = '100';  -- string cast defeats index
+-- orders.customer_id is INTEGER.
+
+-- FINE: a quoted literal has no type yet, so PostgreSQL reads '100' as an integer
+SELECT * FROM orders WHERE customer_id = '100';   -- Index Cond: (customer_id = 100)
+
+-- BAD: a value of a wider type makes PostgreSQL cast the column instead
+SELECT * FROM orders WHERE customer_id = 100.0;   -- Filter: ((customer_id)::numeric = 100.0), Seq Scan
+-- The same happens when a driver binds a parameter as numeric, for example a Python
+-- Decimal passed for an integer column, or a bigint parameter against a smallint column
+-- in older versions.
 
 -- GOOD: match types exactly
-SELECT * FROM orders WHERE customer_id = 100;  -- integer literal
+SELECT * FROM orders WHERE customer_id = 100;      -- integer literal
 
 -- ALWAYS check column type with:
 \d orders   -- psql
@@ -173,10 +182,17 @@ SELECT column_name, data_type FROM information_schema.columns WHERE table_name =
 ### Pattern 3: OR conditions (may not use index)
 
 ```sql
--- BAD: OR on different columns often causes Seq Scan
+-- (assumes customers has a phone column)
+-- With an index on each column, PostgreSQL runs both and combines them in a BitmapOr:
+--   Bitmap Heap Scan on customers
+--     ->  BitmapOr
+--           ->  Bitmap Index Scan on customers_email_key
+--           ->  Bitmap Index Scan on customers_phone_idx
+-- If either column lacks an index, the whole OR becomes a Seq Scan.
 SELECT * FROM customers WHERE email = 'a@b.com' OR phone = '555-1234';
 
--- GOOD: UNION ALL (uses index on each)
+-- When the BitmapOr plan is still slow (for example the OR sits inside a join or
+-- needs ORDER BY ... LIMIT), rewrite as UNION ALL so each branch is planned on its own:
 SELECT * FROM customers WHERE email = 'a@b.com'
 UNION ALL
 SELECT * FROM customers WHERE phone = '555-1234'
@@ -192,7 +208,7 @@ SELECT * FROM products WHERE name LIKE '%phone%';  -- Seq Scan
 -- GOOD options:
 -- 1. Full-text search (best for natural language)
 SELECT * FROM products
-WHERE to_tsvector('english', name) @@ plainto_tsquery('phone');
+WHERE to_tsvector('english', name) @@ plainto_tsquery('english', 'phone');  -- same config on both sides
 
 -- 2. pg_trgm for substring matching
 CREATE EXTENSION pg_trgm;
@@ -380,22 +396,28 @@ CREATE FUNCTION my_func(x INT) RETURNS INT
 LANGUAGE SQL PARALLEL SAFE AS $$ SELECT x * 2 $$;
 ```
 
-## Section 9: Index bloat detection and maintenance
+## Section 9: Index usage, bloat, and maintenance
 
 ```sql
--- Detect index bloat (indexes with many dead entries)
+-- Index size and usage (pg_stat_user_indexes names its columns relname and indexrelname)
 SELECT
-    schemaname || '.' || tablename AS table_name,
-    indexname,
+    schemaname || '.' || relname AS table_name,
+    indexrelname                 AS index_name,
     pg_size_pretty(pg_relation_size(indexrelid)) AS index_size,
     idx_scan,
     idx_tup_read,
     idx_tup_fetch,
-    -- Unused indexes waste space and slow down writes
-    CASE WHEN idx_scan = 0 THEN 'UNUSED — consider dropping' ELSE 'used' END AS status
+    -- Unused indexes waste space and slow down writes. Counts reset with the statistics,
+    -- and primary keys and unique indexes enforce constraints even with idx_scan = 0.
+    CASE WHEN idx_scan = 0 THEN 'unused since stats reset' ELSE 'used' END AS status
 FROM pg_stat_user_indexes
 ORDER BY pg_relation_size(indexrelid) DESC
 LIMIT 20;
+
+-- Measure bloat in one B-tree index (reads the whole index, so run it off-peak)
+CREATE EXTENSION IF NOT EXISTS pgstattuple;
+SELECT avg_leaf_density, leaf_fragmentation FROM pgstatindex('idx_orders_customer');
+-- A fresh B-tree is about 90% dense; well under 50% means rebuilding will shrink it
 
 -- Find duplicate indexes (same columns, different names)
 SELECT
@@ -411,7 +433,9 @@ REINDEX INDEX CONCURRENTLY idx_orders_customer;
 -- Or rebuild all indexes on a table:
 REINDEX TABLE CONCURRENTLY orders;
 
--- Check index hit rate (should be > 99% in production)
+-- Share of scans that used an index, per table. A low share on a large table that is
+-- queried for few rows suggests a missing index; analytics tables scanned in full are
+-- expected to be low.
 SELECT
     schemaname,
     relname AS table_name,
@@ -423,7 +447,7 @@ SELECT
 FROM pg_stat_user_tables
 ORDER BY seq_scan DESC
 LIMIT 20;
--- If index_scan_pct is low for a large table: missing index!
+-- Check the queries behind a low share in pg_stat_statements before adding an index.
 ```
 
 ## Exercises
@@ -438,7 +462,7 @@ Given a table of 5M events:
 SELECT user_id, COUNT(*), MAX(occurred_at)
 FROM events
 WHERE event_type = 'purchase'
-  AND occurred_at BETWEEN '2024-01-01' AND '2024-03-31'
+  AND occurred_at >= '2024-01-01' AND occurred_at < '2024-04-01'
 GROUP BY user_id
 ORDER BY COUNT(*) DESC
 LIMIT 100;
@@ -480,7 +504,7 @@ Answer aloud first, then open the answer.
 4. Why can wrapping a column in a function defeat an index?
    <details><summary>Answer</summary>
 
-   The index stores raw column values. `WHERE lower(email) = …` or `WHERE date(created_at) = …` asks for a computed value that is not in the index, so it cannot seek. Fix it with an expression index on the same expression, or rewrite it as a range on the raw column (`created_at >= d AND created_at < d + 1`).
+   The index stores raw column values. `WHERE lower(email) = …` or `WHERE date(created_at) = …` asks for a computed value that is not in the index, so it cannot seek. Fix it with an expression index on the same expression (on a `timestamptz` column, fix the time zone, as in `(created_at AT TIME ZONE 'UTC')::date`, or PostgreSQL rejects the index as not immutable), or rewrite it as a range on the raw column (`created_at >= d AND created_at < d + 1`).
 
    </details>
 
@@ -531,7 +555,7 @@ Answer aloud first, then open the answer.
 | Challenge | Approach |
 |-----------|----------|
 | Row estimate vs actual rows wildly off | Run `ANALYZE`; increase `statistics_target` for skewed columns; add `CREATE STATISTICS` for correlated columns |
-| Index not used despite existing | Function wrap defeats index: use functional index or rewrite query; check implicit type cast (string vs int) |
+| Index not used despite existing | Function wrap defeats index: use functional index or rewrite query; check for a cast on the column in the plan, such as a numeric parameter against an integer column |
 | OR predicate on different columns causes Seq Scan | Rewrite as `UNION ALL`; each branch uses its own index |
 | Leading wildcard `LIKE '%...'` can't use B-tree | Add `pg_trgm` GIN index; or switch to full-text search |
 | Sort bottleneck in EXPLAIN (Sort node high cost) | Add index with matching `ORDER BY` column(s) so planner uses index scan instead |

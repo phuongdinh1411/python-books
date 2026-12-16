@@ -94,14 +94,20 @@ VACUUM FULL orders;         -- full rewrite (locks table! rarely needed)
 Columns larger than ~2KB are compressed and stored in a separate TOAST table.
 
 ```sql
--- Check which columns use TOAST
+-- Storage strategy per column: attstorage lives in pg_attribute, average width in pg_stats
+-- 'p' = plain (never TOASTed), 'e' = external (no compression), 'x' = extended (default), 'm' = main
 SELECT
-    attname AS column,
-    attstorage AS storage_strategy,
-    -- 'p'=plain, 'e'=external(no compress), 'x'=extended, 'm'=main
-    pg_size_pretty(avg_width) AS avg_size
-FROM pg_stats
-WHERE tablename = 'your_table';
+    a.attname    AS column,
+    a.attstorage AS storage_strategy,
+    s.avg_width  AS avg_bytes
+FROM pg_attribute a
+LEFT JOIN pg_stats s
+       ON s.schemaname = 'public' AND s.tablename = 'your_table' AND s.attname = a.attname
+WHERE a.attrelid = 'your_table'::regclass AND a.attnum > 0 AND NOT a.attisdropped;
+
+-- How much of the table lives in its TOAST table
+SELECT pg_size_pretty(pg_relation_size(reltoastrelid)) AS toast_size
+FROM pg_class WHERE relname = 'your_table';
 ```
 
 ## Section 2: Index types
@@ -117,12 +123,17 @@ CREATE INDEX idx_orders_created ON orders (created_at DESC);
 CREATE INDEX idx_orders_customer_status ON orders (customer_id, status);
 -- ✅ Supports: WHERE customer_id = 1
 -- ✅ Supports: WHERE customer_id = 1 AND status = 'completed'
--- ❌ Does NOT support: WHERE status = 'completed' (leading col missing)
+-- ❌ Poor fit: WHERE status = 'completed' (leading column missing). PostgreSQL 18 can
+--    skip-scan it, one index search per distinct customer_id, which only pays off when
+--    the leading column has few distinct values. Before 18 it cannot use the index at all.
 
--- Index on expression
-CREATE INDEX idx_orders_month ON orders (DATE_TRUNC('month', created_at));
--- Now this uses the index:
-SELECT * FROM orders WHERE DATE_TRUNC('month', created_at) = '2024-01-01';
+-- Index on expression. On a TIMESTAMPTZ column, DATE_TRUNC('month', created_at) depends on
+-- the session time zone, so it is not IMMUTABLE and CREATE INDEX rejects it. Fix the zone:
+CREATE INDEX idx_orders_month ON orders (DATE_TRUNC('month', created_at, 'UTC'));
+-- The query must use the same expression to use the index:
+SELECT * FROM orders WHERE DATE_TRUNC('month', created_at, 'UTC') = '2024-01-01';
+-- Often simpler: a range on the raw column, served by a plain index on created_at
+SELECT * FROM orders WHERE created_at >= '2024-01-01' AND created_at < '2024-02-01';
 
 -- Partial index — only indexes matching rows
 CREATE INDEX idx_orders_pending ON orders (created_at)
@@ -178,7 +189,7 @@ CREATE INDEX idx_reservations_range ON reservations USING GiST (during);
 SELECT * FROM reservations
 WHERE during && '[2024-06-01, 2024-06-07)'::tstzrange;
 
--- PostGIS (geometric queries)
+-- PostGIS (geometric queries; needs CREATE EXTENSION postgis and a geometry column)
 CREATE INDEX idx_locations_geo ON locations USING GiST (coordinates);
 ```
 
@@ -227,9 +238,10 @@ Buffers: hit=N read=N  — N hit from cache, N read from disk (slow!)
 
 ### Key warnings to spot
 
-```sql
--- 1. Seq Scan on large table = missing index
-Seq Scan on orders  (rows=5000000)   -- 5M rows! needs an index
+```text
+-- 1. Seq Scan on a large table that returns few rows = likely missing index
+--    (a Seq Scan that returns most of the table is the right plan)
+Seq Scan on orders  (rows=5000000)   -- 5M rows read to return a handful
 
 -- 2. Rows estimate way off = stale statistics
 Seq Scan on orders  (cost=... rows=10000) (actual ... rows=1500000)
@@ -282,10 +294,11 @@ SELECT * FROM products
 WHERE attributes -> 'ram' > '12'::jsonb;            -- numeric comparison
 
 -- Modify JSONB
+-- Parentheses matter: '-' binds tighter than '||', so without them PostgreSQL tries
+-- '{"on_sale": true}' - 'discontinued' first and fails with "operator is not unique"
 UPDATE products
-SET attributes = attributes
-    || '{"on_sale": true}'                            -- merge/add key
-    - 'discontinued'                                  -- remove key
+SET attributes = (attributes || '{"on_sale": true}')  -- merge/add key
+                 - 'discontinued'                      -- remove key
 WHERE id = 1;
 
 -- Expand JSONB to rows
@@ -329,7 +342,7 @@ FROM posts;
 SELECT * FROM posts WHERE tags && ARRAY['python', 'sql'];  -- overlap
 SELECT * FROM posts WHERE tags @> ARRAY['python', 'tutorial'];  -- contains all
 
--- Aggregate into arrays
+-- Aggregate into arrays (uses the products table from Pillar 1, which has category and price)
 SELECT
     category,
     ARRAY_AGG(name ORDER BY name) AS product_names,
@@ -362,9 +375,11 @@ ALTER TABLE products ADD COLUMN search_vector TSVECTOR;
 UPDATE products
 SET search_vector = to_tsvector('english', name || ' ' || COALESCE(description, ''));
 
-CREATE INDEX idx_products_fts ON products USING GIN (search_vector);
+CREATE INDEX idx_products_search_vector ON products USING GIN (search_vector);
 
--- Auto-update trigger
+-- Auto-update trigger. On PostgreSQL 12+, a generated column does the same with no trigger:
+--   search_vector tsvector GENERATED ALWAYS AS
+--       (to_tsvector('english', name || ' ' || COALESCE(description, ''))) STORED
 CREATE FUNCTION update_search_vector()
 RETURNS TRIGGER AS $$
 BEGIN
@@ -383,7 +398,7 @@ SELECT
     id,
     name,
     ts_rank(search_vector, query) AS rank,
-    ts_headline('english', name || ' ' || description, query) AS snippet
+    ts_headline('english', name || ' ' || COALESCE(description, ''), query) AS snippet  -- NULL description would give a NULL snippet
 FROM products,
      to_tsquery('english', 'laptop | macbook') AS query
 WHERE search_vector @@ query
@@ -415,7 +430,7 @@ CREATE INDEX ON events_2024_02 (occurred_at);
 
 -- Queries automatically use only relevant partitions (partition pruning)
 EXPLAIN SELECT * FROM events
-WHERE occurred_at BETWEEN '2024-01-15' AND '2024-01-20';
+WHERE occurred_at >= '2024-01-15' AND occurred_at < '2024-01-21';  -- half-open: BETWEEN would stop at 00:00 on the 20th
 -- Only scans events_2024_01, not all partitions!
 
 -- List partitioning (by discrete values)
@@ -442,7 +457,11 @@ CREATE TABLE users_p3 PARTITION OF users_partitioned FOR VALUES WITH (MODULUS 4,
 ### CTEs with mutations (`INSERT`, `UPDATE`, `DELETE`)
 
 ```sql
--- Writable CTEs — powerful for data transformations
+-- Writable CTEs: move rows in one statement
+CREATE TABLE IF NOT EXISTS orders_archive (LIKE orders);
+-- If other tables reference orders (order_items does), archive or delete those rows in an
+-- earlier CTE of the same statement, or the DELETE fails on the foreign key.
+
 WITH deleted_orders AS (
     DELETE FROM orders
     WHERE status = 'cancelled'
@@ -453,7 +472,7 @@ INSERT INTO orders_archive
 SELECT * FROM deleted_orders;
 
 
--- UPSERT (INSERT ... ON CONFLICT)
+-- UPSERT (INSERT ... ON CONFLICT); assumes products has price, stock, and updated_at columns
 INSERT INTO products (id, name, price, stock)
 VALUES (1, 'Laptop', 999.99, 100)
 ON CONFLICT (id) DO UPDATE
@@ -469,26 +488,33 @@ ON CONFLICT (email) DO NOTHING;
 
 ## Section 5: Performance tuning config
 
-```sql
--- Key PostgreSQL settings (postgresql.conf)
+```ini
+# Example postgresql.conf for a dedicated 16 GB server.
+# postgresql.conf comments start with '#'; '--' is a syntax error there.
 
--- Memory
-shared_buffers = 4GB              -- 25% of RAM; main buffer cache
-work_mem = 256MB                  -- per sort/hash operation (multiply by connections!)
-maintenance_work_mem = 1GB        -- for VACUUM, CREATE INDEX
-effective_cache_size = 12GB       -- hint to planner (75% of RAM)
+# Memory
+shared_buffers = 4GB              # about 25% of RAM; PostgreSQL's own page cache
+work_mem = 32MB                   # per sort or hash node, per query, per connection
+maintenance_work_mem = 1GB        # for VACUUM, CREATE INDEX
+effective_cache_size = 12GB       # planner hint only (about 75% of RAM); allocates nothing
 
--- Checkpointing
+# Checkpointing
 max_wal_size = 4GB
 checkpoint_completion_target = 0.9
 
--- Connections
-max_connections = 100             -- use PgBouncer instead of increasing this!
+# Connections
+max_connections = 100             # use PgBouncer instead of raising this
 
--- Statistics
-default_statistics_target = 500  -- default 100; higher = better plans, slower ANALYZE
--- Or per column:
-ALTER TABLE orders ALTER COLUMN customer_id SET STATISTICS 500;
+# Statistics
+default_statistics_target = 100   # the default; raise per column where estimates are off
+```
+
+`work_mem` is the setting that most often takes a server down. 100 connections each running a query with three sorts can use 100 × 3 × 32 MB ≈ 9.6 GB, and hash nodes may use twice the setting (`hash_mem_multiplier`, default 2.0). Keep the global value modest and raise it for the session that runs a heavy report:
+
+```sql
+SET work_mem = '256MB';                                          -- this session only
+ALTER ROLE reporting SET work_mem = '256MB';                     -- every session of one role
+ALTER TABLE orders ALTER COLUMN customer_id SET STATISTICS 500;  -- better estimates for one column
 ```
 
 ### Connection pooling with PgBouncer
@@ -745,7 +771,7 @@ Answer aloud first, then open the answer.
 | Function on indexed column defeats index | Create a functional index `CREATE INDEX ON t (LOWER(email))` or rewrite query to avoid function wrap |
 | TOAST overhead for large JSONB blobs | Restrict stored keys; consider normalizing hot access patterns into typed columns |
 | GIN index on JSONB is slow to build | Build `CONCURRENTLY`; avoid rebuilding during peak hours |
-| Lock contention on `ALTER TABLE` | Use `CREATE INDEX CONCURRENTLY`; prefer `ADD COLUMN` with nullable defaults (zero-lock in PG 11+) |
+| Lock contention on `ALTER TABLE` | Use `CREATE INDEX CONCURRENTLY`. `ADD COLUMN` with no default or a constant default needs no table rewrite (PG 11+), but still takes a brief ACCESS EXCLUSIVE lock that queues behind long queries, so set `lock_timeout` and retry |
 | Replication lag growing unboundedly | Drop unused replication slots (they block WAL cleanup and fill disk); monitor `pg_replication_slots` |
 | Connection exhaustion | Put PgBouncer in `transaction` pool mode in front of the database and keep `max_connections` in the low hundreds; each connection is a process with its own memory |
 | Stale planner statistics → wrong plan | Run `ANALYZE table`; increase `default_statistics_target` for skewed columns |
