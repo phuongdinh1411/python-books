@@ -1,16 +1,18 @@
-# Pillar 4 — Analytical & Columnar Stores
+# Pillar 4: Analytical & columnar stores
 
-> **Duration:** 1 week | **Priority:** 🟡 Medium-High
+> Duration: 1 week. Priority: medium-high.
 
 ## In 60 seconds
 
-- **Columnar storage** reads only the columns a query needs and compresses well, so scans and aggregations are fast; single-row updates are slow.
-- **Parquet** stores each column in row groups with min/max statistics and dictionary/RLE encoding, so readers skip columns (projection pushdown) and row groups (predicate pushdown).
-- **DuckDB** is an in-process columnar engine ("SQLite for analytics") that queries Parquet, CSV, and DataFrames in place.
-- **Dimensional modeling:** facts hold measures at a declared grain; dimensions describe them; SCD Type 2 keeps history with `valid_from`/`valid_to`.
-- **Cloud warehouses** separate storage from compute (Snowflake virtual warehouses, BigQuery slots).
+- Columnar storage reads only the columns a query needs and compresses well, so scans and aggregations are fast; single-row updates are slow.
+- Parquet stores each column in row groups with min/max statistics and dictionary/RLE encoding, so readers skip columns (projection pushdown) and row groups (predicate pushdown).
+- DuckDB is an in-process columnar engine ("SQLite for analytics") that queries Parquet, CSV, and DataFrames in place.
+- Dimensional modeling: facts hold measures at a declared grain; dimensions describe them; SCD Type 2 keeps history with `valid_from`/`valid_to`.
+- Cloud warehouses separate storage from compute (Snowflake virtual warehouses, BigQuery slots).
+- ClickHouse sorts each table by its `ORDER BY` key and keeps a sparse index, so filters on a leading prefix of the key read only a few granules. For ticks the usual key is `(symbol, ts)`.
+- As-of joins match each row to the latest row of another series at or before its time; always set a tolerance.
 
-**Do not confuse**
+### Do not confuse
 
 | Pair | Difference |
 |---|---|
@@ -18,43 +20,41 @@
 | Star vs snowflake schema | Denormalized dimensions, one join each vs normalized sub-dimensions, more joins. |
 | SCD Type 1 vs Type 2 | Overwrite the attribute vs insert a new version row. |
 | Partition pruning vs row-group skipping | Skips whole partitions/directories vs skips chunks inside a file by min/max stats. |
+| ClickHouse `PARTITION BY` vs `ORDER BY` | Unit of data management (drop, move, TTL) vs sort order that the sparse index and query speed depend on. |
+| Equi-join vs as-of join | Keys must be equal vs latest match at or before a time, within a key. |
 
-**Priority:** Must — Sections 1, 3, 4 · Should — 2, 7 · Later — 5, 6
+Priority: study sections 1, 3, 4, 8 first, then 2, 7. Sections 5, 6 can wait.
 
-> **Say this in the interview:** "Columnar formats win on scans because they read only the needed columns and skip row groups by min/max statistics. I model with a fact table at an explicit grain and SCD2 dimensions where history matters."
+> Say this in the interview: "Columnar formats win on scans because they read only the needed columns and skip row groups by min/max statistics. I model with a fact table at an explicit grain and SCD2 dimensions where history matters."
 
----
+## Learning objectives
 
-## 🎯 Learning Objectives
-
-- Understand WHY columnar storage is faster for analytics
+- Understand why columnar storage is faster for analytics
 - Use DuckDB for fast local analytics on Parquet / CSV / S3
-- Understand the architecture of Snowflake, BigQuery, and Redshift
+- Understand the architecture of Snowflake and BigQuery, and when ClickHouse fits better
 - Know when to use OLTP (PostgreSQL) vs OLAP (columnar) stores
 - Design star and snowflake schemas for analytics workloads
-- Use Apache Parquet as the universal analytics file format
+- Use Apache Parquet as the default analytics file format
+- Choose between PostgreSQL, TimescaleDB, ClickHouse, DuckDB, and a cloud warehouse for time-series data
+- Write as-of joins in DuckDB, ClickHouse, PostgreSQL, and Polars
 
----
-
-## 📚 Resources
+## Resources
 
 | Resource | Type | Free? |
 |----------|------|-------|
-| [DuckDB Docs](https://duckdb.org/docs/) | 📄 Docs | ✅ Free |
-| [Apache Parquet Official Docs](https://parquet.apache.org/documentation/latest/) | 📄 Docs | ✅ Free |
-| [Apache Parquet format explainer — Databricks](https://www.databricks.com/glossary/what-is-parquet) | 📄 Article | ✅ Free |
-| [Snowflake Architecture Docs](https://docs.snowflake.com/en/user-guide/intro-key-concepts) | 📄 Docs | ✅ Free |
-| [BigQuery Docs](https://cloud.google.com/bigquery/docs) | 📄 Docs | ✅ Free |
-| [Kimball Dimensional Modeling Techniques (PDF — archived)](https://www.thoughtspot.com/data-trends/analytics/kimball-vs-inmon-data-warehouse) | 📄 Article | ✅ Free |
-| [Star Schema — mode.com tutorial](https://mode.com/sql-tutorial/sql-business-analytics/) | 📄 Tutorial | ✅ Free |
+| [DuckDB Docs](https://duckdb.org/docs/) | Docs | Free |
+| [Apache Parquet Official Docs](https://parquet.apache.org/documentation/latest/) | Docs | Free |
+| [What is Parquet? (Databricks glossary)](https://www.databricks.com/glossary/what-is-parquet) | Article | Free |
+| [Snowflake Architecture Docs](https://docs.snowflake.com/en/user-guide/intro-key-concepts) | Docs | Free |
+| [BigQuery Docs](https://cloud.google.com/bigquery/docs) | Docs | Free |
+| [Kimball Group: dimensional modeling techniques](https://www.kimballgroup.com/data-warehouse-business-intelligence-resources/kimball-techniques/dimensional-modeling-techniques/) | Article | Free |
+| [Mode: SQL for business analytics](https://mode.com/sql-tutorial/sql-business-analytics/) | Tutorial | Free |
 
-> 💡 **Optional paid book:** *Designing Data-Intensive Applications* Ch 3 — Martin Kleppmann (O'Reilly)
+> Optional paid book: *Designing Data-Intensive Applications* by Martin Kleppmann, chapter 3 (O'Reilly)
 
----
+## Section 1: Row vs columnar storage
 
-## Section 1 — Row vs Columnar Storage
-
-### Why Columnar Is Faster for Analytics
+### Why columnar is faster for analytics
 
 ```
 ROW STORAGE (PostgreSQL heap):
@@ -79,7 +79,7 @@ COLUMNAR STORAGE (Parquet, Redshift, Snowflake):
   - Can vectorize computation (SIMD)
 ```
 
-### Compression Ratios
+### Compression ratios
 
 ```
 Columnar compression examples:
@@ -94,18 +94,16 @@ Columnar compression examples:
   → Run-length: start=1704067200, delta=1, count=N
 ```
 
----
+## Section 2: DuckDB
 
-## Section 2 — DuckDB (The Local Analytical Engine)
-
-DuckDB is an **in-process** analytical database — think SQLite but for analytics.
-Runs queries directly on Parquet, CSV, JSON files. Zero infrastructure needed.
+DuckDB is an in-process analytical database, often described as SQLite for analytics.
+It queries Parquet, CSV, and JSON files where they sit and needs no server.
 
 ```bash
 pip install duckdb
 ```
 
-### Direct File Queries
+### Direct file queries
 
 ```python
 import duckdb
@@ -137,7 +135,7 @@ duckdb.sql("""
 """)
 ```
 
-### In-Memory and Persistent Mode
+### In-memory and persistent mode
 
 ```python
 import duckdb
@@ -161,7 +159,7 @@ con.execute("""
 """)
 ```
 
-### Advanced Analytics with DuckDB
+### Advanced analytics with DuckDB
 
 ```python
 import duckdb
@@ -195,13 +193,11 @@ result = con.execute("""
 """).df()
 ```
 
----
+## Section 3: Apache Parquet
 
-## Section 3 — Apache Parquet (The Universal Analytics Format)
+Parquet is the default file format for data lakes. Spark, DuckDB, Polars, Trino, Snowflake, BigQuery, and pandas all read it.
 
-Parquet is the standard file format for data lakes. Every data tool understands it.
-
-### Writing and Reading Parquet with Python
+### Writing and reading Parquet with Python
 
 ```python
 import pandas as pd
@@ -261,7 +257,7 @@ dataset = pq.ParquetDataset(
 df = dataset.read().to_pandas()
 ```
 
-### Parquet Best Practices
+### Parquet best practices
 
 ```python
 # 1. Choose good partition columns
@@ -284,11 +280,9 @@ df = pl.read_parquet(
 df.filter(pl.col("total") > 100).group_by("status").agg(pl.col("total").sum())
 ```
 
----
+## Section 4: Dimensional modeling (star schema)
 
-## Section 4 — Dimensional Modeling (Star Schema)
-
-Analytics databases are designed with **star schemas**, not normalized schemas.
+Analytical warehouses usually model data as star schemas: one fact table at a declared grain, joined to denormalized dimension tables. Third normal form suits OLTP writes; a star schema suits scans and group-bys.
 
 ```
 Normalized (OLTP):
@@ -364,7 +358,7 @@ GROUP BY 1, 2, 3, 4
 ORDER BY revenue DESC;
 ```
 
-### Slowly Changing Dimensions (SCD)
+### Slowly changing dimensions (SCD)
 
 ```sql
 -- SCD Type 2: keep history of changes
@@ -407,9 +401,7 @@ END;
 $$;
 ```
 
----
-
-## Section 5 — Cloud Analytical Databases (Concepts)
+## Section 5: Cloud analytical databases (concepts)
 
 ### Snowflake
 
@@ -474,9 +466,7 @@ SELECT o.order_id, item.product_id, item.quantity
 FROM orders o, UNNEST(o.items) AS item;
 ```
 
----
-
-## Section 6 — DuckDB Advanced: ATTACH, COPY, and S3
+## Section 6: DuckDB advanced: ATTACH, COPY, and S3
 
 ```python
 import duckdb
@@ -534,9 +524,7 @@ df = con.execute("""
 """).df()
 ```
 
----
-
-## Section 7 — When to Use DuckDB vs Polars vs Pandas
+## Section 7: When to use DuckDB vs Polars vs Pandas
 
 ```
 ┌────────────────┬───────────────────────────────┬──────────────────────────────┐
@@ -576,31 +564,165 @@ result_pl = duckdb.execute("SELECT * FROM read_parquet('orders.parquet')").pl()
 result_pd = duckdb.execute("SELECT * FROM orders LIMIT 1000").df()
 ```
 
----
+## Section 8: Time-series stores and as-of joins
 
-## 🏋️ Exercises
+Most data at a quant firm is time series: ticks, quotes, daily prices, fundamentals with release dates, alternative data with event times. Three questions come up in almost every design discussion: where to store it, how to lay it out on disk, and how to join two series that do not share timestamps.
 
-### Exercise 1 — DuckDB Analytics
+### Picking a store
+
+| Store | Fits when | Watch out for |
+|---|---|---|
+| PostgreSQL | Reference data, metadata, moderate daily data (millions of rows), transactional corrections | Scans over billions of rows; row storage reads every column |
+| TimescaleDB (Postgres extension) | You want SQL, joins, and transactions from Postgres plus time partitioning (hypertables), columnar compression of old chunks, and continuous aggregates | Write rates in the millions of rows per second; compressed chunks are expensive to update |
+| ClickHouse | High insert rates of append-mostly events, sub-second aggregations for many concurrent users, a long history on one cluster | Updates and deletes are asynchronous mutations; joins between two large tables need care; dedup is eventual |
+| DuckDB on Parquet | One researcher or one job scanning files on local disk or S3; no server to run | Many concurrent writers; it is a library inside one process |
+| Snowflake / BigQuery | Shared warehouse for many teams, elastic compute, SQL-first analysts | Cost per scan; latency of seconds, not milliseconds |
+| kdb+/q | Tick data in many banks and trading firms: in-memory and on-disk columnar tables with very fast as-of joins | Commercial license; the q language is a skill of its own |
+
+### ClickHouse MergeTree in one page
+
+A `MergeTree` table stores each insert as an immutable part, sorted by the table's `ORDER BY` key. Background merges combine parts into bigger sorted parts. The primary index is sparse: one entry per granule of 8,192 rows, so it fits in memory even for trillions of rows, and a query reads only the granules whose key range can match.
+
+- `ORDER BY` is the main design decision. Put the columns you filter on with equality first, usually lower cardinality first, and time last: `(symbol, ts)`. A query on one symbol over a day then reads a contiguous range.
+- `PARTITION BY` exists for data management (drop a month, move old data to cheaper disks), not for speed. Monthly partitions are typical; thousands of partitions slow every insert and merge.
+- Insert in batches (thousands of rows or more per insert, or async inserts). One insert per row creates one part per row and the merges fall behind ("too many parts").
+
+```sql
+-- Ticks loaded from Kafka at least once: replays insert the same row again.
+CREATE TABLE ticks
+(
+    symbol      LowCardinality(String),
+    ts          DateTime64(6, 'UTC'),
+    seq_no      UInt64,
+    price       Decimal(18, 6),
+    size        UInt32,
+    venue       LowCardinality(String),
+    ingested_at DateTime64(3, 'UTC') DEFAULT now64(3)
+)
+ENGINE = ReplacingMergeTree(ingested_at)   -- keeps the latest row per ORDER BY key
+PARTITION BY toYYYYMM(ts)
+ORDER BY (symbol, ts, seq_no)
+TTL toDateTime(ts) + INTERVAL 5 YEAR;
+
+-- ReplacingMergeTree removes duplicates only when parts merge, which happens
+-- eventually. For an exact answer, deduplicate at read time:
+SELECT count() FROM ticks FINAL WHERE symbol = 'AAPL' AND ts >= '2024-01-15';
+```
+
+Pre-aggregate one-minute bars with a materialized view. A ClickHouse materialized view is an insert trigger: it runs on each inserted block and writes the result into a target table.
+
+```sql
+CREATE TABLE bars_1m
+(
+    symbol LowCardinality(String),
+    minute DateTime('UTC'),
+    open   AggregateFunction(argMin, Decimal(18, 6), DateTime64(6, 'UTC')),
+    high   SimpleAggregateFunction(max, Decimal(18, 6)),
+    low    SimpleAggregateFunction(min, Decimal(18, 6)),
+    close  AggregateFunction(argMax, Decimal(18, 6), DateTime64(6, 'UTC')),
+    volume SimpleAggregateFunction(sum, UInt64)
+)
+ENGINE = AggregatingMergeTree
+ORDER BY (symbol, minute);
+
+CREATE MATERIALIZED VIEW bars_1m_mv TO bars_1m AS
+SELECT
+    symbol,
+    toStartOfMinute(ts)    AS minute,
+    argMinState(price, ts) AS open,
+    max(price)             AS high,
+    min(price)             AS low,
+    argMaxState(price, ts) AS close,
+    sum(toUInt64(size))    AS volume
+FROM ticks
+GROUP BY symbol, minute;
+
+-- Read: partial aggregates from different inserts are merged at query time.
+SELECT symbol, minute,
+       argMinMerge(open)  AS open,
+       max(high)          AS high,
+       min(low)           AS low,
+       argMaxMerge(close) AS close,
+       sum(volume)        AS volume
+FROM bars_1m
+WHERE symbol = 'AAPL' AND minute >= '2024-01-15 14:30:00'
+GROUP BY symbol, minute
+ORDER BY minute;
+```
+
+The view sees each insert, not the deduplicated table. If a Kafka replay inserts the same ticks twice, `ticks` eventually collapses them but `bars_1m` has already counted the volume twice. Either make retried inserts identical so ClickHouse's insert deduplication drops them (same block contents, or the same `insert_deduplication_token`), or treat the bars as derived data you can rebuild for a day from `ticks FINAL`. Being able to explain this is a good signal in an interview.
+
+### As-of joins
+
+A trade at 14:30:00.123 has no quote with exactly that timestamp. An as-of join matches each row to the latest row of the other series at or before its time. It is also how you join prices to fundamentals without look-ahead: each price row gets the latest report that had been published by that date.
+
+```sql
+-- DuckDB
+SELECT t.symbol, t.ts, t.price, q.bid, q.ask
+FROM trades t
+ASOF LEFT JOIN quotes q
+  ON t.symbol = q.symbol AND t.ts >= q.ts;
+
+-- ClickHouse (same idea, same shape)
+SELECT t.symbol, t.ts, t.price, q.bid, q.ask
+FROM trades AS t
+ASOF LEFT JOIN quotes AS q
+  ON t.symbol = q.symbol AND t.ts >= q.ts;
+
+-- PostgreSQL has no ASOF JOIN: use LATERAL with an index on quotes (symbol, ts)
+SELECT t.symbol, t.ts, t.price, q.bid, q.ask
+FROM trades t
+LEFT JOIN LATERAL (
+    SELECT bid, ask
+    FROM quotes q
+    WHERE q.symbol = t.symbol AND q.ts <= t.ts
+    ORDER BY q.ts DESC
+    LIMIT 1
+) q ON true;
+```
+
+```python
+# Polars: both frames must be sorted by the "on" column
+import polars as pl
+
+matched = trades.sort("ts").join_asof(
+    quotes.sort("ts"),
+    on="ts",
+    by="symbol",
+    strategy="backward",   # latest quote at or before the trade
+    tolerance="5s",        # no match if the latest quote is older than 5 seconds
+)
+```
+
+Set a tolerance. Without one, a trade after a trading halt silently matches a quote from hours earlier, and the spread you compute looks fine but is wrong.
+
+## Exercises
+
+### Exercise 1: DuckDB analytics
 Download a public dataset (NYC Taxi data: https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page)
 in Parquet format. Use DuckDB to:
 - Find the top 10 busiest pickup locations
 - Calculate average fare by hour of day
 - Compute month-over-month revenue growth
 
-### Exercise 2 — Build a Star Schema
+### Exercise 2: Build a star schema
 Take the e-commerce schema from Pillar 1 and transform it into a star schema:
 - Create `dim_customer`, `dim_product`, `dim_date`, `fact_orders`
 - Write an ETL query to populate fact_orders from the OLTP tables
 - Write 3 analytics queries against the star schema
 
-### Exercise 3 — Parquet Optimization
+### Exercise 3: Parquet optimization
 1. Write a 10M row DataFrame to Parquet with different settings (row_group_size, compression)
 2. Measure read time for a filtered query with each setting
 3. Demonstrate column pruning vs full scan performance difference
 
----
+### Exercise 4: Trades to quotes
+Generate one day of synthetic quotes (bid/ask every 100 ms for 50 symbols, with a 10-minute gap for one symbol) and trades at random times.
+1. Attach the prevailing quote to each trade with DuckDB `ASOF JOIN` and with Polars `join_asof`; check that both give the same rows.
+2. Add a 5-second tolerance and count the trades inside the gap that now match nothing.
+3. Write the PostgreSQL `LATERAL` version, load the data, and compare `EXPLAIN ANALYZE` with and without an index on `quotes (symbol, ts)`.
 
-## ✅ Interview Q&A
+## Interview Q&A
 
 Answer aloud first, then open the answer.
 
@@ -674,38 +796,53 @@ Answer aloud first, then open the answer.
 
    </details>
 
----
+11. How do you choose the `ORDER BY` key of a ClickHouse MergeTree table for tick data?
+   <details><summary>Answer</summary>
 
-## ⚠️ Common Challenges & Approaches
+   From the queries. Most tick queries filter on one or a few symbols over a time range, so `ORDER BY (symbol, ts)` keeps each symbol's rows contiguous and lets the sparse index skip everything else. Put equality-filtered columns first and time last; add a tie-breaker such as `seq_no` if you use ReplacingMergeTree, because the sort key is also the dedup key. `PARTITION BY toYYYYMM(ts)` is for retention and moving old data, not for query speed.
+
+   </details>
+
+12. What is an as-of join and where does it go wrong?
+   <details><summary>Answer</summary>
+
+   It matches each row to the most recent row of another series at or before the same time, by key: trades to the prevailing quote, prices to the latest published fundamentals. It goes wrong in three ways: with no tolerance it matches stale data across halts and gaps; joining on the wrong time column (the period a report covers instead of when it was published) brings in look-ahead bias; and if the right side has duplicate timestamps per key, the match is arbitrary unless you add a tie-breaker.
+
+   </details>
+
+## Common challenges & approaches
 
 | Challenge | Approach |
 |-----------|----------|
-| **Too many small Parquet files** | Increase `row_group_size` (100K–500K rows); run periodic compaction (`OPTIMIZE` in Delta, `rewrite_data_files` in Iceberg) |
-| **Filter pushdown not working (full scan despite predicate)** | Ensure column statistics exist in row-group metadata; use `pyarrow.parquet.read_table(..., filters=[...])`; don't apply filters after reading |
-| **High-cardinality partition column creates explosion of tiny files** | Never partition by `user_id` or `order_id`; use low-cardinality columns (`year`, `month`, `status`) |
-| **Columnar store slow for point lookups (single-row fetch)** | Columnar is for analytics — keep OLTP data in PostgreSQL; use columnar store for aggregations only |
-| **Star schema query slow due to too many JOINs** | Pre-aggregate into Gold tables; use materialized views; ensure fact table uses surrogate integer keys (not strings) |
-| **SCD Type 2 accidentally returns multiple current rows** | Always filter `WHERE is_current = TRUE`; add partial unique index `ON dim_table (source_id) WHERE is_current = TRUE` |
-| **DuckDB out-of-memory on large Parquet scans** | Switch to lazy mode (`scan_parquet` not `read_parquet`); project only needed columns; use `LIMIT` during development |
-| **Pandas `read_csv` OOM on large files** | Use Polars `scan_csv` (lazy) or DuckDB `read_csv_auto`; both stream without loading into RAM |
-| **Snowflake Virtual Warehouse costs spiking** | Suspend warehouses when idle (`AUTO_SUSPEND = 60`); use smaller warehouse for ad-hoc queries |
-| **Dictionary encoding not compressing well** | Column has too many distinct values — use delta/RLE encoding or hash-partition to reduce cardinality per file |
+| Too many small Parquet files | Write fewer, larger files: `coalesce`/`repartition` before writing in Spark, batch appends instead of writing per micro-batch, and target 128 MB to 1 GB per file. Compact existing tables with `OPTIMIZE` (Delta) or `rewrite_data_files` (Iceberg). Row group size does not change the file count |
+| Filter pushdown not working (full scan despite predicate) | Ensure column statistics exist in row-group metadata; use `pyarrow.parquet.read_table(..., filters=[...])`; don't apply filters after reading |
+| High-cardinality partition column creates explosion of tiny files | Never partition by `user_id` or `order_id`; use low-cardinality columns (`year`, `month`, `status`) |
+| Columnar store slow for point lookups (single-row fetch) | Columnar is for analytics: keep OLTP data in PostgreSQL; use columnar store for aggregations only |
+| Star schema query slow due to too many JOINs | Pre-aggregate into Gold tables; use materialized views; ensure fact table uses surrogate integer keys (not strings) |
+| SCD Type 2 accidentally returns multiple current rows | Always filter `WHERE is_current = TRUE`; add partial unique index `ON dim_table (source_id) WHERE is_current = TRUE` |
+| DuckDB out-of-memory on large Parquet scans | Set `memory_limit` and `temp_directory` so large joins and sorts spill to disk; `SET preserve_insertion_order = false` for big exports; select only the columns you need |
+| Pandas `read_csv` OOM on large files | Use Polars `scan_csv` (lazy) or DuckDB `read_csv_auto`; both stream without loading into RAM |
+| ClickHouse "too many parts" errors | Inserts are too small or too frequent. Batch rows (thousands or more per insert) or turn on `async_insert`; check that `PARTITION BY` is not too fine (daily partitions over years means thousands of partitions) |
+| ClickHouse returns duplicate rows from a ReplacingMergeTree | Deduplication happens at merge time, eventually. Query with `FINAL` or `argMax(col, version)` grouped by key when you need exact results |
+| As-of join matches stale quotes | Add a tolerance (`tolerance=` in Polars, a time-difference filter in SQL) and count how many rows matched nothing |
+| Snowflake Virtual Warehouse costs spiking | Suspend warehouses when idle (`AUTO_SUSPEND = 60`); use smaller warehouse for ad-hoc queries |
+| Dictionary encoding not compressing well | The column has too many distinct values per column chunk, so the writer falls back to plain encoding. Sort the data by that column (or a correlated one) before writing so runs repeat, or use delta encoding for sorted integers and timestamps |
 
----
+## GitHub practice repos
 
-## 🐙 GitHub Practice Repos
-
-| Repo | ⭐ | What to do |
+| Repo | Stars | What to do |
 |------|----|-----------|
-| [danielbeach/data-engineering-practice](https://github.com/danielbeach/data-engineering-practice) | 3k | **Exercises 8 & 9** — DuckDB analytics + Polars lazy computation map directly to this pillar |
-| [DataTalksClub/data-engineering-zoomcamp](https://github.com/DataTalksClub/data-engineering-zoomcamp) | 47k | **Week 03** (BigQuery data warehouse) — the cloud-native columnar store perspective (partitioning, clustering, approximate aggregates) |
+| [danielbeach/data-engineering-practice](https://github.com/danielbeach/data-engineering-practice) | 3k | Exercises 8 & 9: DuckDB analytics + Polars lazy computation map directly to this pillar |
+| [DataTalksClub/data-engineering-zoomcamp](https://github.com/DataTalksClub/data-engineering-zoomcamp) | 47k | Week 03 (BigQuery data warehouse): the cloud-native columnar store perspective (partitioning, clustering, approximate aggregates) |
 
----
+## Key links
 
-## 🔗 Key Links
-
-- https://duckdb.org/docs/
-- https://parquet.apache.org/documentation/latest/
-- https://docs.snowflake.com/
-- https://cloud.google.com/bigquery/docs
-- https://www.thoughtspot.com/data-trends/analytics/kimball-vs-inmon-data-warehouse (Kimball vs Inmon modeling overview — free article)
+- [DuckDB docs](https://duckdb.org/docs/)
+- [Parquet documentation](https://parquet.apache.org/documentation/latest/)
+- [ClickHouse: choosing a primary key](https://clickhouse.com/docs/best-practices/choosing-a-primary-key)
+- [ClickHouse: MergeTree engine family](https://clickhouse.com/docs/engines/table-engines/mergetree-family/mergetree)
+- [DuckDB: ASOF JOIN](https://duckdb.org/docs/sql/query_syntax/from#as-of-joins)
+- [TimescaleDB docs](https://docs.timescale.com/)
+- [Snowflake docs](https://docs.snowflake.com/)
+- [BigQuery docs](https://cloud.google.com/bigquery/docs)
+- [Kimball vs Inmon, a short overview (ThoughtSpot)](https://www.thoughtspot.com/data-trends/analytics/kimball-vs-inmon-data-warehouse)

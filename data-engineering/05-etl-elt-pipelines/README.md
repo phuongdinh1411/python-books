@@ -1,16 +1,16 @@
-# Pillar 5 — ETL / ELT Pipelines
+# Pillar 5: ETL / ELT pipelines
 
-> **Duration:** 2 weeks | **Priority:** 🔴 Critical
+> Duration: 2 weeks. Priority: critical.
 
 ## In 60 seconds
 
-- **ELT** loads raw data into the warehouse and transforms it there with SQL (dbt). **ETL** transforms first, which is needed when data must be masked or cleaned before it lands.
-- **Idempotent tasks:** re-running a task for the same interval gives the same result. Write with partition overwrite or an upsert on the natural key, never a blind append.
-- **Airflow schedules data intervals.** The run for `[start, end)` executes after `end`; tasks read `data_interval_start/end`, never `now()`. (Airflow 2 default; see the Airflow 3 note in Section 2.)
-- **dbt:** models are SELECTs, `ref()` builds the DAG, tests guard keys and values, incremental models merge on `unique_key`, snapshots implement SCD2.
-- **Backfills** reuse the same idempotent tasks; limit `max_active_runs` to protect the source.
+- ELT loads raw data into the warehouse and transforms it there with SQL (dbt). ETL transforms first, which is needed when data must be masked or cleaned before it lands.
+- Idempotent tasks: re-running a task for the same interval gives the same result. Write with partition overwrite or an upsert on the natural key, never a blind append.
+- Airflow schedules data intervals. The run for `[start, end)` executes after `end`; tasks read `data_interval_start/end`, never `now()`. (Airflow 2 default; see the Airflow 3 note in Section 2.)
+- dbt: models are SELECTs, `ref()` builds the DAG, tests guard keys and values, incremental models merge on `unique_key`, snapshots implement SCD2.
+- Backfills reuse the same idempotent tasks; limit `max_active_runs` to protect the source.
 
-**Do not confuse**
+### Do not confuse
 
 | Pair | Difference |
 |---|---|
@@ -20,13 +20,11 @@
 | `catchup` vs backfill | Scheduler automatically creates missed intervals vs you run a range explicitly. |
 | Airflow 2 vs 3 | Airflow 3: `catchup` defaults to False, a cron `schedule` runs at the tick with `data_interval_start == data_interval_end`, backfill is `airflow backfill create`, imports move to `airflow.sdk`. |
 
-**Priority:** Must — Sections 1, 2, 3 · Should — 4, 5, 6 · Later — 7
+Priority: study sections 1, 2, 3 first, then 4, 5, 6. Section 7 can wait.
 
-> **Say this in the interview:** "Every task is idempotent for its data interval — partition overwrite or upsert on a natural key — so retries and backfills are safe."
+> Say this in the interview: "Every task is idempotent for its data interval, partition overwrite or upsert on a natural key, so retries and backfills are safe."
 
----
-
-## 🎯 Learning Objectives
+## Learning objectives
 
 - Understand ETL vs ELT and when to use each
 - Build production pipelines with Apache Airflow
@@ -35,24 +33,20 @@
 - Handle pipeline failures: retries, alerting, dead-letter queues
 - Extract data from APIs, databases, and files
 
----
-
-## 📚 Resources
+## Resources
 
 | Resource | Type | Free? |
 |----------|------|-------|
-| [Airflow Official Docs](https://airflow.apache.org/docs/) | 📄 Docs | ✅ Free |
-| [dbt Official Docs](https://docs.getdbt.com/) | 📄 Docs | ✅ Free |
-| [dbt Learn — Free courses](https://learn.getdbt.com/) | 🏥 Course | ✅ Free |
-| [The Data Engineering Cookbook — GitHub](https://github.com/andkret/Cookbook) | 📄 Free PDF | ✅ Free |
-| [Start Data Engineering — Pipeline Patterns](https://www.startdataengineering.com/post/design-patterns-modern-data-pipelines/) | 📄 Article | ✅ Free |
-| [Astronomer Airflow Guides](https://www.astronomer.io/docs/learn/) | 📄 Guides | ✅ Free |
+| [Airflow Official Docs](https://airflow.apache.org/docs/) | Docs | Free |
+| [dbt Official Docs](https://docs.getdbt.com/) | Docs | Free |
+| [dbt Learn: Free courses](https://learn.getdbt.com/) | Course | Free |
+| [The Data Engineering Cookbook: GitHub](https://github.com/andkret/Cookbook) | Free PDF | Free |
+| [Start Data Engineering: Pipeline Patterns](https://www.startdataengineering.com/post/design-patterns-modern-data-pipelines/) | Article | Free |
+| [Astronomer Airflow Guides](https://www.astronomer.io/docs/learn/) | Guides | Free |
 
-> 💡 **Optional paid book:** *Fundamentals of Data Engineering* — Reis & Housley (O'Reilly)
+> Optional paid book: *Fundamentals of Data Engineering* by Joe Reis and Matt Housley (O'Reilly)
 
----
-
-## Section 1 — ETL vs ELT
+## Section 1: ETL vs ELT
 
 ```
 ETL (Extract → Transform → Load)   — Traditional
@@ -71,7 +65,7 @@ ELT (Extract → Load → Transform)   — Modern (cloud DW era)
     - Need to reprocess historical data with new logic
 ```
 
-### Pipeline Properties to Always Design For
+### Pipeline properties to always design for
 
 ```
 Idempotency   → running a pipeline twice = same result as running it once
@@ -86,13 +80,11 @@ Observable    → logs, metrics, alerting on failures
 Testable      → unit tests for transformation logic
 ```
 
----
+## Section 2: Apache Airflow
 
-## Section 2 — Apache Airflow
+Airflow is the most widely used open-source orchestrator for batch data pipelines. You define DAGs of tasks in Python; the scheduler creates a run per data interval and hands tasks to workers.
 
-Airflow is the most widely-used workflow orchestration tool for data engineering.
-
-### Core Concepts
+### Core concepts
 
 ```
 DAG        — Directed Acyclic Graph; defines the pipeline structure
@@ -104,7 +96,7 @@ Run        — one execution of a DAG for a specific logical_date
 XCom       — mechanism for tasks to pass data to each other
 ```
 
-> **Version note:** the examples use Airflow 2. Airflow 3 (GA April 2025) maps a cron `schedule` to
+> Version note: the examples use Airflow 2. Airflow 3 (GA April 2025) maps a cron `schedule` to
 > `CronTriggerTimetable`, so the `[start, end)` window below is empty. To keep interval semantics, pass
 > `schedule=CronDataIntervalTimetable("0 3 * * *", timezone="UTC")` (from `airflow.timetables.interval`)
 > or set `[scheduler] create_cron_data_intervals = True`.
@@ -252,7 +244,7 @@ def ecommerce_daily_etl():
 ecommerce_etl_dag = ecommerce_daily_etl()
 ```
 
-### Incremental Loads — The Most Important Pattern
+### Incremental loads
 
 ```python
 @task()
@@ -323,14 +315,12 @@ for cfg in PIPELINES:
     globals()[f"dag_{cfg['name']}"] = create_dag(cfg)
 ```
 
----
+## Section 3: dbt (data build tool)
 
-## Section 3 — dbt (Data Build Tool)
-
-dbt runs SQL-based **transformations inside your data warehouse**.
+dbt runs SQL-based transformations inside your data warehouse.
 It's the T in ELT.
 
-### Project Structure
+### Project structure
 
 ```
 my_dbt_project/
@@ -355,7 +345,7 @@ my_dbt_project/
 └── seeds/                   # small CSV reference data
 ```
 
-### Staging Model
+### Staging model
 
 ```sql
 -- models/staging/stg_orders.sql
@@ -382,7 +372,7 @@ renamed AS (
 SELECT * FROM renamed
 ```
 
-### Incremental Model
+### Incremental model
 
 ```sql
 -- models/marts/finance/fct_orders.sql
@@ -432,7 +422,7 @@ enriched AS (
 SELECT * FROM enriched
 ```
 
-### dbt Tests
+### dbt tests
 
 ```yaml
 # models/staging/_sources.yml
@@ -478,7 +468,7 @@ models:
               field: customer_id
 ```
 
-### Macros (Reusable SQL)
+### Macros (reusable SQL)
 
 ```sql
 -- macros/generate_surrogate_key.sql
@@ -510,9 +500,7 @@ dbt docs generate && dbt docs serve # generate lineage graph
 dbt debug                           # test connection
 ```
 
----
-
-## Section 4 — Extracting from APIs with Python
+## Section 4: Extracting from APIs with Python
 
 ```python
 # extractors/api_extractor.py
@@ -579,9 +567,7 @@ class PaginatedExtractor:
         logger.info(f"Extracted {total_records} records from {endpoint}")
 ```
 
----
-
-## Section 5 — Airflow Sensors and Triggers
+## Section 5: Airflow sensors and triggers
 
 ```python
 # sensors/wait_for_upstream.py
@@ -636,7 +622,7 @@ def sensor_examples():
     wait_for_file >> wait_for_data >> wait_for_api >> process()
 ```
 
-> ⚠️ **XCom Size Warning:** XComs are stored in the Airflow metadata database.
+> XCom Size Warning: XComs are stored in the Airflow metadata database.
 > Never pass large DataFrames or lists of thousands of records via XCom.
 > Pass only paths, row counts, and metadata. Load data from storage instead.
 
@@ -664,9 +650,7 @@ def transform(parquet_path: str) -> str:
     return out_path
 ```
 
----
-
-## Section 6 — dbt Snapshots (SCD Type 2)
+## Section 6: dbt snapshots (SCD type 2)
 
 dbt has a built-in feature for Slowly Changing Dimensions.
 
@@ -712,9 +696,7 @@ WHERE customer_id = 42
   AND (dbt_valid_to > TIMESTAMP '2024-03-01 00:00' OR dbt_valid_to IS NULL);
 ```
 
----
-
-## Section 7 — dbt Seeds (Small Reference Data)
+## Section 7: dbt seeds (small reference data)
 
 ```csv
 -- seeds/country_codes.csv
@@ -740,31 +722,27 @@ FROM {{ ref('stg_orders') }} o
 LEFT JOIN {{ ref('country_codes') }} cc ON o.country = cc.country_code
 ```
 
----
+## Exercises
 
-## 🏋️ Exercises
-
-### Exercise 1 — Airflow DAG
+### Exercise 1: Airflow DAG
 Build a DAG that:
 - Extracts data from [JSONPlaceholder API](https://jsonplaceholder.typicode.com/)
 - Validates required fields are present
 - Loads to PostgreSQL with upsert
 - Runs daily, handles retries, sends email on failure
 
-### Exercise 2 — Incremental dbt Model
+### Exercise 2: Incremental dbt model
 Build a dbt project with:
 - Staging models for orders + customers
 - An incremental `fct_orders` model
 - Schema tests: not_null, unique, accepted_values, relationships
 - Docs with model descriptions
 
-### Exercise 3 — Pipeline Idempotency Test
+### Exercise 3: Pipeline idempotency test
 Run your Airflow DAG for the same date twice.
 Verify the target table has the same number of rows (upsert, not append).
 
----
-
-## ✅ Interview Q&A
+## Interview Q&A
 
 Answer aloud first, then open the answer.
 
@@ -838,41 +816,35 @@ Answer aloud first, then open the answer.
 
    </details>
 
----
-
-## ⚠️ Common Challenges & Approaches
+## Common challenges & approaches
 
 | Challenge | Approach |
 |-----------|----------|
-| **Pipeline produces duplicates on re-run** | Use `INSERT ... ON CONFLICT DO UPDATE` (upsert) for every load; never plain `INSERT` for idempotent pipelines |
-| **XCom passes large DataFrames between tasks** | Write data to S3/filesystem; pass only the file path via XCom |
-| **`catchup=True` triggers hundreds of back-runs on deploy** | Set `catchup=False` for new DAGs; use `start_date` in the past only when you explicitly need backfill |
-| **Task times out waiting for upstream file/sensor** | Use `mode="reschedule"` on sensors (releases worker slot); set `timeout` to alert on SLA breach rather than block indefinitely |
-| **dbt incremental model reprocesses all history** | Ensure `is_incremental()` check uses a column that actually advances (`updated_at`); verify the column is indexed on the target table |
-| **dbt test `unique` passes but duplicates exist in prod** | Add `unique_combination_of_columns` test for composite keys; verify `unique_key` in incremental config matches the natural PK |
-| **Airflow worker dies mid-task; job runs twice** | Make all tasks idempotent (upsert + overwrite partition); use `ON CONFLICT DO NOTHING` for append-only sinks |
-| **Backfill overwrites non-idempotent downstream targets** | Parameterize all writes by `data_interval_start`; use `replaceWhere` / partition-overwrite instead of full-table overwrite |
-| **API rate limit causes extraction failures** | Add `time.sleep` between pages; implement exponential backoff with jitter; cache successful pages to avoid re-fetching |
-| **Schema change in source breaks staging model** | Add `on_schema_change='append_new_columns'` to incremental config; use Bronze raw layer to absorb changes before staging |
-| **dbt `ref()` circular dependency error** | Restructure models into staging → intermediate → mart layers; never have staging models reference mart models |
-| **Airflow metadata DB slowdown from too many task logs** | Enable log rotation; use remote logging (S3/GCS); periodically run `airflow db clean` |
+| Pipeline produces duplicates on re-run | Use `INSERT ... ON CONFLICT DO UPDATE` (upsert) for every load; never plain `INSERT` for idempotent pipelines |
+| XCom passes large DataFrames between tasks | Write data to S3/filesystem; pass only the file path via XCom |
+| `catchup=True` triggers hundreds of back-runs on deploy | Set `catchup=False` for new DAGs; use `start_date` in the past only when you explicitly need backfill |
+| Task times out waiting for upstream file/sensor | Use `mode="reschedule"` on sensors (releases worker slot); set `timeout` to alert on SLA breach rather than block indefinitely |
+| dbt incremental model reprocesses all history | Ensure `is_incremental()` check uses a column that actually advances (`updated_at`); verify the column is indexed on the target table |
+| dbt test `unique` passes but duplicates exist in prod | Add `unique_combination_of_columns` test for composite keys; verify `unique_key` in incremental config matches the natural PK |
+| Airflow worker dies mid-task; job runs twice | Make all tasks idempotent (upsert + overwrite partition); use `ON CONFLICT DO NOTHING` for append-only sinks |
+| Backfill overwrites non-idempotent downstream targets | Parameterize all writes by `data_interval_start`; use `replaceWhere` / partition-overwrite instead of full-table overwrite |
+| API rate limit causes extraction failures | Add `time.sleep` between pages; implement exponential backoff with jitter; cache successful pages to avoid re-fetching |
+| Schema change in source breaks staging model | Add `on_schema_change='append_new_columns'` to incremental config; use Bronze raw layer to absorb changes before staging |
+| dbt `ref()` circular dependency error | Restructure models into staging → intermediate → mart layers; never have staging models reference mart models |
+| Airflow metadata DB slowdown from too many task logs | Enable log rotation; use remote logging (S3/GCS); periodically run `airflow db clean` |
 
----
+## GitHub practice repos
 
-## 🐙 GitHub Practice Repos
-
-| Repo | ⭐ | What to do |
+| Repo | Stars | What to do |
 |------|----|-----------|
-| [DataTalksClub/data-engineering-zoomcamp](https://github.com/DataTalksClub/data-engineering-zoomcamp) | 47k | **Weeks 02 & 04** — Airflow/Kestra orchestration homework + dbt analytics engineering module with NYC Taxi dataset |
-| [dbt-labs/jaffle-shop-classic](https://github.com/dbt-labs/jaffle-shop-classic) | 543 | The official dbt "hello world" project — staging models, marts, schema tests, seeds. Compare your Pillar 5 dbt project structure against this |
-| [josephmachado/data_engineering_best_practices](https://github.com/josephmachado/data_engineering_best_practices) | 228 | Sample project showing idempotency, CI/CD, data quality, alerting — the production-readiness checklist in code |
-| [alanchn31/Data-Engineering-Projects](https://github.com/alanchn31/Data-Engineering-Projects) | 1.1k | Multiple self-contained pipelines (Airflow + Postgres, Spark + S3) — see alternative pipeline design patterns |
-| [josephmachado/socialetl](https://github.com/josephmachado/socialetl) | 54 | Pipeline design patterns: fan-out, retry, idempotency — maps to the "Pipeline Properties" section |
-| [shiningflash/data-engineering-practice-problems](https://github.com/shiningflash/data-engineering-practice-problems) | 14 | "ETL Reliability" scenario — jobs that silently skip records; "Schema Drift" scenario — JSON fields added mid-release |
+| [DataTalksClub/data-engineering-zoomcamp](https://github.com/DataTalksClub/data-engineering-zoomcamp) | 47k | Weeks 02 & 04: Airflow/Kestra orchestration homework + dbt analytics engineering module with NYC Taxi dataset |
+| [dbt-labs/jaffle-shop-classic](https://github.com/dbt-labs/jaffle-shop-classic) | 543 | The official dbt "hello world" project: staging models, marts, schema tests, seeds. Compare your Pillar 5 dbt project structure against this |
+| [josephmachado/data_engineering_best_practices](https://github.com/josephmachado/data_engineering_best_practices) | 228 | Sample project showing idempotency, CI/CD, data quality, alerting: the production-readiness checklist in code |
+| [alanchn31/Data-Engineering-Projects](https://github.com/alanchn31/Data-Engineering-Projects) | 1.1k | Multiple self-contained pipelines (Airflow + Postgres, Spark + S3): see alternative pipeline design patterns |
+| [josephmachado/socialetl](https://github.com/josephmachado/socialetl) | 54 | Pipeline design patterns: fan-out, retry, idempotency: maps to the "Pipeline Properties" section |
+| [shiningflash/data-engineering-practice-problems](https://github.com/shiningflash/data-engineering-practice-problems) | 14 | "ETL Reliability" scenario: jobs that silently skip records; "Schema Drift" scenario, JSON fields added mid-release |
 
----
-
-## 🔗 Key Links
+## Key links
 
 - https://airflow.apache.org/docs/apache-airflow/stable/
 - https://docs.getdbt.com/docs/introduction

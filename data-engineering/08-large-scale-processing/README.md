@@ -1,16 +1,16 @@
-# Pillar 8 — Large-Scale Data Processing
+# Pillar 8: Large-scale data processing
 
-> **Duration:** 1 week | **Priority:** 🟡 Medium-High
+> Duration: 1 week. Priority: medium-high.
 
 ## In 60 seconds
 
-- **Medallion layers:** Bronze = raw, append-only, replayable; Silver = cleaned and deduplicated, one row per entity; Gold = business aggregates.
-- **Delta Lake = Parquet files + a transaction log** (`_delta_log`): atomic commits, MERGE, time travel, and schema enforcement, with optimistic concurrency between writers.
-- **CDC (Debezium)** reads the database's WAL and emits insert/update/delete events with before/after images. Apply the latest event per key (ordered by LSN) in one guarded MERGE.
-- **Small files hurt reads:** compact with OPTIMIZE; delete unreferenced files with VACUUM after a retention period.
-- **Quality gates between layers:** quarantine bad rows instead of silently dropping them.
+- Medallion layers: Bronze = raw, append-only, replayable; Silver = cleaned and deduplicated, one row per entity; Gold = business aggregates.
+- Delta Lake = Parquet files + a transaction log (`_delta_log`): atomic commits, MERGE, time travel, and schema enforcement, with optimistic concurrency between writers.
+- CDC (Debezium) reads the database's WAL and emits insert/update/delete events with before/after images. Apply the latest event per key (ordered by LSN) in one guarded MERGE.
+- Small files hurt reads: compact with OPTIMIZE; delete unreferenced files with VACUUM after a retention period.
+- Quality gates between layers: quarantine bad rows instead of silently dropping them.
 
-**Do not confuse**
+### Do not confuse
 
 | Pair | Difference |
 |---|---|
@@ -20,13 +20,11 @@
 | `mergeSchema` vs `overwriteSchema` | Add new columns on write vs replace the table schema. |
 | Hash vs range partitioning | Even spread, point lookups vs contiguous ranges, range scans and retention. |
 
-**Priority:** Must — Sections 1, 2, 3 · Should — 4, 6 · Later — 5, 7
+Priority: study sections 1, 2, 3 first, then 4, 6. Sections 5, 7 can wait.
 
-> **Say this in the interview:** "I apply CDC as the latest event per key by LSN in one MERGE, guarded so replays are no-ops. That makes Silver idempotent and delete-aware."
+> Say this in the interview: "I apply CDC as the latest event per key by LSN in one MERGE, guarded so replays are no-ops. That makes Silver idempotent and delete-aware."
 
----
-
-## 🎯 Learning Objectives
+## Learning objectives
 
 - Design data lakes with proper organization and partitioning
 - Use Delta Lake for ACID transactions on data lakes
@@ -35,24 +33,20 @@
 - Design for scalability: horizontal sharding, partition strategies
 - Understand data lineage and observability
 
----
-
-## 📚 Resources
+## Resources
 
 | Resource | Type | Free? |
 |----------|------|-------|
-| [Delta Lake Docs](https://docs.delta.io/) | 📄 Docs | ✅ Free |
-| [Debezium Docs](https://debezium.io/documentation/reference/stable/) | 📄 Docs | ✅ Free |
-| [Great Expectations Docs](https://greatexpectations.io/) | 📄 Docs | ✅ Free |
-| [The Data Engineering Cookbook — GitHub](https://github.com/andkret/Cookbook) | 📄 Free PDF | ✅ Free |
-| [Martin Kleppmann — Lecture notes (YouTube)](https://www.youtube.com/playlist?list=PLeKd45zvjcDFUEv_ohr_HdUFe97RItdiB) | 🎥 Video | ✅ Free (covers DDIA topics) |
-| [Databricks Delta Lake blog](https://www.databricks.com/blog/2019/08/14/productionizing-machine-learning-with-delta-lake.html) | 📄 Article | ✅ Free |
+| [Delta Lake Docs](https://docs.delta.io/) | Docs | Free |
+| [Debezium Docs](https://debezium.io/documentation/reference/stable/) | Docs | Free |
+| [Great Expectations Docs](https://greatexpectations.io/) | Docs | Free |
+| [The Data Engineering Cookbook: GitHub](https://github.com/andkret/Cookbook) | Free PDF | Free |
+| [Martin Kleppmann: Lecture notes (YouTube)](https://www.youtube.com/playlist?list=PLeKd45zvjcDFUEv_ohr_HdUFe97RItdiB) | Video | Free (covers DDIA topics) |
+| [Databricks Delta Lake blog](https://www.databricks.com/blog/2019/08/14/productionizing-machine-learning-with-delta-lake.html) | Article | Free |
 
-> 💡 **Optional paid book:** *Designing Data-Intensive Applications* Ch 10–12 — Martin Kleppmann (O'Reilly)
+> Optional paid book: *Designing Data-Intensive Applications* by Martin Kleppmann, chapters 10-12 (O'Reilly)
 
----
-
-## Section 1 — Data Lake Architecture
+## Section 1: Data lake architecture
 
 ```
 Bronze / Raw Layer    → exact copy of source data, never modified
@@ -69,7 +63,7 @@ Source ──────→ raw/           ──────→ clean/     ─
                  all history)        typed)
 ```
 
-### Storage Layout Best Practices
+### Storage layout best practices
 
 ```
 # S3/GCS/ADLS path structure
@@ -95,9 +89,7 @@ Avoid partitioning by: high-cardinality columns (user_id, order_id)
 File size target: 128MB–1GB per file
 ```
 
----
-
-## Section 2 — Delta Lake (ACID on Data Lakes)
+## Section 2: Delta Lake (ACID on data lakes)
 
 Delta Lake adds database-like guarantees to Parquet files on object storage.
 
@@ -115,7 +107,7 @@ builder = SparkSession.builder \
 spark = configure_spark_with_delta_pip(builder).getOrCreate()
 ```
 
-### Writing Delta Tables
+### Writing Delta tables
 
 ```python
 # Initial write
@@ -151,7 +143,7 @@ delta_table.alias("target").merge(
 }).execute()
 ```
 
-### Time Travel
+### Time travel
 
 ```python
 # Query historical version
@@ -178,7 +170,7 @@ delta_table.restoreToVersion(3)
 delta_table.vacuum(retentionHours=168)
 ```
 
-### Schema Evolution
+### Schema evolution
 
 ```python
 # Additive schema change on write: new columns are added to the table schema
@@ -201,9 +193,7 @@ delta_table.vacuum(retentionHours=168)
 spark.conf.set("spark.databricks.delta.schema.autoMerge.enabled", "true")
 ```
 
----
-
-## Section 3 — Change Data Capture (CDC) with Debezium
+## Section 3: Change data capture (CDC) with Debezium
 
 CDC captures every change (INSERT, UPDATE, DELETE) from a database in real time.
 
@@ -219,7 +209,7 @@ PostgreSQL WAL (Write-Ahead Log)
     Data Lake / DW
 ```
 
-### Debezium PostgreSQL Connector Config
+### Debezium PostgreSQL connector config
 
 ```json
 {
@@ -243,7 +233,7 @@ PostgreSQL WAL (Write-Ahead Log)
 }
 ```
 
-### Processing CDC Events
+### Processing CDC events
 
 ```python
 # CDC messages have this structure:
@@ -328,10 +318,7 @@ The target table needs `is_deleted`, `deleted_at`, and `source_lsn` columns in a
 
 Why this is safe to replay: `foreachBatch` is at-least-once, so a batch can be re-run after a failure. The `s.lsn > t.source_lsn` condition makes re-applying an already-applied event a no-op.
 
-
----
-
-## Section 4 — Data Quality at Scale
+## Section 4: Data quality at scale
 
 ```python
 # Great Expectations 1.x: validate the Spark DataFrame in place (no toPandas)
@@ -363,7 +350,7 @@ if not result.success:
     raise ValueError(f"Data quality checks failed: {failed}")
 ```
 
-### Schema Enforcement
+### Schema enforcement
 
 ```python
 # Enforce schema strictly in Spark
@@ -397,9 +384,7 @@ def enforce_schema(df, expected):
     return df.select([f.name for f in expected.fields])
 ```
 
----
-
-## Section 5 — Horizontal Sharding (Database Level)
+## Section 5: Horizontal sharding (database level)
 
 ```sql
 -- Application-level sharding: route writes based on a shard key
@@ -425,9 +410,7 @@ CREATE TABLE orders_p2 PARTITION OF orders FOR VALUES WITH (MODULUS 4, REMAINDER
 CREATE TABLE orders_p3 PARTITION OF orders FOR VALUES WITH (MODULUS 4, REMAINDER 3);
 ```
 
----
-
-## Section 6 — Compaction Scheduling and File Management SLA
+## Section 6: Compaction scheduling and file management SLA
 
 ```python
 # airflow/dags/delta_maintenance.py
@@ -513,7 +496,7 @@ else:
 spark.stop()
 ```
 
-**Compaction SLA guidelines:**
+Compaction SLA guidelines:
 
 | Table write pattern | Optimize frequency | VACUUM retention |
 |---------------------|--------------------|-----------------|
@@ -522,9 +505,7 @@ spark.stop()
 | Heavily updated (MERGE) | Daily | 7 days |
 | Rarely written | Monthly | 30 days |
 
----
-
-## Section 7 — Data Lineage (Concept + Tools)
+## Section 7: Data lineage (concept + tools)
 
 Data lineage answers: *"Where did this data come from and what transformations touched it?"*
 
@@ -543,16 +524,16 @@ lineage example:
   Revenue Dashboard
 ```
 
-**Tools for lineage tracking:**
+Tools for lineage tracking:
 
 | Tool | Type | Free? | Notes |
 |------|------|-------|-------|
-| dbt built-in lineage | DAG graph in `dbt docs` | ✅ Free | Model-level lineage across dbt |
-| Apache Atlas | Open source | ✅ Free | Column-level lineage, metadata governance |
-| OpenLineage | Standard (not a tool) | ✅ Free | Emit lineage events from Airflow/Spark |
-| Marquez | OpenLineage backend | ✅ Free | Visualise lineage from OpenLineage events |
-| DataHub | Open source | ✅ Free | LinkedIn's data catalog + lineage |
-| Atlan / Alation | Commercial | ❌ Paid | Enterprise data catalog |
+| dbt built-in lineage | DAG graph in `dbt docs` | Free | Model-level lineage across dbt |
+| Apache Atlas | Open source | Free | Column-level lineage, metadata governance |
+| OpenLineage | Standard (not a tool) | Free | Emit lineage events from Airflow/Spark |
+| Marquez | OpenLineage backend | Free | Visualise lineage from OpenLineage events |
+| DataHub | Open source | Free | LinkedIn's data catalog + lineage |
+| Atlan / Alation | Commercial | Paid | Enterprise data catalog |
 
 ```bash
 # Airflow 2.7+: the OpenLineage provider emits events for supported operators
@@ -564,30 +545,26 @@ pip install openlineage-dbt
 OPENLINEAGE_URL=http://marquez:5000 dbt-ol run --select fct_orders   # START/COMPLETE per model
 ```
 
----
+## Exercises
 
-## 🏋️ Exercises
-
-### Exercise 1 — Bronze → Silver Pipeline
+### Exercise 1: Bronze → Silver pipeline
 Build a pipeline that:
 - Reads raw CSV files from a "bronze" folder
 - Validates schema, deduplicates, type-casts
 - Writes to Delta Lake in "silver" folder
 - Uses time travel to verify before/after a bad batch
 
-### Exercise 2 — CDC Pipeline
+### Exercise 2: CDC pipeline
 Set up Debezium + Kafka (via Docker Compose).
 Capture changes from PostgreSQL orders table.
 Write a Spark Streaming job to sync changes to a Delta Lake table.
 
-### Exercise 3 — Data Quality Gate
+### Exercise 3: Data quality gate
 Add Great Expectations checks to your Airflow DAG.
 Fail the pipeline if data quality checks don't pass.
 Write checks for: not_null, unique, range, referential integrity.
 
----
-
-## ✅ Interview Q&A
+## Interview Q&A
 
 Answer aloud first, then open the answer.
 
@@ -661,39 +638,33 @@ Answer aloud first, then open the answer.
 
    </details>
 
----
-
-## ⚠️ Common Challenges & Approaches
+## Common challenges & approaches
 
 | Challenge | Approach |
 |-----------|----------|
-| **Small file problem in data lake (thousands of tiny Parquet files)** | Run `OPTIMIZE` (Delta) or `rewrite_data_files` (Iceberg) periodically; target 128 MB–1 GB per file; set up Airflow maintenance DAG |
-| **Delta MERGE on a large table is slow** | Add `ZORDER BY (join_key)` so data skipping kicks in; ensure the merge predicate column is in the partition spec |
-| **Data lake has no ACID — partial write corrupts table** | Migrate to Delta Lake or Iceberg; never write plain Parquet to a directory that readers query concurrently |
-| **CDC pipeline falls behind source DB** | Tune Debezium `max.batch.size` and `poll.interval.ms`; scale Kafka Connect workers; increase topic partition count |
-| **Debezium replication slot fills disk on source DB** | Alert on `pg_replication_slots.wal_status` and retained WAL (`pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)`); cap it with `max_slot_wal_keep_size` (PG 13+; the slot is invalidated past it and Debezium must resnapshot); enable Debezium heartbeats so quiet tables still advance the slot; drop stale slots. `wal_keep_size` does not limit slots |
-| **Schema change in source breaks CDC deserialization** | Use Avro + Schema Registry. The producer (Debezium) changes first, so use FORWARD (old schema reads new data) or FULL; BACKWARD (default) assumes consumers upgrade first. Bronze should store raw bytes, not parse at ingest |
-| **Bronze layer growing unbounded** | Set object lifecycle policies (S3 Intelligent-Tiering / Glacier after 90 days for cold data); separate hot/cold storage tiers |
-| **Great Expectations checkpoint fails entire pipeline on minor issues** | Use `mostly=0.99` for tolerant thresholds; put soft checks in a separate suite that alerts (e.g. `SlackNotificationAction`) instead of raising; gate the pipeline only on the critical suite |
-| **Delta time-travel queries fail after VACUUM** | Never run `VACUUM` with retention < 7 days; default retention is 7 days; set `retentionHours=168` |
-| **Data quality issues not caught until Gold layer** | Add validation at Bronze ingestion and Silver merge; quarantine bad rows early rather than propagating them downstream |
-| **Hash partitioning causes cross-shard joins for analytics** | Use range partitioning for time-series analytics queries; reserve hash partitioning for write-heavy OLTP sharding |
-| **OpenLineage / lineage tracking not capturing all hops** | Use the Airflow OpenLineage provider (`apache-airflow-providers-openlineage`, Airflow 2.7+); run dbt through `dbt-ol` (`openlineage-dbt`); emit events to Marquez for unified lineage graph |
+| Small file problem in data lake (thousands of tiny Parquet files) | Run `OPTIMIZE` (Delta) or `rewrite_data_files` (Iceberg) periodically; target 128 MB to 1 GB per file; set up Airflow maintenance DAG |
+| Delta MERGE on a large table is slow | Include the partition column in the merge condition so Delta prunes partitions, and `ZORDER BY (join_key)` (or liquid clustering) so data skipping narrows the files inside them. Deduplicate the source first |
+| Data lake has no ACID: partial write corrupts table | Migrate to Delta Lake or Iceberg; never write plain Parquet to a directory that readers query concurrently |
+| CDC pipeline falls behind source DB | Tune Debezium `max.batch.size` and `poll.interval.ms`; scale Kafka Connect workers; increase topic partition count |
+| Debezium replication slot fills disk on source DB | Alert on `pg_replication_slots.wal_status` and retained WAL (`pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)`); cap it with `max_slot_wal_keep_size` (PG 13+; the slot is invalidated past it and Debezium must resnapshot); enable Debezium heartbeats so quiet tables still advance the slot; drop stale slots. `wal_keep_size` does not limit slots |
+| Schema change in source breaks CDC deserialization | Use Avro + Schema Registry. The producer (Debezium) changes first, so use FORWARD (old schema reads new data) or FULL; BACKWARD (default) assumes consumers upgrade first. Bronze should store raw bytes, not parse at ingest |
+| Bronze layer growing unbounded | Set object lifecycle policies (S3 Intelligent-Tiering / Glacier after 90 days for cold data); separate hot/cold storage tiers |
+| Great Expectations checkpoint fails entire pipeline on minor issues | Use `mostly=0.99` for tolerant thresholds; put soft checks in a separate suite that alerts (e.g. `SlackNotificationAction`) instead of raising; gate the pipeline only on the critical suite |
+| Delta time-travel queries fail after VACUUM | Time travel reaches back only as far as `delta.deletedFileRetentionDuration` (7 days by default). Raise it on tables that need longer history, and do not override the safety check to vacuum below 7 days; running jobs can still be reading those files |
+| Data quality issues not caught until Gold layer | Add validation at Bronze ingestion and Silver merge; quarantine bad rows early rather than propagating them downstream |
+| Hash partitioning causes cross-shard joins for analytics | Use range partitioning for time-series analytics queries; reserve hash partitioning for write-heavy OLTP sharding |
+| OpenLineage / lineage tracking not capturing all hops | Use the Airflow OpenLineage provider (`apache-airflow-providers-openlineage`, Airflow 2.7+); run dbt through `dbt-ol` (`openlineage-dbt`); emit events to Marquez for unified lineage graph |
 
----
+## GitHub practice repos
 
-## 🐙 GitHub Practice Repos
-
-| Repo | ⭐ | What to do |
+| Repo | Stars | What to do |
 |------|----|-----------|
 | [delta-io/delta-examples](https://github.com/delta-io/delta-examples) | 242 | Official runnable code for every Delta Lake feature in this pillar: MERGE, time travel, schema evolution, Change Data Feed, Z-ORDER, delta-rs |
-| [databricks/devrel](https://github.com/databricks/devrel) | 736 | Databricks Tech Talk notebooks — Delta Lake internals, Unity Catalog, Photon engine deep-dives from the Delta team itself |
-| [ssp-data/practical-data-engineering](https://github.com/ssp-data/practical-data-engineering) | 833 | End-to-end project: scrape → Delta Lake → dbt → Trino — see the full Bronze/Silver/Gold pattern in a different domain |
-| [shiningflash/data-engineering-practice-problems](https://github.com/shiningflash/data-engineering-practice-problems) | 14 | **"Schema Drift"** and **"Data Hygiene"** scenarios are good tests for the schema enforcement + quarantine patterns in this pillar |
+| [databricks/devrel](https://github.com/databricks/devrel) | 736 | Databricks Tech Talk notebooks: Delta Lake internals, Unity Catalog, Photon engine deep-dives from the Delta team itself |
+| [ssp-data/practical-data-engineering](https://github.com/ssp-data/practical-data-engineering) | 833 | End-to-end project: scrape → Delta Lake → dbt → Trino: see the full Bronze/Silver/Gold pattern in a different domain |
+| [shiningflash/data-engineering-practice-problems](https://github.com/shiningflash/data-engineering-practice-problems) | 14 | "Schema Drift" and "Data Hygiene" scenarios are good tests for the schema enforcement + quarantine patterns in this pillar |
 
----
-
-## 🔗 Key Links
+## Key links
 
 - https://docs.delta.io/latest/index.html
 - https://debezium.io/documentation/reference/stable/

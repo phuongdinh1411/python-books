@@ -1,16 +1,16 @@
-# Pillar 1 — SQL Fundamentals & Advanced SQL
+# Pillar 1: SQL fundamentals & advanced SQL
 
-> **Duration:** 2 weeks | **Priority:** 🔴 Critical — foundation for everything
+> Duration: 2 weeks. Priority: critical; every later pillar builds on it.
 
 ## In 60 seconds
 
-- **Logical order:** FROM/JOIN → WHERE → GROUP BY → HAVING → SELECT (window functions run here) → DISTINCT → ORDER BY → LIMIT. That is why you cannot filter a window function in WHERE: compute it in a CTE, filter outside.
-- **NULL means unknown:** `= NULL` is never true, `COUNT(col)` skips NULLs, and `NOT IN (subquery)` returns nothing if the subquery yields a NULL.
-- **Window functions** add a per-row value computed over a partition without collapsing rows: ranking, running totals, `LAG`/`LEAD`.
-- **Patterns to know cold:** top-N per group, latest row per key, running totals, period-over-period with `LAG`, gaps-and-islands (date − `ROW_NUMBER()`), funnels and retention.
+- Logical order: FROM/JOIN → WHERE → GROUP BY → HAVING → SELECT (window functions run here) → DISTINCT → ORDER BY → LIMIT. That is why you cannot filter a window function in WHERE: compute it in a CTE, filter outside.
+- NULL means unknown: `= NULL` is never true, `COUNT(col)` skips NULLs, and `NOT IN (subquery)` returns nothing if the subquery yields a NULL.
+- Window functions add a per-row value computed over a partition without collapsing rows: ranking, running totals, `LAG`/`LEAD`.
+- Patterns to know cold: top-N per group, latest row per key, running totals, period-over-period with `LAG`, gaps-and-islands (date − `ROW_NUMBER()`), funnels and retention.
 - A `LEFT JOIN` with a WHERE filter on the right table silently becomes an inner join; put that condition in `ON`.
 
-**Do not confuse**
+### Do not confuse
 
 | Pair | Difference |
 |---|---|
@@ -20,13 +20,11 @@
 | `ROWS` vs `RANGE` frame | Physical rows vs peer values; the default frame with `ORDER BY` is `RANGE … CURRENT ROW`, which includes ties. |
 | `NOT IN` vs `NOT EXISTS` | Breaks when the subquery returns a NULL vs NULL-safe. |
 
-**Priority:** Must — Sections 1–6 · Should — 7, 9, 10, 11 · Later — 8
+Priority: study sections 1-6 first, then 7, 9, 10, 11. Section 8 can wait.
 
-> **Say this in the interview:** "I write it as CTEs: filter, rank with `ROW_NUMBER()` over the partition, then keep `rn = 1` — and I check how NULLs and ties behave."
+> Say this in the interview: "I write it as CTEs: filter, rank with `ROW_NUMBER()` over the partition, then keep `rn = 1`, and I check how NULLs and ties behave."
 
----
-
-## 🎯 Learning Objectives
+## Learning objectives
 
 - Write correct, idiomatic SQL for any CRUD and reporting task
 - Master JOINs, GROUP BY, HAVING, subqueries, and CTEs
@@ -35,25 +33,21 @@
 - Understand NULL handling and set operations
 - Apply SQL to real analytics tasks (cohorts, funnels, retention)
 
----
-
-## 📚 Resources
+## Resources
 
 | Resource | Type | Free? |
 |----------|------|-------|
-| [SQLZoo](https://sqlzoo.net/) | 🌐 Interactive | ✅ Free |
-| [Mode SQL Tutorial](https://mode.com/sql-tutorial/) | 📄 Tutorial | ✅ Free |
-| [pgexercises.com](https://pgexercises.com/) | 🌐 Interactive | ✅ Free |
-| [PostgreSQL Tutorial](https://www.postgresqltutorial.com/) | 📄 Tutorial | ✅ Free |
-| [Markus Winand — Modern SQL](https://modern-sql.com/) | 🌐 Site | ✅ Free |
-| [use-the-index-luke.com](https://use-the-index-luke.com/) | 🌐 Site | ✅ Free (same author as *SQL Performance Explained* book) |
-| [W3Schools SQL Reference](https://www.w3schools.com/sql/) | 📄 Reference | ✅ Free |
+| [SQLZoo](https://sqlzoo.net/) | Interactive | Free |
+| [Mode SQL Tutorial](https://mode.com/sql-tutorial/) | Tutorial | Free |
+| [pgexercises.com](https://pgexercises.com/) | Interactive | Free |
+| [PostgreSQL Tutorial](https://www.postgresqltutorial.com/) | Tutorial | Free |
+| [Markus Winand: Modern SQL](https://modern-sql.com/) | Site | Free |
+| [use-the-index-luke.com](https://use-the-index-luke.com/) | Site | Free (same author as *SQL Performance Explained* book) |
+| [W3Schools SQL Reference](https://www.w3schools.com/sql/) | Reference | Free |
 
-> 💡 **Optional paid book:** *Learning SQL 3rd Ed* — Alan Beaulieu (O'Reilly)
+> Optional paid book: *Learning SQL*, 3rd edition, by Alan Beaulieu (O'Reilly)
 
----
-
-## Setup — Practice Database
+## Setup: practice database
 
 ```sql
 -- Use PostgreSQL for all examples (install via Docker)
@@ -102,9 +96,7 @@ CREATE TABLE events (
 );
 ```
 
----
-
-## Section 1 — SELECT Foundations
+## Section 1: SELECT foundations
 
 ### SELECT, WHERE, ORDER BY, LIMIT
 
@@ -141,7 +133,7 @@ ORDER BY id
 LIMIT 20 OFFSET 40;   -- page 3 (0-indexed)
 ```
 
-### NULL Handling — The Most Common Trap
+### NULL handling: the most common trap
 
 ```sql
 -- NULL is NOT a value — it's the absence of a value
@@ -170,9 +162,7 @@ SELECT
 FROM customers;
 ```
 
----
-
-## Section 2 — JOINs
+## Section 2: JOINs
 
 ```
          INNER JOIN          LEFT JOIN           RIGHT JOIN         FULL JOIN
@@ -237,9 +227,7 @@ CROSS JOIN products p2
 WHERE p1.id < p2.id;   -- avoid duplicates
 ```
 
----
-
-## Section 3 — Aggregation
+## Section 3: Aggregation
 
 ```sql
 -- Basic aggregates
@@ -292,9 +280,7 @@ GROUP BY ROLLUP (country, status);
 GROUP BY CUBE (country, status, DATE_TRUNC('month', o.created_at));
 ```
 
----
-
-## Section 4 — Subqueries and CTEs
+## Section 4: Subqueries and CTEs
 
 ### Subqueries
 
@@ -334,7 +320,7 @@ SELECT
 FROM products p;
 ```
 
-### CTEs (Common Table Expressions)
+### CTEs (common table expressions)
 
 CTEs make complex queries readable by naming intermediate results.
 
@@ -387,7 +373,7 @@ FROM revenue_with_lag
 ORDER BY month;
 ```
 
-### Recursive CTEs — Hierarchical Data
+### Recursive CTEs: hierarchical data
 
 ```sql
 -- Employee hierarchy (manager → reports)
@@ -423,11 +409,9 @@ FROM org_chart
 ORDER BY path;
 ```
 
----
+## Section 5: Window functions
 
-## Section 5 — Window Functions (Most Powerful SQL Feature)
-
-Window functions compute across a "window" of related rows **without collapsing them**.
+Window functions compute across a "window" of related rows without collapsing them.
 
 ```sql
 -- Syntax:
@@ -502,11 +486,9 @@ GROUP BY customer_id;
 -- quartile 4 = top 25% by LTV
 ```
 
----
+## Section 6: Analytics SQL patterns
 
-## Section 6 — Analytics SQL Patterns
-
-### Cohort Analysis
+### Cohort analysis
 
 ```sql
 -- Monthly cohort: when did each customer first purchase?
@@ -544,7 +526,7 @@ GROUP BY 1, 2
 ORDER BY 1, 2;
 ```
 
-### Funnel Analysis
+### Funnel analysis
 
 ```sql
 -- Conversion funnel: view → add_to_cart → checkout → purchase
@@ -570,7 +552,7 @@ SELECT
 FROM funnel;
 ```
 
-### Retention Analysis (N-Day Retention)
+### Retention analysis (N-day retention)
 
 ```sql
 -- Day-N retention: % of users who return N days after signup
@@ -596,9 +578,7 @@ GROUP BY day_number
 ORDER BY day_number;
 ```
 
----
-
-## Section 7 — Date/Time Operations
+## Section 7: Date/Time operations
 
 ```sql
 -- Extract parts
@@ -645,9 +625,7 @@ SELECT
 FROM orders;
 ```
 
----
-
-## Section 8 — Set Operations
+## Section 8: Set operations
 
 ```sql
 -- UNION: combine result sets, removes duplicates
@@ -671,9 +649,7 @@ EXCEPT
 SELECT DISTINCT customer_id FROM orders WHERE created_at > NOW() - INTERVAL '90 days';
 ```
 
----
-
-## Section 9 — LATERAL Joins (Row-by-Row Subqueries)
+## Section 9: LATERAL joins (row-by-row subqueries)
 
 `LATERAL` lets a subquery reference columns from the outer query row by row.
 It's the SQL equivalent of a `for` loop over rows.
@@ -702,11 +678,9 @@ FROM posts,
 LATERAL UNNEST(tags) AS tag;
 ```
 
----
+## Section 10: FILTER clause (conditional aggregation)
 
-## Section 10 — FILTER Clause (Conditional Aggregation)
-
-`FILTER` is cleaner and faster than `CASE WHEN ... END` inside aggregates.
+`FILTER` reads more clearly than `CASE WHEN ... END` inside an aggregate. PostgreSQL plans both the same way, so the choice is about readability. MySQL has no `FILTER`; use `SUM(CASE WHEN ... THEN 1 ELSE 0 END)` there.
 
 ```sql
 -- Revenue metrics split by status — one scan of the table
@@ -727,9 +701,7 @@ ORDER BY 1;
 -- SUM(CASE WHEN status = 'completed' THEN total END)
 ```
 
----
-
-## Section 11 — Reading EXPLAIN (Early Introduction)
+## Section 11: Reading EXPLAIN (early introduction)
 
 You will study `EXPLAIN ANALYZE` deeply in Pillar 3, but learn to read basic plans now.
 
@@ -752,29 +724,25 @@ SELECT * FROM orders WHERE customer_id = 100;
 -- Fix: CREATE INDEX idx_orders_customer ON orders(customer_id);
 ```
 
----
+## Exercises
 
-## 🏋️ Exercises
-
-### Exercise 1 — Sales Report
+### Exercise 1: Sales report
 Write a query that returns the top 10 products by revenue in the last 90 days,
 including: product name, units sold, total revenue, % of total revenue.
 
-### Exercise 2 — Customer Segmentation (RFM)
-Segment customers by **Recency** (days since last order), **Frequency** (order count),
-and **Monetary** (total spend). Use NTILE(5) for each dimension.
+### Exercise 2: Customer segmentation (RFM)
+Segment customers by Recency (days since last order), Frequency (order count),
+and Monetary (total spend). Use NTILE(5) for each dimension.
 
-### Exercise 3 — Month-over-Month Growth
+### Exercise 3: Month-over-month growth
 Using window functions, compute: monthly revenue, previous month revenue, MoM growth %,
 and 3-month rolling average. Flag months where growth was negative.
 
-### Exercise 4 — Identify Gaps
+### Exercise 4: Identify gaps
 Find all customers who made at least 2 orders with a gap of more than 60 days
 between consecutive orders.
 
----
-
-## ✅ Interview Q&A
+## Interview Q&A
 
 Answer aloud first, then open the answer.
 
@@ -848,39 +816,33 @@ Answer aloud first, then open the answer.
 
    </details>
 
----
-
-## ⚠️ Common Challenges & Approaches
+## Common challenges & approaches
 
 | Challenge | Approach |
 |-----------|----------|
-| **NULL trap** — `col = NULL` silently returns no rows | Always use `IS NULL` / `IS NOT NULL`; use `COALESCE` for defaults |
-| **Divide-by-zero** in aggregates | Wrap denominator with `NULLIF(expr, 0)` |
-| **Duplicate rows** after JOIN on 1-to-many | Use `DISTINCT`, or aggregate before joining; understand cardinality first |
-| **Window function vs GROUP BY confusion** | Window functions don't collapse rows — use `GROUP BY` to aggregate, window functions to annotate |
-| **Correlated subquery performance** | Runs once per outer row (O(n)); replace with JOIN or lateral join when possible |
-| **OR on different columns defeats index** | Rewrite as `UNION ALL` — each branch can use its own index |
-| **Leading wildcard `LIKE '%term%'`** | Use `pg_trgm` GIN index or full-text search (`tsvector` / `tsquery`) |
-| **Pagination with large OFFSET is slow** | Use keyset pagination (`WHERE id > last_seen_id LIMIT 20`) instead of `OFFSET` |
-| **Date arithmetic time-zone bugs** | Store all timestamps as `TIMESTAMPTZ`; always truncate/extract in explicit time zone |
-| **ROLLUP/CUBE producing unexpected NULLs** | Wrap dimension columns in `COALESCE(col, 'ALL')` to distinguish real NULLs from subtotal markers |
-| **Recursive CTE infinite loops** | Always include a termination condition and test depth limit (`WHERE depth < 100`) |
-| **Case-sensitive string comparison** | Use `ILIKE` or `LOWER(col) = LOWER(:param)` for case-insensitive matching |
-| **Funnel analysis over-counting** | Dedup with `MAX(CASE WHEN ...)` per user, not `COUNT(*)` per event |
+| NULL trap: `col = NULL` silently returns no rows | Always use `IS NULL` / `IS NOT NULL`; use `COALESCE` for defaults |
+| Divide-by-zero in aggregates | Wrap denominator with `NULLIF(expr, 0)` |
+| Duplicate rows after JOIN on 1-to-many | Use `DISTINCT`, or aggregate before joining; understand cardinality first |
+| Window function vs GROUP BY confusion | Window functions don't collapse rows: use `GROUP BY` to aggregate, window functions to annotate |
+| Correlated subquery performance | Runs once per outer row (O(n)); replace with JOIN or lateral join when possible |
+| OR on different columns defeats index | Rewrite as `UNION ALL`: each branch can use its own index |
+| Leading wildcard `LIKE '%term%'` | Use `pg_trgm` GIN index or full-text search (`tsvector` / `tsquery`) |
+| Pagination with large OFFSET is slow | Use keyset pagination (`WHERE id > last_seen_id LIMIT 20`) instead of `OFFSET` |
+| Date arithmetic time-zone bugs | Store all timestamps as `TIMESTAMPTZ`; always truncate/extract in explicit time zone |
+| ROLLUP/CUBE producing unexpected NULLs | Wrap dimension columns in `COALESCE(col, 'ALL')` to distinguish real NULLs from subtotal markers |
+| Recursive CTE infinite loops | Always include a termination condition and test depth limit (`WHERE depth < 100`) |
+| Case-sensitive string comparison | Use `ILIKE` or `LOWER(col) = LOWER(:param)` for case-insensitive matching |
+| Funnel analysis over-counting | Dedup with `MAX(CASE WHEN ...)` per user, not `COUNT(*)` per event |
 
----
+## GitHub practice repos
 
-## 🐙 GitHub Practice Repos
-
-| Repo | ⭐ | What to do |
+| Repo | Stars | What to do |
 |------|----|-----------|
-| [danielbeach/data-engineering-practice](https://github.com/danielbeach/data-engineering-practice) | 3k | **Exercises 1–5** (download files, web scraping, JSON→CSV, Postgres data modeling) — all directly reinforce this pillar |
-| [NUKnightLab/sql-mysteries](https://github.com/NUKnightLab/sql-mysteries) | 2.3k | Solve the SQL murder mystery after finishing this pillar — covers JOINs, subqueries, aggregation in a narrative format |
-| [shiningflash/data-engineering-practice-problems](https://github.com/shiningflash/data-engineering-practice-problems) | 14 | Real-world broken-data scenarios (bad CSVs, schema drift, silent ETL skips) — good stretch problems after the basics |
+| [danielbeach/data-engineering-practice](https://github.com/danielbeach/data-engineering-practice) | 3k | Exercises 1-5 (download files, web scraping, JSON→CSV, Postgres data modeling), all directly reinforce this pillar |
+| [NUKnightLab/sql-mysteries](https://github.com/NUKnightLab/sql-mysteries) | 2.3k | Solve the SQL murder mystery after finishing this pillar: covers JOINs, subqueries, aggregation in a narrative format |
+| [shiningflash/data-engineering-practice-problems](https://github.com/shiningflash/data-engineering-practice-problems) | 14 | Real-world broken-data scenarios (bad CSVs, schema drift, silent ETL skips), good stretch problems after the basics |
 
----
-
-## 🔗 Key Links
+## Key links
 
 - https://sqlzoo.net/
 - https://pgexercises.com/

@@ -1,16 +1,16 @@
-# Pillar 6 — Batch Processing (Spark & Polars)
+# Pillar 6: Batch processing (Spark & Polars)
 
-> **Duration:** 2 weeks | **Priority:** 🔴 Critical
+> Duration: 2 weeks. Priority: critical.
 
 ## In 60 seconds
 
-- **Spark:** the driver plans; executors run one task per partition. Transformations are lazy; an action triggers a job, split into stages at shuffle boundaries.
-- **Shuffles are the main cost** (serialization, disk, network): filter and select early, broadcast small tables, avoid unnecessary `repartition`.
-- **Skew:** one key holds most rows, so one task runs far longer. Spot it in the Spark UI (max vs median task time); fix with AQE skew-join handling, salting, or treating hot keys separately.
-- **Prefer built-in functions.** Python UDFs ship every row to a Python worker; Pandas UDFs batch rows through Arrow.
-- **Polars** for single-machine data: no cluster overhead.
+- Spark: the driver plans; executors run one task per partition. Transformations are lazy; an action triggers a job, split into stages at shuffle boundaries.
+- Shuffles are the main cost (serialization, disk, network): filter and select early, broadcast small tables, avoid unnecessary `repartition`.
+- Skew: one key holds most rows, so one task runs far longer. Spot it in the Spark UI (max vs median task time); fix with AQE skew-join handling, salting, or treating hot keys separately.
+- Prefer built-in functions. Python UDFs ship every row to a Python worker; Pandas UDFs batch rows through Arrow.
+- Polars for single-machine data: no cluster overhead.
 
-**Do not confuse**
+### Do not confuse
 
 | Pair | Difference |
 |---|---|
@@ -20,13 +20,11 @@
 | `cache` vs `checkpoint` | Keeps data and lineage vs writes data out and truncates lineage. |
 | Python UDF vs Pandas UDF | Row at a time through pickling vs Arrow batches into pandas. |
 
-**Priority:** Must — Sections 1, 2, 3 · Should — 4, 5 · Later — 6
+Priority: study sections 1, 2, 3 first, then 4, 5. Section 6 can wait.
 
-> **Say this in the interview:** "I look for shuffles and skew first: filter and project early, broadcast the small side, and check the Spark UI for one task much slower than the median."
+> Say this in the interview: "I look for shuffles and skew first: filter and project early, broadcast the small side, and check the Spark UI for one task much slower than the median."
 
----
-
-## 🎯 Learning Objectives
+## Learning objectives
 
 - Understand Spark's distributed execution model (RDD, DataFrame, Catalyst)
 - Write PySpark jobs for large-scale batch transformations
@@ -34,22 +32,18 @@
 - Optimize Spark jobs: partitioning, caching, broadcast joins, avoid shuffles
 - Read/write Parquet, Delta Lake, and databases in Spark
 
----
-
-## 📚 Resources
+## Resources
 
 | Resource | Type | Free? |
 |----------|------|-------|
-| [*Learning Spark 2nd Ed* (Free PDF — Databricks)](https://www.databricks.com/resources/ebook/learning-spark-lightning-fast-data-analytics) | 📖 Book | ✅ Free (registration required) |
-| [PySpark Official Docs](https://spark.apache.org/docs/latest/api/python/) | 📄 Docs | ✅ Free |
-| [Spark SQL & DataFrames Guide](https://spark.apache.org/docs/latest/sql-programming-guide.html) | 📄 Docs | ✅ Free |
-| [Polars User Guide](https://docs.pola.rs/) | 📄 Docs | ✅ Free |
-| [Data + AI Summit talks (YouTube — Databricks)](https://www.youtube.com/@Databricks) | 🎥 Videos | ✅ Free |
-| [Spark Performance Tuning Guide](https://spark.apache.org/docs/latest/tuning.html) | 📄 Docs | ✅ Free |
+| [*Learning Spark 2nd Ed* (free PDF from Databricks)](https://www.databricks.com/resources/ebook/learning-spark-lightning-fast-data-analytics) | Book | Free (registration required) |
+| [PySpark Official Docs](https://spark.apache.org/docs/latest/api/python/) | Docs | Free |
+| [Spark SQL & DataFrames Guide](https://spark.apache.org/docs/latest/sql-programming-guide.html) | Docs | Free |
+| [Polars User Guide](https://docs.pola.rs/) | Docs | Free |
+| [Data + AI Summit talks (Databricks YouTube channel)](https://www.youtube.com/@Databricks) | Videos | Free |
+| [Spark Performance Tuning Guide](https://spark.apache.org/docs/latest/tuning.html) | Docs | Free |
 
----
-
-## Section 1 — Spark Architecture
+## Section 1: Spark architecture
 
 ```
 Driver Program
@@ -69,7 +63,7 @@ Stage      = set of tasks with no shuffle boundary
 Shuffle    = redistribute data across executors (expensive!)
 ```
 
-### Lazy Evaluation
+### Lazy evaluation
 
 ```python
 from pyspark.sql import SparkSession
@@ -93,11 +87,9 @@ df3.count()                                                # trigger!
 df3.explain(mode="formatted")  # shows physical plan, optimizations applied
 ```
 
----
+## Section 2: PySpark DataFrames
 
-## Section 2 — PySpark DataFrames
-
-### Reading Data
+### Reading data
 
 ```python
 from pyspark.sql import SparkSession
@@ -241,11 +233,9 @@ result = orders.join(
 # Huge speedup when joining large table with small lookup table.
 ```
 
----
+## Section 3: Spark optimization
 
-## Section 3 — Spark Optimization
-
-### Partitioning Strategy
+### Partitioning strategy
 
 ```python
 # Check current partition count
@@ -293,7 +283,7 @@ refunds.join(broadcast(customers), ...)
 customers.unpersist()
 ```
 
-### Avoiding Common Performance Traps
+### Avoiding common performance traps
 
 ```python
 # 1. SKEW: some partitions are much larger than others
@@ -337,12 +327,10 @@ def clean_status_fast(series: pd.Series) -> pd.Series:
 df.withColumn("status", clean_status_fast("status"))  # 100x faster than regular UDF
 ```
 
----
+## Section 4: Polars (fast single-machine processing)
 
-## Section 4 — Polars (Fast Single-Machine Processing)
-
-Polars is a Rust-based DataFrame library — faster than Pandas, easier than Spark.
-Use it when data fits in memory (single machine, up to ~100GB RAM).
+Polars is a DataFrame library written in Rust. It runs multi-threaded with a query optimizer, so it is usually several times faster than pandas, and it needs no cluster.
+Use it when the data fits on one machine (tens of GB in memory, more with the streaming engine).
 
 ```python
 import polars as pl
@@ -406,7 +394,7 @@ result = df.group_by(["country", pl.col("created_at").dt.month().alias("month")]
 ])
 ```
 
-### Polars vs Pandas Performance
+### Polars vs Pandas performance
 
 ```python
 import polars as pl
@@ -432,9 +420,7 @@ result_pl = df_pl.group_by("group").agg([
 print(f"Polars: {time.perf_counter() - t:.2f}s")  # Usually 5-20x faster!
 ```
 
----
-
-## Section 5 — Spark + Delta Lake Integration
+## Section 5: Spark + Delta Lake integration
 
 ```python
 from delta import configure_spark_with_delta_pip
@@ -483,9 +469,7 @@ yesterday = spark.read.format("delta")     .option("timestampAsOf", "2024-01-14"
 spark.stop()
 ```
 
----
-
-## Section 6 — SparkSession Lifecycle and Best Practices
+## Section 6: SparkSession lifecycle and best practices
 
 ```python
 import atexit
@@ -535,31 +519,27 @@ df_complex.checkpoint()  # materialises to disk, breaks lineage
 df_final = df_complex.join(yet_another_df, "id")
 ```
 
----
+## Exercises
 
-## 🏋️ Exercises
-
-### Exercise 1 — PySpark ETL Job
+### Exercise 1: PySpark ETL job
 Build a Spark job that:
 - Reads 1M+ orders from Parquet
 - Joins with customers and products
 - Computes customer lifetime value and order statistics
 - Writes output as partitioned Parquet by country and year
 
-### Exercise 2 — Spark Optimization
+### Exercise 2: Spark optimization
 Take a slow Spark job. Use `explain()` and Spark UI to:
 - Identify shuffles
 - Find skewed partitions
 - Fix with broadcast join or salting
 - Measure speedup
 
-### Exercise 3 — Polars Pipeline
+### Exercise 3: Polars pipeline
 Rewrite a pandas data pipeline in Polars using lazy mode.
 Benchmark and compare memory usage and execution time.
 
----
-
-## ✅ Interview Q&A
+## Interview Q&A
 
 Answer aloud first, then open the answer.
 
@@ -633,42 +613,36 @@ Answer aloud first, then open the answer.
 
    </details>
 
----
-
-## ⚠️ Common Challenges & Approaches
+## Common challenges & approaches
 
 | Challenge | Approach |
 |-----------|----------|
-| **Shuffle bottleneck (stage takes 10× longer than expected)** | Identify with Spark UI → Stages → sort by shuffle write; increase `spark.sql.shuffle.partitions` or use broadcast join to avoid shuffle entirely |
-| **Data skew — one partition processes 90% of rows** | Detect with `df.groupBy(spark_partition_id()).count()`; fix by salting the skewed join key |
-| **`OutOfMemoryError` in executor** | Increase `spark.executor.memory`; spill to disk with `persist(MEMORY_AND_DISK)`; reduce `spark.sql.shuffle.partitions` to fewer, larger partitions |
-| **Python UDF is 100× slower than expected** | Replace with built-in Spark SQL functions (`F.lower`, `F.regexp_extract`); if custom logic needed, use Pandas UDF (`@pandas_udf`) |
-| **Job re-runs read stale cached data** | Call `df.unpersist()` after last use; don't cache DataFrames across job runs |
-| **Too many small output files** | Use `coalesce(N)` before write to reduce file count; don't use `repartition` before writing (adds shuffle) |
-| **JDBC read is single-threaded and slow** | Use `numPartitions`, `partitionColumn`, `lowerBound`, `upperBound` to parallelize JDBC reads across executor threads |
-| **Spark job spins up but tasks run on 1 executor** | Data is in one file (1 partition); use `repartition(N)` after reading to distribute |
-| **Polars `collect()` OOM on large lazy plan** | Use `collect(streaming=True)` (Polars 0.19+); or chunk the data and process in batches |
-| **Delta MERGE is slow on large tables** | Add data skipping columns to Z-ORDER; ensure merge condition column (`id`) is in Z-ORDER and partition spec |
-| **Spark `explain()` shows many unnecessary stages** | Checkpoint intermediate DataFrames to truncate long lineage DAGs: `df.checkpoint()` |
-| **Broadcast join throws `SparkException: broadcast exceeds threshold`** | Increase `spark.sql.autoBroadcastJoinThreshold` (default 10 MB); or pre-filter the broadcasted table |
+| Shuffle bottleneck (stage takes 10× longer than expected) | Identify with Spark UI → Stages → sort by shuffle write; increase `spark.sql.shuffle.partitions` or use broadcast join to avoid shuffle entirely |
+| Data skew: one partition processes 90% of rows | Detect with `df.groupBy(spark_partition_id()).count()`; fix by salting the skewed join key |
+| `OutOfMemoryError` in executor | Make partitions smaller: raise `spark.sql.shuffle.partitions` (or let AQE coalesce from a high starting value). Then check for skew, a broadcast that is too large, or `collect()` on a big result. Raise `spark.executor.memory` or `spark.executor.memoryOverhead` (Python workers, Arrow) only after that |
+| Python UDF is 100× slower than expected | Replace with built-in Spark SQL functions (`F.lower`, `F.regexp_extract`); if custom logic needed, use Pandas UDF (`@pandas_udf`) |
+| Job re-runs read stale cached data | Call `df.unpersist()` after last use; don't cache DataFrames across job runs |
+| Too many small output files | `coalesce(N)` before the write reduces file count without a shuffle. If that leaves a few huge, slow tasks, use `repartition(N, partition_cols)` instead: one shuffle, but even files, one set per output partition |
+| JDBC read is single-threaded and slow | Use `numPartitions`, `partitionColumn`, `lowerBound`, `upperBound` to parallelize JDBC reads across executor threads |
+| Spark job spins up but tasks run on 1 executor | Data is in one file (1 partition); use `repartition(N)` after reading to distribute |
+| Polars `collect()` OOM on large lazy plan | Run the plan on the streaming engine (`collect(engine="streaming")` in Polars 1.x; `collect(streaming=True)` in older versions), or `sink_parquet()` the result straight to disk instead of collecting it |
+| Delta MERGE is slow on large tables | Put the partition column in the merge condition (`t.date = s.date AND t.id = s.id`) so Delta prunes files, and Z-ORDER or liquid-cluster by `id` so data skipping narrows the rest. Never partition by a high-cardinality key like `id` |
+| Spark `explain()` shows many unnecessary stages | Checkpoint intermediate DataFrames to truncate long lineage DAGs: `df.checkpoint()` |
+| Broadcast of a table that is too big (driver OOM, or "Cannot broadcast the table that is larger than 8GB") | Remove the `broadcast()` hint or lower `spark.sql.autoBroadcastJoinThreshold` so Spark uses a sort-merge join; filter and project the small side before the join so it really is small |
 
----
+## GitHub practice repos
 
-## 🐙 GitHub Practice Repos
-
-| Repo | ⭐ | What to do |
+| Repo | Stars | What to do |
 |------|----|-----------|
-| [danielbeach/data-engineering-practice](https://github.com/danielbeach/data-engineering-practice) | 3k | **Exercises 6, 7, 9** — PySpark ingestion, PySpark built-in functions, Polars lazy computation |
-| [josephmachado/efficient_data_processing_spark](https://github.com/josephmachado/efficient_data_processing_spark) | 397 | Deep-dives into broadcast joins, partitioning, caching, skew, Catalyst optimizer — the Spark optimization chapter in runnable code |
-| [DataTalksClub/data-engineering-zoomcamp](https://github.com/DataTalksClub/data-engineering-zoomcamp) | 47k | **Week 06** — batch processing homework with NYC Taxi data in Spark |
-| [databricks/devrel](https://github.com/databricks/devrel) | 736 | Databricks Tech Talk notebooks on Structured Streaming, Delta Lake internals, Photon engine — official deep-dives |
-| [subhamkharwal/pyspark-zero-to-hero](https://github.com/subhamkharwal/pyspark-zero-to-hero) | 171 | PySpark basics → advanced with YouTube series — extra drills for each DataFrame operation in this pillar |
-| [mrn-aglic/pyspark-playground](https://github.com/mrn-aglic/pyspark-playground) | 93 | PySpark DataFrame patterns, joins, UDFs — quick lookup reference for syntax edge cases |
-| [subhamkharwal/ease-with-apache-spark](https://github.com/subhamkharwal/ease-with-apache-spark) | 56 | Daily Spark tips and workarounds — edge cases not covered in the official docs |
+| [danielbeach/data-engineering-practice](https://github.com/danielbeach/data-engineering-practice) | 3k | Exercises 6, 7, 9: PySpark ingestion, PySpark built-in functions, Polars lazy computation |
+| [josephmachado/efficient_data_processing_spark](https://github.com/josephmachado/efficient_data_processing_spark) | 397 | Deep-dives into broadcast joins, partitioning, caching, skew, Catalyst optimizer, the Spark optimization chapter in runnable code |
+| [DataTalksClub/data-engineering-zoomcamp](https://github.com/DataTalksClub/data-engineering-zoomcamp) | 47k | Week 06: batch processing homework with NYC Taxi data in Spark |
+| [databricks/devrel](https://github.com/databricks/devrel) | 736 | Databricks Tech Talk notebooks on Structured Streaming, Delta Lake internals, Photon engine, official deep-dives |
+| [subhamkharwal/pyspark-zero-to-hero](https://github.com/subhamkharwal/pyspark-zero-to-hero) | 171 | PySpark basics → advanced with YouTube series: extra drills for each DataFrame operation in this pillar |
+| [mrn-aglic/pyspark-playground](https://github.com/mrn-aglic/pyspark-playground) | 93 | PySpark DataFrame patterns, joins, UDFs: quick lookup reference for syntax edge cases |
+| [subhamkharwal/ease-with-apache-spark](https://github.com/subhamkharwal/ease-with-apache-spark) | 56 | Daily Spark tips and workarounds: edge cases not covered in the official docs |
 
----
-
-## 🔗 Key Links
+## Key links
 
 - https://spark.apache.org/docs/latest/api/python/
 - https://docs.pola.rs/

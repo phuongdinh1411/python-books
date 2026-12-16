@@ -1,16 +1,16 @@
-# Pillar 3 — Query Optimization
+# Pillar 3: Query optimization
 
-> **Duration:** 1 week | **Priority:** 🔴 Critical
+> Duration: 1 week. Priority: critical.
 
 ## In 60 seconds
 
-- **Workflow:** find the expensive query (`pg_stat_statements` by total time) → `EXPLAIN (ANALYZE, BUFFERS)` → fix the node with the most actual time or the worst estimate → re-measure.
-- **An index helps** when the predicate is selective and *sargable*: no function on the indexed column, no leading wildcard, matching types.
-- **Composite index order:** equality columns first, then the range or sort column; `INCLUDE` extra columns to allow index-only scans.
-- **Bad estimates cause bad plans:** run `ANALYZE`, raise the statistics target, add `CREATE STATISTICS` for correlated columns.
-- **Every index slows writes and takes space;** drop the ones with `idx_scan = 0`.
+- Workflow: find the expensive query (`pg_stat_statements` by total time) → `EXPLAIN (ANALYZE, BUFFERS)` → fix the node with the most actual time or the worst estimate → re-measure.
+- An index helps when the predicate is selective and *sargable*: no function on the indexed column, no leading wildcard, matching types.
+- Composite index order: equality columns first, then the range or sort column; `INCLUDE` extra columns to allow index-only scans.
+- Bad estimates cause bad plans: run `ANALYZE`, raise the statistics target, add `CREATE STATISTICS` for correlated columns.
+- Every index slows writes and takes space; drop the ones with `idx_scan = 0`.
 
-**Do not confuse**
+### Do not confuse
 
 | Pair | Difference |
 |---|---|
@@ -19,13 +19,11 @@
 | Seq scan = bad? | No: for a large fraction of a table it is the fastest plan. |
 | Dead tuples vs index bloat | Unreclaimed row versions vs half-empty index pages that persist after vacuum (fix with `REINDEX CONCURRENTLY`). |
 
-**Priority:** Must — Sections 1–5 · Should — 6, 7 · Later — 8, 9
+Priority: study sections 1-5 first, then 6, 7. Sections 8, 9 can wait.
 
-> **Say this in the interview:** "I start from `pg_stat_statements`, read EXPLAIN ANALYZE for the node with the largest actual time or worst estimate, and design the index with equality columns first, then the range or sort column."
+> Say this in the interview: "I start from `pg_stat_statements`, read EXPLAIN ANALYZE for the node with the largest actual time or worst estimate, and design the index with equality columns first, then the range or sort column."
 
----
-
-## 🎯 Learning Objectives
+## Learning objectives
 
 - Read and interpret any `EXPLAIN ANALYZE` plan
 - Choose the right index type and column order
@@ -33,23 +31,19 @@
 - Use `pg_stat_statements` to find the top slowest queries in production
 - Write optimizer-friendly SQL
 
----
-
-## 📚 Resources
+## Resources
 
 | Resource | Type | Free? |
 |----------|------|-------|
-| [use-the-index-luke.com](https://use-the-index-luke.com/) | 🌐 Site | ✅ Free — full content of *SQL Performance Explained* |
-| [explain.depesz.com](https://explain.depesz.com/) | 🛠️ Tool | ✅ Free |
-| [PostgreSQL: Using EXPLAIN](https://www.postgresql.org/docs/current/using-explain.html) | 📄 Docs | ✅ Free |
-| [pganalyze Index Advisor](https://pganalyze.com/index-advisor) | 🛠️ Tool | ✅ Free (account required) |
-| [pganalyze blog](https://pganalyze.com/blog) | 📄 Blog | ✅ Free |
+| [use-the-index-luke.com](https://use-the-index-luke.com/) | Site | Free: full content of *SQL Performance Explained* |
+| [explain.depesz.com](https://explain.depesz.com/) | Tool | Free |
+| [PostgreSQL: Using EXPLAIN](https://www.postgresql.org/docs/current/using-explain.html) | Docs | Free |
+| [pganalyze Index Advisor](https://pganalyze.com/index-advisor) | Tool | Free (account required) |
+| [pganalyze blog](https://pganalyze.com/blog) | Blog | Free |
 
-> 💡 **Optional paid book:** *SQL Performance Explained* — Markus Winand (all content free at use-the-index-luke.com)
+> Optional paid book: *SQL Performance Explained* by Markus Winand (all content free at use-the-index-luke.com)
 
----
-
-## Section 1 — The Optimization Workflow
+## Section 1: The optimization workflow
 
 ```
 1. FIND    → pg_stat_statements: which queries are slow?
@@ -59,7 +53,7 @@
 5. VERIFY → re-run EXPLAIN, compare wall time
 ```
 
-### Find Slow Queries with `pg_stat_statements`
+### Find slow queries with `pg_stat_statements`
 
 ```sql
 -- Enable the extension (once)
@@ -85,11 +79,9 @@ LIMIT 20;
 SELECT pg_stat_statements_reset();
 ```
 
----
+## Section 2: Index internals: B-tree
 
-## Section 2 — Index Internals: B-Tree
-
-Understanding HOW indexes work helps you design them correctly.
+A B-tree keeps keys sorted in a balanced tree of pages, with the leaf pages linked in key order. A lookup walks root to leaf in about log(n) page reads, and a range scan then follows the leaf links. Every rule below (leading prefix, equality before range, no function on the column) follows from that layout.
 
 ```
 B-Tree index on orders(customer_id):
@@ -106,7 +98,7 @@ B-Tree index on orders(customer_id):
 - Range scan: reach leaf, then follow linked list
 ```
 
-### The Three-Star Scoring System for Indexes
+### The three-star scoring system for indexes
 
 ```
 ★ One star   = narrows search space (WHERE clause matches index prefix)
@@ -140,11 +132,9 @@ ORDER BY created_at DESC;
 -- Plan shows: "Index Only Scan" = fastest possible!
 ```
 
----
+## Section 3: Fixing common slow query patterns
 
-## Section 3 — Fixing Common Slow Query Patterns
-
-### Pattern 1: Function on Indexed Column (Index Not Used!)
+### Pattern 1: Function on an indexed column (index not used)
 
 ```sql
 -- BAD: wrapping indexed column in a function defeats the index
@@ -165,7 +155,7 @@ SELECT * FROM customers WHERE LOWER(email) = 'alice@example.com';  -- BAD
 CREATE INDEX idx_customers_email_lower ON customers (LOWER(email)); -- functional index fix
 ```
 
-### Pattern 2: Implicit Type Cast
+### Pattern 2: Implicit type cast
 
 ```sql
 -- BAD: int column vs string literal causes implicit cast
@@ -180,7 +170,7 @@ SELECT * FROM orders WHERE customer_id = 100;  -- integer literal
 SELECT column_name, data_type FROM information_schema.columns WHERE table_name = 'orders';
 ```
 
-### Pattern 3: OR Conditions (May Not Use Index)
+### Pattern 3: OR conditions (may not use index)
 
 ```sql
 -- BAD: OR on different columns often causes Seq Scan
@@ -193,7 +183,7 @@ SELECT * FROM customers WHERE phone = '555-1234'
   AND email != 'a@b.com';  -- avoid duplicates
 ```
 
-### Pattern 4: Leading Wildcard
+### Pattern 4: Leading wildcard
 
 ```sql
 -- BAD: leading % makes index unusable
@@ -211,7 +201,7 @@ SELECT * FROM products WHERE name LIKE '%phone%';  -- now uses index!
 SELECT * FROM products WHERE name ILIKE '%PHONE%'; -- also indexed
 ```
 
-### Pattern 5: SELECT * When Columns Are Large
+### Pattern 5: SELECT * when columns are large
 
 ```sql
 -- BAD: SELECT * when you only need 2 columns forces heap fetch
@@ -243,9 +233,7 @@ LEFT JOIN orders o ON o.customer_id = c.id
 GROUP BY c.id, c.full_name, c.email;
 ```
 
----
-
-## Section 4 — Join Strategies
+## Section 4: Join strategies
 
 PostgreSQL chooses between three join algorithms:
 
@@ -275,9 +263,7 @@ EXPLAIN SELECT * FROM orders o JOIN customers c ON o.customer_id = c.id;
 RESET enable_nestloop;
 ```
 
----
-
-## Section 5 — Statistics and the Planner
+## Section 5: Statistics and the planner
 
 The planner uses statistics from `pg_statistic` to estimate row counts.
 Wrong estimates → wrong plans.
@@ -305,7 +291,7 @@ SELECT * FROM orders WHERE status = 'pending' AND customer_id = 100;
 -- If off by >10x: consider increasing statistics target
 ```
 
-### Extended Statistics (Multi-Column Correlations)
+### Extended statistics (multi-column correlations)
 
 ```sql
 -- If two columns are correlated (e.g. city & country), tell the planner
@@ -314,9 +300,7 @@ ANALYZE orders;
 -- Now multi-column estimates are more accurate
 ```
 
----
-
-## Section 6 — `pg_stat_statements` in Production
+## Section 6: `pg_stat_statements` in production
 
 ```sql
 -- Set up monitoring dashboard for top queries
@@ -347,9 +331,7 @@ ORDER BY stddev_exec_time DESC
 LIMIT 20;
 ```
 
----
-
-## Section 7 — VACUUM Strategy
+## Section 7: VACUUM strategy
 
 ```sql
 -- Check tables that need vacuuming
@@ -371,9 +353,7 @@ ALTER TABLE orders SET (
 );
 ```
 
----
-
-## Section 8 — Parallel Query Tuning
+## Section 8: Parallel query tuning
 
 PostgreSQL can use multiple CPUs for a single query since version 9.6.
 
@@ -400,9 +380,7 @@ CREATE FUNCTION my_func(x INT) RETURNS INT
 LANGUAGE SQL PARALLEL SAFE AS $$ SELECT x * 2 $$;
 ```
 
----
-
-## Section 9 — Index Bloat Detection and Maintenance
+## Section 9: Index bloat detection and maintenance
 
 ```sql
 -- Detect index bloat (indexes with many dead entries)
@@ -448,15 +426,13 @@ LIMIT 20;
 -- If index_scan_pct is low for a large table: missing index!
 ```
 
----
+## Exercises
 
-## 🏋️ Exercises
-
-### Exercise 1 — Query Diagnosis
+### Exercise 1: Query diagnosis
 Run `pg_stat_statements` on a loaded database. Find the top 5 slowest queries.
 For each: run `EXPLAIN (ANALYZE, BUFFERS)`, identify the bottleneck, and fix it.
 
-### Exercise 2 — Index Challenge
+### Exercise 2: Index challenge
 Given a table of 5M events:
 ```sql
 SELECT user_id, COUNT(*), MAX(occurred_at)
@@ -469,16 +445,14 @@ LIMIT 100;
 ```
 Design the optimal index. Measure before/after with EXPLAIN ANALYZE.
 
-### Exercise 3 — Rewrite for the Planner
+### Exercise 3: Rewrite for the planner
 Rewrite these queries to be optimizer-friendly:
 1. `WHERE DATE(created_at) = CURRENT_DATE`
 2. `WHERE LOWER(email) = $1`
 3. `WHERE name LIKE '%search_term%'`
 4. `WHERE status = 'active' OR status = 'trial'`
 
----
-
-## ✅ Interview Q&A
+## Interview Q&A
 
 Answer aloud first, then open the answer.
 
@@ -552,37 +526,31 @@ Answer aloud first, then open the answer.
 
    </details>
 
----
-
-## ⚠️ Common Challenges & Approaches
+## Common challenges & approaches
 
 | Challenge | Approach |
 |-----------|----------|
-| **Row estimate vs actual rows wildly off** | Run `ANALYZE`; increase `statistics_target` for skewed columns; add `CREATE STATISTICS` for correlated columns |
-| **Index not used despite existing** | Function wrap defeats index — use functional index or rewrite query; check implicit type cast (string vs int) |
-| **OR predicate on different columns causes Seq Scan** | Rewrite as `UNION ALL`; each branch uses its own index |
-| **Leading wildcard `LIKE '%...'` can't use B-tree** | Add `pg_trgm` GIN index; or switch to full-text search |
-| **Sort bottleneck in EXPLAIN (Sort node high cost)** | Add index with matching `ORDER BY` column(s) so planner uses index scan instead |
-| **Hash Join spilling to disk (`Batches > 1`)** | Increase `work_mem` for the session; or broadcast the smaller table |
-| **Nested Loop running N×M iterations** | Ensure inner table has an index on the join column; consider Hash Join via `SET enable_nestloop = OFF` to test |
-| **Index created but `pg_stat_user_indexes.idx_scan = 0`** | Stale or redundant index — drop it; it slows every write with zero benefit |
-| **Index bloat after many updates** | Run `REINDEX INDEX CONCURRENTLY idx_name` to rebuild without locking |
-| **Parallel query not activating** | Lower `min_parallel_table_scan_size`; ensure function is `PARALLEL SAFE`; check `max_parallel_workers_per_gather` |
-| **`EXPLAIN` estimate good but query still slow** | Inspect `Buffers: read=N` — high disk reads mean data not cached; consider `pg_prewarm` or `effective_cache_size` tuning |
-| **`SELECT *` preventing Index Only Scan** | List only required columns; add `INCLUDE` clause to covering index |
+| Row estimate vs actual rows wildly off | Run `ANALYZE`; increase `statistics_target` for skewed columns; add `CREATE STATISTICS` for correlated columns |
+| Index not used despite existing | Function wrap defeats index: use functional index or rewrite query; check implicit type cast (string vs int) |
+| OR predicate on different columns causes Seq Scan | Rewrite as `UNION ALL`; each branch uses its own index |
+| Leading wildcard `LIKE '%...'` can't use B-tree | Add `pg_trgm` GIN index; or switch to full-text search |
+| Sort bottleneck in EXPLAIN (Sort node high cost) | Add index with matching `ORDER BY` column(s) so planner uses index scan instead |
+| Hash Join spilling to disk (`Batches > 1`) | Increase `work_mem` for the session, or `hash_mem_multiplier` (PG 13+) so hash tables get more memory than sorts; check that the planner hashed the smaller side (bad row estimates can flip it) |
+| Nested Loop running N×M iterations | Ensure inner table has an index on the join column; consider Hash Join via `SET enable_nestloop = OFF` to test |
+| Index created but `pg_stat_user_indexes.idx_scan = 0` | Stale or redundant index: drop it; it slows every write with zero benefit |
+| Index bloat after many updates | Run `REINDEX INDEX CONCURRENTLY idx_name` to rebuild without locking |
+| Parallel query not activating | Lower `min_parallel_table_scan_size`; ensure function is `PARALLEL SAFE`; check `max_parallel_workers_per_gather` |
+| `EXPLAIN` estimate good but query still slow | Inspect `Buffers: read=N`: high disk reads mean data not cached; consider `pg_prewarm` or `effective_cache_size` tuning |
+| `SELECT *` preventing Index Only Scan | List only required columns; add `INCLUDE` clause to covering index |
 
----
+## GitHub practice repos
 
-## 🐙 GitHub Practice Repos
-
-| Repo | ⭐ | What to do |
+| Repo | Stars | What to do |
 |------|----|-----------|
-| [danielbeach/data-engineering-practice](https://github.com/danielbeach/data-engineering-practice) | 3k | **Exercise 5** — after creating the schema, use `EXPLAIN ANALYZE` on the queries you write to practice reading plans |
+| [danielbeach/data-engineering-practice](https://github.com/danielbeach/data-engineering-practice) | 3k | Exercise 5: after creating the schema, use `EXPLAIN ANALYZE` on the queries you write to practice reading plans |
 | [shiningflash/data-engineering-practice-problems](https://github.com/shiningflash/data-engineering-practice-problems) | 14 | The "Rolling Analytics" scenario (continuous sensor feeds) is a good stress-test for query optimization under live load |
 
----
-
-## 🔗 Key Links
+## Key links
 
 - https://use-the-index-luke.com/
 - https://explain.depesz.com/

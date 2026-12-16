@@ -1,41 +1,39 @@
-# Capstone — End-to-End Data Platform (Portfolio Lab)
+# Capstone: end-to-end data platform (portfolio lab)
 
-> **Duration:** 2 weeks | The project you show when interviewing for data engineering roles.
+> Duration: 2 weeks. This is the project you show when interviewing for data engineering roles.
 >
-> **Status:** a blueprint, not a verified one-command deployment. The configuration fixes below address
+> Status: a blueprint, not a verified one-command deployment. The configuration fixes below address
 > known integration traps (Kafka listeners, Airflow connections, a shared lake, CDC deletes,
 > Delta-aware reads), but the full stack has not been run end-to-end here. Treat each step as a lab:
 > make it run, then write the acceptance test that proves it.
 
 ## In 60 seconds
 
-- **One writer per Bronze table.** CDC writes `bronze/orders_cdc/`; the optional batch DAG writes
+- One writer per Bronze table. CDC writes `bronze/orders_cdc/`; the optional batch DAG writes
   `bronze/orders_batch/`. Mixing two writers with different schemas in one folder is a classic bug.
-- **CDC carries deletes; batch extraction cannot see hard deletes.** That is the main reason to prefer CDC.
-- **Order CDC events by WAL position (`lsn`), not `updated_at`.** Clocks and triggers lie; the log order doesn't.
-- **Silver is a Delta table — read it with a Delta reader** (`delta_scan`, `DeltaTable`), never `*.parquet`
+- CDC carries deletes; batch extraction cannot see hard deletes. That is the main reason to prefer CDC.
+- Order CDC events by WAL position (`lsn`), not `updated_at`. Clocks and triggers lie; the log order doesn't.
+- Silver is a Delta table: read it with a Delta reader (`delta_scan`, `DeltaTable`), never `*.parquet`
   globs, which also pick up superseded and deleted files.
-- **Every hop is idempotent:** offsets committed after the write, Silver `MERGE` guarded by LSN,
+- Every hop is idempotent: offsets committed after the write, Silver `MERGE` guarded by LSN,
   warehouse load is a full refresh or a keyed upsert.
 
-## 🎯 What We Build
+## What we build
 
 | Concern | What We Build |
 |---------|--------------|
-| **Ingestion** | Debezium CDC (real-time) + Airflow DAGs (batch) |
-| **Streaming** | Kafka producers/consumers with at-least-once + idempotent upsert |
-| **Batch** | PySpark jobs with broadcast joins, proper partitioning, Delta Lake merge |
-| **Transformation** | dbt with incremental models, schema tests, freshness checks |
-| **Data Quality** | Great Expectations checkpoints in every pipeline stage |
-| **Storage** | Bronze = append-only Parquet files; Silver = Delta Lake table; Gold = PostgreSQL warehouse (dbt) |
-| **Orchestration** | Airflow 2.9 with TaskFlow API, SLAs, alerting, retries (Airflow 3 removes SLAs and changes catchup, data-interval and backfill defaults; see pillar 5) |
-| **Observability** | Structured logs, Airflow task durations, consumer lag monitoring |
-| **Reliability** | Idempotent loads (upsert), Alembic for source DB, schema evolution |
-| **Developer UX** | Docker Compose, Makefile, seed data, README |
+| Ingestion | Debezium CDC (real-time) + Airflow DAGs (batch) |
+| Streaming | Kafka producers/consumers with at-least-once + idempotent upsert |
+| Batch | PySpark jobs with broadcast joins, proper partitioning, Delta Lake merge |
+| Transformation | dbt with incremental models, schema tests, freshness checks |
+| Data Quality | Great Expectations checkpoints in every pipeline stage |
+| Storage | Bronze = append-only Parquet files; Silver = Delta Lake table; Gold = PostgreSQL warehouse (dbt) |
+| Orchestration | Airflow 2.9 with TaskFlow API, SLAs, alerting, retries (Airflow 3 removes SLAs and changes catchup, data-interval and backfill defaults; see pillar 5) |
+| Observability | Structured logs, Airflow task durations, consumer lag monitoring |
+| Reliability | Idempotent loads (upsert), Alembic for source DB, schema evolution |
+| Developer UX | Docker Compose, Makefile, seed data, README |
 
----
-
-## 🏗️ Full Stack Architecture
+## Full stack architecture
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
@@ -80,9 +78,7 @@
               └────────────────────────────────┘
 ```
 
----
-
-## 📂 Full Project Structure
+## Full project structure
 
 ```
 data-platform/
@@ -155,9 +151,7 @@ data-platform/
 └── README.md
 ```
 
----
-
-## Step 1 — Infrastructure (Docker Compose)
+## Step 1: Infrastructure (Docker Compose)
 
 ### `docker-compose.yml`
 
@@ -322,9 +316,7 @@ RUN pip install --no-cache-dir "pyspark==3.5.*" "delta-spark==3.2.*" "dbt-postgr
 
 `snapshot.mode=initial` emits every existing row as an `op="r"` event before streaming changes. For CDC-sourced tables this makes a separate initial batch load unnecessary.
 
----
-
-## Step 2 — Source DB Schema & Seed Data
+## Step 2: Source DB schema & seed data
 
 ### `infrastructure/postgres/init.sql`
 
@@ -428,9 +420,7 @@ JOIN products p ON p.id = (gs % 500) + 1
 LIMIT 200000;
 ```
 
----
-
-## Step 3 — Kafka CDC Consumer
+## Step 3: Kafka CDC consumer
 
 ### `streaming/cdc_consumer.py`
 
@@ -582,9 +572,7 @@ if __name__ == "__main__":
     CDCConsumer().run()
 ```
 
----
-
-## Step 4 — PySpark Bronze → Silver Job
+## Step 4: PySpark Bronze → Silver job
 
 ### `spark_jobs/bronze_to_silver_orders.py`
 
@@ -771,14 +759,12 @@ if __name__ == "__main__":
     run(lake_path=args.lake_path, date=args.date, source=args.source)
 ```
 
----
-
-## Step 5 — Airflow DAGs
+## Step 5: Airflow DAGs
 
 ### `airflow/dags/bronze_ingestion.py` (alternative to CDC)
 
 Use this batch path only for tables you do not capture with CDC, or to compare the two approaches.
-Its blind spot is the main interview point: an `updated_at` window **cannot see hard deletes**, and it
+Its blind spot is the main interview point: an `updated_at` window cannot see hard deletes, and it
 misses rows whose `updated_at` is not maintained by a trigger.
 
 ```python
@@ -1046,9 +1032,7 @@ def gold_dbt_run() -> None:
 gold_dbt_dag = gold_dbt_run()
 ```
 
----
-
-## Step 6 — dbt Project
+## Step 6: dbt project
 
 ### `dbt/dbt_project.yml`
 
@@ -1248,9 +1232,7 @@ models:
               values: ['pending','completed','cancelled','refunded']
 ```
 
----
-
-## Step 7 — DuckDB Serving Layer
+## Step 7: DuckDB serving layer
 
 ### `analytics/query_engine.py`
 
@@ -1390,9 +1372,7 @@ class AnalyticsEngine:
         self.close()
 ```
 
----
-
-## Step 8 — Tests
+## Step 8: Tests
 
 ### `tests/unit/test_transformations.py`
 
@@ -1526,9 +1506,7 @@ def test_analytics_engine_runs():
         assert not df.empty
 ```
 
----
-
-## Step 9 — CI/CD
+## Step 9: CI/CD
 
 ### `.github/workflows/ci.yml`
 
@@ -1593,9 +1571,7 @@ jobs:
         run: dbt parse --no-version-check
 ```
 
----
-
-## Step 10 — Makefile
+## Step 10: Makefile
 
 ```makefile
 .PHONY: help up down seed register-connector status logs test lint
@@ -1669,8 +1645,6 @@ clean:         ## Remove compiled Python + cache files
 	rm -rf .mypy_cache .ruff_cache .pytest_cache
 ```
 
----
-
 ## `pyproject.toml`
 
 ```toml
@@ -1726,8 +1700,6 @@ testpaths = ["tests"]
 addopts = "-v --tb=short"
 ```
 
----
-
 ## `.env.example`
 
 ```bash
@@ -1766,9 +1738,7 @@ AIRFLOW_ADMIN_USER=admin
 AIRFLOW_ADMIN_PASSWORD=admin
 ```
 
----
-
-## Step 11 — Monitoring and Observability
+## Step 11: Monitoring and observability
 
 ```python
 # monitoring/consumer_lag.py
@@ -1838,11 +1808,9 @@ pipeline-status: ## Show status of all Airflow DAGs
 	docker exec dp_airflow airflow dags list-runs --dag-id gold_dbt_run_daily | head -20
 ```
 
----
+## Acceptance checklist
 
-## ✅ Acceptance Checklist
-
-### Ingestion & Reliability
+### Ingestion & reliability
 - [ ] Debezium CDC connector captures INSERT / UPDATE / DELETE
 - [ ] CDC consumer commits offsets after the Bronze write (at-least-once); Silver MERGE makes duplicates harmless
 - [ ] Deleting a source row sets `is_deleted = true` in Silver (test it)
@@ -1850,7 +1818,7 @@ pipeline-status: ## Show status of all Airflow DAGs
 - [ ] Airflow: `catchup=True` + `max_active_runs=1` for safe backfills
 - [ ] All Bronze writes are append-only (never modify historical data)
 
-### Data Quality
+### Data quality
 - [ ] Schema enforcement on Silver (cast errors → quarantine)
 - [ ] Silver keeps the latest event per `id`, ordered by WAL `lsn` (not `updated_at`)
 - [ ] Re-running any day, or an older day after a newer one, leaves Silver unchanged
@@ -1865,40 +1833,36 @@ pipeline-status: ## Show status of all Airflow DAGs
 - [ ] Airflow task SLAs and email alerts on failure
 - [ ] Silver verification step (non-empty, one row per id) in every DAG
 
-### Developer Experience
+### Developer experience
 - [ ] `make up` starts the stack from a clean checkout (with `.env` holding `AIRFLOW_FERNET_KEY`)
 - [ ] `make register-connector` sets up CDC
 - [ ] `make dbt-docs` generates interactive data lineage graph
 - [ ] `make query-silver` runs DuckDB ad-hoc analytics instantly
 
----
-
-## ⚠️ Common Challenges & Approaches
+## Common challenges & approaches
 
 | Challenge | Approach |
 |-----------|----------|
-| **Docker Compose stack won't start (port conflict)** | Run `docker ps` to find conflicting containers; adjust host port mapping in `docker-compose.yml` |
-| **Debezium connector keeps restarting** | Check `wal_level=logical` on source Postgres; verify `REPLICATION` privilege for the Debezium user; inspect `GET /connectors/{name}/status` |
-| **CDC consumer writes partial batches to Bronze then crashes** | Commit Kafka offset only after `_write_bronze_batch` succeeds; Bronze is append-only so duplicates are removed by Silver's latest-per-id step |
-| **Kafka Connect cannot reach the broker ("Connection to node -1 (localhost/127.0.0.1:9092)")** | The broker advertised `localhost`, which inside a container means the container itself. Advertise `kafka:29092` to containers and `localhost:9092` to the host (two listeners) |
-| **Deleted source rows still appear in reports** | The consumer or Silver job is dropping `op = "d"` events. Carry deletes through as `is_deleted` markers, and filter `NOT is_deleted` in marts |
-| **Silver MERGE is slow on first run (full table)** | Add `ZORDER BY (created_at)` after first build; ensure Bronze is partitioned by `year/month/day` so Spark reads only relevant files |
-| **dbt `source freshness` check always fails** | `loaded_at_field` must be a load timestamp (`_silver_at`), not a business column like `updated_at`, and `load_silver_to_dw` must have run |
-| **Airflow fails with "The conn_id `source_postgres` isn't defined"** | Define it as `AIRFLOW_CONN_SOURCE_POSTGRES` (env var name = `AIRFLOW_CONN_` + upper-case conn id) or in the Airflow UI |
-| **DuckDB shows duplicate or stale Silver rows** | You are globbing `*.parquet` under a Delta table. Use `delta_scan('/data/lake/silver/orders')`, which reads only files in the current Delta snapshot |
-| **Airflow sees an empty lake while the host consumer writes files** | Host and container must share the same directory: bind-mount `./data/lake:/data/lake`, not a named Docker volume |
-| **Integration tests skip because `LAKE_PATH` missing** | Run `export LAKE_PATH=./data/lake`; or trigger at least one Airflow DAG run first to populate Bronze |
-| **CI `dbt debug` fails (no live DB)** | Use `continue-on-error: true` for connection check in CI; validate syntax with `dbt parse` (no connection needed) |
-| **Consumer lag growing because CDC events arrive faster than Bronze writes** | Increase `BATCH_SIZE` in `CDCConsumer`; switch to async Parquet writes; add a second CDC consumer instance with the same `group.id` |
+| Docker Compose stack won't start (port conflict) | Run `docker ps` to find conflicting containers; adjust host port mapping in `docker-compose.yml` |
+| Debezium connector keeps restarting | Check `wal_level=logical` on source Postgres; verify `REPLICATION` privilege for the Debezium user; inspect `GET /connectors/{name}/status` |
+| CDC consumer writes partial batches to Bronze then crashes | Commit Kafka offset only after `_write_bronze_batch` succeeds; Bronze is append-only so duplicates are removed by Silver's latest-per-id step |
+| Kafka Connect cannot reach the broker ("Connection to node -1 (localhost/127.0.0.1:9092)") | The broker advertised `localhost`, which inside a container means the container itself. Advertise `kafka:29092` to containers and `localhost:9092` to the host (two listeners) |
+| Deleted source rows still appear in reports | The consumer or Silver job is dropping `op = "d"` events. Carry deletes through as `is_deleted` markers, and filter `NOT is_deleted` in marts |
+| Silver MERGE is slow on first run (full table) | Add `ZORDER BY (created_at)` after first build; ensure Bronze is partitioned by `year/month/day` so Spark reads only relevant files |
+| dbt `source freshness` check always fails | `loaded_at_field` must be a load timestamp (`_silver_at`), not a business column like `updated_at`, and `load_silver_to_dw` must have run |
+| Airflow fails with "The conn_id `source_postgres` isn't defined" | Define it as `AIRFLOW_CONN_SOURCE_POSTGRES` (env var name = `AIRFLOW_CONN_` + upper-case conn id) or in the Airflow UI |
+| DuckDB shows duplicate or stale Silver rows | You are globbing `*.parquet` under a Delta table. Use `delta_scan('/data/lake/silver/orders')`, which reads only files in the current Delta snapshot |
+| Airflow sees an empty lake while the host consumer writes files | Host and container must share the same directory: bind-mount `./data/lake:/data/lake`, not a named Docker volume |
+| Integration tests skip because `LAKE_PATH` missing | Run `export LAKE_PATH=./data/lake`; or trigger at least one Airflow DAG run first to populate Bronze |
+| CI `dbt debug` fails (no live DB) | Use `continue-on-error: true` for connection check in CI; validate syntax with `dbt parse` (no connection needed) |
+| Consumer lag growing because CDC events arrive faster than Bronze writes | Increase `BATCH_SIZE` in `CDCConsumer`; switch to async Parquet writes; add a second CDC consumer instance with the same `group.id` |
 
----
+## GitHub practice repos
 
-## 🐙 GitHub Practice Repos
-
-| Repo | ⭐ | What to do |
+| Repo | Stars | What to do |
 |------|---|------------|
-| [josephmachado/beginner_de_project](https://github.com/josephmachado/beginner_de_project) | 621 | A simpler, well-structured reference capstone (Airflow + Spark + Delta Lake) — compare architecture decisions with this course's capstone |
-| [ssp-data/practical-data-engineering](https://github.com/ssp-data/practical-data-engineering) | 833 | Alternative capstone in a real-estate domain (Delta Lake + dbt + Trino) — good for seeing how another engineer solved the same Bronze/Silver/Gold problem |
-| [josephmachado/data_engineering_best_practices](https://github.com/josephmachado/data_engineering_best_practices) | 228 | The production-readiness checklist in code: idempotency, testing, CI/CD, data quality, alerting — verify your capstone ticks all these boxes |
-| [alanchn31/Data-Engineering-Projects](https://github.com/alanchn31/Data-Engineering-Projects) | 1.1k | Multiple self-contained pipelines with different stacks — see how other engineers structure their repos and Docker Compose setups |
-| [airbytehq/quickstarts](https://github.com/airbytehq/quickstarts) | 214 | Airbyte + dbt + BI quickstart templates — if you want to extend the capstone with a managed ingestion layer |
+| [josephmachado/beginner_de_project](https://github.com/josephmachado/beginner_de_project) | 621 | A simpler, well-structured reference capstone (Airflow + Spark + Delta Lake), compare architecture decisions with this course's capstone |
+| [ssp-data/practical-data-engineering](https://github.com/ssp-data/practical-data-engineering) | 833 | Alternative capstone in a real-estate domain (Delta Lake + dbt + Trino), good for seeing how another engineer solved the same Bronze/Silver/Gold problem |
+| [josephmachado/data_engineering_best_practices](https://github.com/josephmachado/data_engineering_best_practices) | 228 | The production-readiness checklist in code: idempotency, testing, CI/CD, data quality, alerting, verify your capstone ticks all these boxes |
+| [alanchn31/Data-Engineering-Projects](https://github.com/alanchn31/Data-Engineering-Projects) | 1.1k | Multiple self-contained pipelines with different stacks: see how other engineers structure their repos and Docker Compose setups |
+| [airbytehq/quickstarts](https://github.com/airbytehq/quickstarts) | 214 | Airbyte + dbt + BI quickstart templates: if you want to extend the capstone with a managed ingestion layer |

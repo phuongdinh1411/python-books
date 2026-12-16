@@ -1,34 +1,30 @@
-# MySQL vs PostgreSQL — Deep Comparison
+# MySQL vs PostgreSQL: deep comparison
 
-> **Who this is for:** Data engineers who need to choose between the two, migrate from one to the other, or explain the differences in a technical interview.
-> **Companion to:** [Pillar 2 — PostgreSQL Deep Dive](../02-postgresql-deep-dive/README.md)
+> Who this is for: Data engineers who need to choose between the two, migrate from one to the other, or explain the differences in a technical interview.
+> Companion to: [Pillar 2: PostgreSQL Deep Dive](../02-postgresql-deep-dive/README.md)
 
----
+## Table of contents
 
-## 🗺️ Table of Contents
-
-1. [The 30-Second Summary](#1-the-30-second-summary)
+1. [The 30-second summary](#1-the-30-second-summary)
 2. [Architecture](#2-architecture)
-3. [Data Types](#3-data-types)
-4. [SQL Conformance & Syntax Differences](#4-sql-conformance--syntax-differences)
+3. [Data types](#3-data-types)
+4. [SQL conformance & syntax differences](#4-sql-conformance--syntax-differences)
 5. [Indexes](#5-indexes)
-6. [Transactions & Concurrency (MVCC)](#6-transactions--concurrency-mvcc)
-7. [JSON Support](#7-json-support)
-8. [Full-Text Search](#8-full-text-search)
+6. [Transactions & concurrency (MVCC)](#6-transactions--concurrency-mvcc)
+7. [JSON support](#7-json-support)
+8. [Full-text search](#8-full-text-search)
 9. [Partitioning](#9-partitioning)
-10. [Replication & High Availability](#10-replication--high-availability)
-11. [Performance & Query Optimization](#11-performance--query-optimization)
-12. [Schema & Object Model](#12-schema--object-model)
-13. [Extensions & Ecosystem](#13-extensions--ecosystem)
+10. [Replication & high availability](#10-replication--high-availability)
+11. [Performance & query optimization](#11-performance--query-optimization)
+12. [Schema & object model](#12-schema--object-model)
+13. [Extensions & ecosystem](#13-extensions--ecosystem)
 14. [Security](#14-security)
-15. [Operational Differences](#15-operational-differences)
-16. [When to Choose Which](#16-when-to-choose-which)
-17. [Migration Guide: MySQL → PostgreSQL](#17-migration-guide-mysql--postgresql)
-18. [Interview Cheat Sheet](#18-interview-cheat-sheet)
+15. [Operational differences](#15-operational-differences)
+16. [When to choose which](#16-when-to-choose-which)
+17. [Migration guide: MySQL → PostgreSQL](#17-migration-guide-mysql--postgresql)
+18. [Interview cheat sheet](#18-interview-cheat-sheet)
 
----
-
-## 1. The 30-Second Summary
+## 1. The 30-second summary
 
 ```
 MySQL:
@@ -50,11 +46,9 @@ Rule of thumb:
   Complex queries / analytics / extensibility / correctness → PostgreSQL
 ```
 
----
-
 ## 2. Architecture
 
-### Storage Engines
+### Storage engines
 
 ```
 MySQL has PLUGGABLE storage engines — the same SQL layer sits on top of
@@ -73,7 +67,7 @@ PostgreSQL has ONE storage engine — the heap — but it's highly configurable:
   - Table Access Methods API (PG 12+) allows custom storage, e.g. columnar extensions
 ```
 
-### Process Model
+### Process model
 
 ```
 MySQL:
@@ -90,7 +84,7 @@ PostgreSQL:
   - Higher per-connection overhead → pooling is not optional for >100 connections
 ```
 
-### Memory Architecture
+### Memory architecture
 
 ```
 MySQL:
@@ -108,31 +102,29 @@ PostgreSQL:
   wal_buffers                — WAL write-ahead buffer
 ```
 
----
+## 3. Data types
 
-## 3. Data Types
-
-### Comparison Table
+### Comparison table
 
 | Category | MySQL | PostgreSQL | Winner |
 |----------|-------|-----------|--------|
-| **Integer** | TINYINT, SMALLINT, MEDIUMINT, INT, BIGINT | SMALLINT, INTEGER, BIGINT | PG (cleaner, standard) |
-| **Auto-increment** | `INT AUTO_INCREMENT` | `SERIAL` / `BIGSERIAL` / `IDENTITY` | PG (IDENTITY is SQL standard) |
-| **Floating point** | FLOAT, DOUBLE, DECIMAL | REAL, DOUBLE PRECISION, NUMERIC | Tie |
-| **String** | CHAR, VARCHAR, TEXT, TINYTEXT, MEDIUMTEXT, LONGTEXT | CHAR, VARCHAR, TEXT | PG (TEXT is unlimited, no size variants) |
-| **Binary** | BINARY, VARBINARY, BLOB variants | BYTEA | MySQL (BLOB variants useful) |
-| **Date/Time** | DATE, TIME, DATETIME, TIMESTAMP, YEAR | DATE, TIME, TIMETZ, TIMESTAMP, TIMESTAMPTZ, INTERVAL | **PG** (TIMESTAMPTZ, INTERVAL critical) |
-| **Boolean** | TINYINT(1) (no native BOOL) | BOOLEAN (true native) | **PG** |
-| **JSON** | JSON (text-validated) | JSON + **JSONB** (binary, indexed) | **PG** |
-| **Arrays** | ❌ No native arrays | ✅ `INTEGER[]`, `TEXT[]`, any type | **PG** |
-| **UUID** | VARCHAR(36) or BINARY(16) | `UUID` native type | **PG** |
-| **Enum** | `ENUM('a','b','c')` (fast, stored as int) | `ENUM` type or CHECK constraint | MySQL (simpler ENUM) |
-| **Geometric/Spatial** | Geometry types (limited) | PostGIS extension (industry standard) | **PG + PostGIS** |
-| **Range types** | ❌ No | `INT4RANGE`, `TSTZRANGE`, `DATERANGE`, etc. | **PG** |
-| **Network** | VARCHAR | `INET`, `CIDR`, `MACADDR` | **PG** |
-| **Custom types** | Limited | `CREATE TYPE` (composite, enum, domain, range) | **PG** |
+| Integer | TINYINT, SMALLINT, MEDIUMINT, INT, BIGINT | SMALLINT, INTEGER, BIGINT | PG (cleaner, standard) |
+| Auto-increment | `INT AUTO_INCREMENT` | `SERIAL` / `BIGSERIAL` / `IDENTITY` | PG (IDENTITY is SQL standard) |
+| Floating point | FLOAT, DOUBLE, DECIMAL | REAL, DOUBLE PRECISION, NUMERIC | Tie |
+| String | CHAR, VARCHAR, TEXT, TINYTEXT, MEDIUMTEXT, LONGTEXT | CHAR, VARCHAR, TEXT | PG (TEXT is unlimited, no size variants) |
+| Binary | BINARY, VARBINARY, BLOB variants | BYTEA | MySQL (BLOB variants useful) |
+| Date/Time | DATE, TIME, DATETIME, TIMESTAMP, YEAR | DATE, TIME, TIMETZ, TIMESTAMP, TIMESTAMPTZ, INTERVAL | PG (TIMESTAMPTZ and INTERVAL) |
+| Boolean | TINYINT(1) (no native BOOL) | BOOLEAN (true native) | PG |
+| JSON | JSON (validated, binary storage) | `json` (text) + `jsonb` (binary, GIN-indexable) | PG |
+| Arrays | ❌ No native arrays | ✅ `INTEGER[]`, `TEXT[]`, any type | PG |
+| UUID | VARCHAR(36) or BINARY(16) | `UUID` native type | PG |
+| Enum | `ENUM('a','b','c')` (fast, stored as int) | `ENUM` type or CHECK constraint | MySQL (simpler ENUM) |
+| Geometric/Spatial | Geometry types (limited) | PostGIS extension (industry standard) | PG + PostGIS |
+| Range types | ❌ No | `INT4RANGE`, `TSTZRANGE`, `DATERANGE`, etc. | PG |
+| Network | VARCHAR | `INET`, `CIDR`, `MACADDR` | PG |
+| Custom types | Limited | `CREATE TYPE` (composite, enum, domain, range) | PG |
 
-### Critical Datetime Difference
+### Critical datetime difference
 
 ```sql
 -- MySQL DATETIME has NO time zone awareness
@@ -156,11 +148,9 @@ SELECT DATE_SUB(NOW(), INTERVAL 7 DAY);    -- MySQL (different syntax)
 SELECT AGE('2024-01-15', '2023-06-01');    -- PG: returns '7 months 14 days'
 ```
 
----
+## 4. SQL conformance & syntax differences
 
-## 4. SQL Conformance & Syntax Differences
-
-### Window Functions
+### Window functions
 
 ```sql
 -- Both support window functions (MySQL 8.0+, PostgreSQL since 8.4)
@@ -243,7 +233,7 @@ INSERT IGNORE INTO customers (email, name)
 VALUES ('alice@example.com', 'Alice');
 ```
 
-### String Comparison
+### String comparison
 
 ```sql
 -- MySQL: case-INSENSITIVE by default (depends on collation)
@@ -277,7 +267,7 @@ SELECT * FROM orders ORDER BY id FETCH FIRST 20 ROWS ONLY;
 SELECT * FROM orders ORDER BY id OFFSET 40 ROWS FETCH NEXT 20 ROWS ONLY;
 ```
 
-### GROUP BY Strictness
+### GROUP BY strictness
 
 ```sql
 -- MySQL (non-strict mode default): allows selecting non-aggregated columns
@@ -299,7 +289,7 @@ GROUP BY customer_id;
 SET sql_mode = 'STRICT_ALL_TABLES,ONLY_FULL_GROUP_BY';
 ```
 
-### Other Syntax Differences
+### Other syntax differences
 
 ```sql
 -- Auto-increment
@@ -335,28 +325,26 @@ SELECT IF(total > 100, 'high', 'low') FROM orders;
 SELECT CASE WHEN total > 100 THEN 'high' ELSE 'low' END FROM orders;
 ```
 
----
-
 ## 5. Indexes
 
-### Index Types Comparison
+### Index types comparison
 
 | Index Type | MySQL (InnoDB) | PostgreSQL | Notes |
 |------------|---------------|-----------|-------|
-| **B-Tree** | ✅ Default | ✅ Default | Both excellent |
-| **Hash** | ✅ (adaptive, auto) | ✅ (explicit, equality only) | MySQL auto-creates in memory; PG explicit |
-| **Full-Text** | ✅ FULLTEXT index | ✅ GIN on tsvector | PG more powerful, language-aware |
-| **Spatial** | ✅ SPATIAL index (R-tree) | ✅ GiST (PostGIS) | PostGIS vastly more capable |
-| **GIN** | ❌ No | ✅ Arrays, JSONB, full-text | PG unique |
-| **GiST** | ❌ No | ✅ Ranges, geometry, fuzzy | PG unique |
-| **BRIN** | ❌ No | ✅ Time-series, huge sorted tables | PG unique |
-| **Partial index** | ❌ No | ✅ `WHERE` clause on index | PG unique — small focused indexes |
-| **Expression index** | Limited | ✅ Index on `LOWER(col)`, functions | PG more powerful |
-| **Covering index** | ✅ `INCLUDE` (8.0+) | ✅ `INCLUDE` clause | Both support |
-| **Invisible index** | ✅ (MySQL 8.0) | ❌ No | MySQL unique — test without dropping |
-| **Descending index** | ✅ | ✅ | Both support |
+| B-Tree | ✅ Default | ✅ Default | Equivalent |
+| Hash | ✅ (adaptive, auto) | ✅ (explicit, equality only) | MySQL auto-creates in memory; PG explicit |
+| Full-Text | ✅ FULLTEXT index | ✅ GIN on tsvector | PG has stemming, ranking, and per-language dictionaries |
+| Spatial | ✅ SPATIAL index (R-tree) | ✅ GiST (PostGIS) | PostGIS has far more spatial functions and types |
+| GIN | ❌ No | ✅ Arrays, JSONB, full-text | PG unique |
+| GiST | ❌ No | ✅ Ranges, geometry, fuzzy | PG unique |
+| BRIN | ❌ No | ✅ Time-series, huge sorted tables | PG unique |
+| Partial index | ❌ No | ✅ `WHERE` clause on index | PG unique: small focused indexes |
+| Expression index | Limited | ✅ Index on `LOWER(col)`, functions | MySQL 8.0.13+ supports functional key parts; PG has had expression indexes much longer and allows partial ones too |
+| Covering index | ✅ Composite index; every secondary index also carries the PK | ✅ `INCLUDE` clause (PG 11+) or composite index | Both support |
+| Invisible index | ✅ (MySQL 8.0) | ❌ No | MySQL unique: test without dropping |
+| Descending index | ✅ | ✅ | Both support |
 
-### Clustered vs Heap
+### Clustered vs heap
 
 ```
 MySQL InnoDB:
@@ -390,11 +378,9 @@ SELECT * FROM customers WHERE LOWER(email) = 'alice@example.com';
 ALTER TABLE customers ADD INDEX idx_email ((LOWER(email)));  -- MySQL 8.0 functional index
 ```
 
----
+## 6. Transactions & concurrency (MVCC)
 
-## 6. Transactions & Concurrency (MVCC)
-
-### MVCC Implementation
+### MVCC implementation
 
 ```
 Both MySQL InnoDB and PostgreSQL use MVCC (Multi-Version Concurrency Control)
@@ -420,7 +406,7 @@ Key difference:
   PostgreSQL can suffer table bloat on high-UPDATE tables without proper VACUUM
 ```
 
-### Isolation Levels
+### Isolation levels
 
 ```sql
 -- Both support 4 isolation levels, but defaults differ:
@@ -465,7 +451,7 @@ SELECT pg_try_advisory_lock(123456789); -- non-blocking attempt
 SELECT pg_advisory_unlock(123456789);
 ```
 
-### Deadlock Handling
+### Deadlock handling
 
 ```sql
 -- Both detect deadlocks automatically and kill one transaction
@@ -490,16 +476,14 @@ JOIN pg_stat_activity blocking ON kl.pid = blocking.pid
 WHERE NOT bl.granted;
 ```
 
----
+## 7. JSON support
 
-## 7. JSON Support
-
-This is one of PostgreSQL's biggest advantages.
+Both engines store JSON in a parsed binary form. PostgreSQL's advantage is indexing and operators: one GIN index on a `jsonb` column serves containment and key-existence queries on any path, while MySQL indexes one extracted path (or one array) at a time.
 
 ### MySQL JSON
 
 ```sql
--- MySQL: JSON type (validated at insert, stored as text internally)
+-- MySQL: JSON type (validated at insert, stored in a binary format since 5.7)
 CREATE TABLE products (
     id INT AUTO_INCREMENT PRIMARY KEY,
     attributes JSON
@@ -531,7 +515,11 @@ ALTER TABLE products
     ADD COLUMN brand VARCHAR(100) GENERATED ALWAYS AS (attributes->>'$.brand') STORED;
 CREATE INDEX idx_products_brand ON products (brand);
 
--- No direct GIN-style index on arbitrary JSON paths in MySQL
+-- MySQL 8.0.13+ also allows a functional index on the expression directly:
+-- CREATE INDEX idx_brand ON products ((CAST(attributes->>'$.brand' AS CHAR(100))));
+-- MySQL 8.0.17+ multi-valued index for JSON arrays (used by MEMBER OF / JSON_CONTAINS):
+-- CREATE INDEX idx_colors ON products ((CAST(attributes->'$.colors' AS CHAR(32) ARRAY)));
+-- There is no single index covering every path, the way a GIN index does in PostgreSQL
 ```
 
 ### PostgreSQL JSONB
@@ -578,23 +566,21 @@ WHERE id = 1;
 SELECT id, key, value FROM products, LATERAL jsonb_each_text(attributes);
 ```
 
-### JSON Feature Comparison
+### JSON feature comparison
 
 | Feature | MySQL | PostgreSQL |
 |---------|-------|-----------|
 | JSON validation on insert | ✅ | ✅ |
-| Binary storage (faster queries) | ❌ Text-based | ✅ JSONB binary |
-| Direct GIN index on all paths | ❌ | ✅ |
-| Containment operator `@>` | ❌ | ✅ |
-| Key existence operator `?` | ❌ | ✅ |
+| Binary storage | ✅ Binary since 5.7 | ✅ `jsonb` (`json` keeps the raw text) |
+| One index covering all paths | ❌ One path or array per index | ✅ GIN on `jsonb` |
+| Containment | ✅ `JSON_CONTAINS()` function | ✅ `@>` operator, GIN-indexable |
+| Key existence | ✅ `JSON_CONTAINS_PATH()` | ✅ `?`, `?|`, `?&` operators |
 | In-place JSON modification | ✅ JSON_SET | ✅ `\|\|` and `-` operators |
 | Expand to rows | ✅ JSON_TABLE | ✅ jsonb_each, jsonb_array_elements |
 | Path queries | ✅ JSON_PATH (8.0) | ✅ `#>`, `#>>`, jsonb_path_query |
-| Schema validation | ❌ | ✅ via CHECK + jsonb_matches_schema |
+| JSON Schema validation | ✅ `CHECK (JSON_SCHEMA_VALID(...))` (8.0.17+) | ⚠️ Only through an extension such as `pg_jsonschema` |
 
----
-
-## 8. Full-Text Search
+## 8. Full-text search
 
 ```sql
 -- MySQL Full-Text Search
@@ -648,8 +634,6 @@ WHERE search_vector @@ to_tsquery('english', 'laptop <2> apple');
 to_tsvector('french', text_column)
 to_tsvector('german', text_column)
 ```
-
----
 
 ## 9. Partitioning
 
@@ -720,7 +704,7 @@ CREATE TABLE orders_2024 PARTITION OF orders
     PARTITION BY RANGE (customer_id);
 ```
 
-### Partitioning Comparison
+### Partitioning comparison
 
 | Feature | MySQL | PostgreSQL |
 |---------|-------|-----------|
@@ -731,15 +715,13 @@ CREATE TABLE orders_2024 PARTITION OF orders
 | Foreign keys on partitioned tables | ❌ | ✅ (PG 12+) |
 | Attach/detach without full lock | ❌ | ✅ |
 | Default partition | ✅ MAXVALUE | ✅ DEFAULT keyword |
-| Per-partition indexes | ❌ Shared | ✅ Independent |
+| Index scope | Local to each partition; no global indexes, and every unique key must include all partition columns | Local to each partition; no global indexes, and a unique index must include the partition key |
 | Partition pruning | ✅ | ✅ |
 | Online partition management | Limited | ✅ |
 
----
+## 10. Replication & high availability
 
-## 10. Replication & High Availability
-
-### MySQL Replication
+### MySQL replication
 
 ```
 MySQL Replication types:
@@ -775,7 +757,7 @@ GTID (Global Transaction Identifiers):
   gtid_mode = ON (required for Group Replication)
 ```
 
-### PostgreSQL Replication
+### PostgreSQL replication
 
 ```
 PostgreSQL Replication types:
@@ -809,7 +791,7 @@ HA solutions:
   Aurora PG   — PostgreSQL-compatible with shared storage layer
 ```
 
-### Replication Comparison
+### Replication comparison
 
 | Feature | MySQL | PostgreSQL |
 |---------|-------|-----------|
@@ -823,11 +805,9 @@ HA solutions:
 | Automatic failover (built-in) | ✅ InnoDB Cluster | ❌ Needs Patroni/etc. |
 | Selective table replication | ✅ | ✅ Logical replication |
 
----
+## 11. Performance & query optimization
 
-## 11. Performance & Query Optimization
-
-### EXPLAIN Output
+### EXPLAIN output
 
 ```sql
 -- MySQL EXPLAIN
@@ -869,7 +849,7 @@ WHERE o.status = 'completed';
 -- Merge Join        → pre-sorted inputs
 ```
 
-### Query Cache
+### Query cache
 
 ```sql
 -- MySQL had Query Cache (deprecated 5.7, removed 8.0)
@@ -887,7 +867,7 @@ EXECUTE my_query(42);
 -- Plan cached after 5 executions (then uses generic plan)
 ```
 
-### Key Performance Differences
+### Key performance differences
 
 ```sql
 -- MySQL: clustered PK = fast range scans on PK
@@ -918,7 +898,7 @@ SET enable_hashjoin = OFF;     -- force nested loop
 SET work_mem = '256MB';        -- more memory for this sort/hash
 ```
 
-### Parallel Query
+### Parallel query
 
 ```sql
 -- MySQL: limited parallel query support
@@ -934,11 +914,9 @@ EXPLAIN SELECT COUNT(*), SUM(total) FROM orders WHERE status = 'completed';
 -- Shows: Gather node with Workers Launched: 4
 ```
 
----
+## 12. Schema & object model
 
-## 12. Schema & Object Model
-
-### Schema Namespacing
+### Schema namespacing
 
 ```sql
 -- MySQL: "schema" = "database" (they are synonyms)
@@ -970,7 +948,7 @@ JOIN sales.customers c ON o.customer_id = c.id
 JOIN reporting.revenue_summary r ON r.month = DATE_TRUNC('month', o.created_at);
 ```
 
-### Stored Procedures & Functions
+### Stored procedures & functions
 
 ```sql
 -- MySQL stored procedure
@@ -1059,7 +1037,7 @@ CREATE TRIGGER trig_active_orders_insert
     FOR EACH ROW EXECUTE FUNCTION instead_of_insert_active_order();
 ```
 
-### Generated Columns
+### Generated columns
 
 ```sql
 -- MySQL generated columns (5.7+)
@@ -1087,11 +1065,9 @@ CREATE TABLE products (
 -- Use views or functional indexes as alternatives
 ```
 
----
+## 13. Extensions & ecosystem
 
-## 13. Extensions & Ecosystem
-
-### PostgreSQL Extensions (No MySQL Equivalent)
+### PostgreSQL extensions (no MySQL equivalent)
 
 ```sql
 -- PostGIS — geospatial queries (industry standard for GIS)
@@ -1132,7 +1108,7 @@ ORDER BY total_exec_time DESC LIMIT 20;
 -- Others: hstore, ltree, citext, tablefunc, pg_cron, pg_partman, pgroonga
 ```
 
-### MySQL Ecosystem
+### MySQL ecosystem
 
 ```
 MySQL:
@@ -1155,8 +1131,6 @@ PostgreSQL:
   - Amazon Aurora PostgreSQL — cloud-native fork
   - Google AlloyDB — PostgreSQL-compatible with columnar engine
 ```
-
----
 
 ## 14. Security
 
@@ -1196,7 +1170,7 @@ GRANT SELECT ON ALL TABLES IN SCHEMA public TO analyst;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO analyst;
 ```
 
-### Row-Level Security
+### Row-level security
 
 ```sql
 -- MySQL: No native row-level security
@@ -1221,7 +1195,7 @@ ALTER TABLE orders FORCE ROW LEVEL SECURITY;  -- even table owner respects RLS
 CREATE ROLE admin_role BYPASSRLS;
 ```
 
-### Column-Level Permissions
+### Column-level permissions
 
 ```sql
 -- MySQL: column-level GRANT
@@ -1242,9 +1216,7 @@ FROM customers;
 GRANT SELECT ON customers_masked TO analyst;
 ```
 
----
-
-## 15. Operational Differences
+## 15. Operational differences
 
 ### Monitoring
 
@@ -1332,9 +1304,7 @@ archive_command = 'cp %p /wal_archive/%f'
 -- mysqlbinlog --start-datetime="2024-01-15 10:00:00" binlog.000001 | mysql
 ```
 
----
-
-## 16. When to Choose Which
+## 16. When to choose which
 
 ### Choose MySQL when:
 
@@ -1368,7 +1338,7 @@ archive_command = 'cp %p /wal_archive/%f'
 ✅ Financial / audit systems (write-once, immutable records)
 ```
 
-### Decision Matrix
+### Decision matrix
 
 | Use Case | MySQL | PostgreSQL |
 |----------|-------|-----------|
@@ -1386,11 +1356,9 @@ archive_command = 'cp %p /wal_archive/%f'
 | Maximum scalability (sharding) | ✅ Vitess | ✅ Citus |
 | Serverless | ✅ PlanetScale | ✅ Neon |
 
----
+## 17. Migration guide: MySQL → PostgreSQL
 
-## 17. Migration Guide: MySQL → PostgreSQL
-
-### Step 1 — Schema Conversion
+### Step 1: Schema conversion
 
 ```sql
 -- AUTO_INCREMENT → SERIAL or IDENTITY
@@ -1435,7 +1403,7 @@ status VARCHAR(20) CHECK (status IN ('pending','completed','cancelled'))
 -- PostgreSQL does not — must be NULL or a real date
 ```
 
-### Step 2 — SQL Syntax Changes
+### Step 2: SQL syntax changes
 
 ```sql
 -- Backticks → double quotes (or no quotes for lowercase identifiers)
@@ -1481,7 +1449,7 @@ ON CONFLICT (id) DO UPDATE SET val = EXCLUDED.val;
 -- PG:     \d orders (psql) or use pg_dump -t orders --schema-only
 ```
 
-### Step 3 — Tools for Migration
+### Step 3: Tools for migration
 
 ```
 pgloader — most popular MySQL → PostgreSQL migration tool
@@ -1512,73 +1480,67 @@ Checklist:
   □ Monitor for N+1 queries and missing indexes
 ```
 
----
+## 18. Interview cheat sheet
 
-## 18. Interview Cheat Sheet
-
-### Most Commonly Asked Differences
+### Most commonly asked differences
 
 | Topic | MySQL | PostgreSQL |
 |-------|-------|-----------|
-| **Default isolation level** | REPEATABLE READ | READ COMMITTED |
-| **Storage engine** | Pluggable (InnoDB default) | Single (heap) |
-| **MVCC implementation** | Undo log | In-heap versioning |
-| **Dead tuples** | Auto-purged by purge thread | Requires VACUUM |
-| **Clustered index** | Yes (PK = clustered) | No (heap always) |
-| **JSONB** | No (JSON only) | Yes (binary, indexed) |
-| **Arrays** | No | Yes (any type) |
-| **Row-Level Security** | No | Yes (native) |
-| **Full-Text Search** | FULLTEXT index | tsvector + GIN |
-| **Extensions** | Limited | Rich ecosystem |
-| **Connection model** | Thread-per-connection | Process-per-connection |
-| **Case sensitivity** | Insensitive by default | Sensitive by default |
-| **Schemas** | Schema = Database | Namespace within DB |
-| **Partial indexes** | No | Yes |
-| **Writable CTEs** | No | Yes (DML in CTE) |
-| **TIMESTAMPTZ** | No (use DATETIME) | Yes (always use this) |
-| **Boolean type** | TINYINT(1) | Native BOOLEAN |
-| **UPSERT syntax** | ON DUPLICATE KEY UPDATE | ON CONFLICT DO UPDATE |
-| **Group By strictness** | Loose (non-standard) | Strict (SQL standard) |
-| **`\|\|` operator** | OR (!) | String concatenation |
+| Default isolation level | REPEATABLE READ | READ COMMITTED |
+| Storage engine | Pluggable (InnoDB default) | Single (heap) |
+| MVCC implementation | Undo log | In-heap versioning |
+| Dead tuples | Auto-purged by purge thread | Requires VACUUM |
+| Clustered index | Yes (PK = clustered) | No (heap always) |
+| JSON indexing | One extracted path or array per index | GIN on `jsonb` covers all paths |
+| Arrays | No | Yes (any type) |
+| Row-Level Security | No | Yes (native) |
+| Full-Text Search | FULLTEXT index | tsvector + GIN |
+| Extensions | Limited | Rich ecosystem |
+| Connection model | Thread-per-connection | Process-per-connection |
+| Case sensitivity | Insensitive by default | Sensitive by default |
+| Schemas | Schema = Database | Namespace within DB |
+| Partial indexes | No | Yes |
+| Writable CTEs | No | Yes (DML in CTE) |
+| TIMESTAMPTZ | No (use DATETIME) | Yes (always use this) |
+| Boolean type | TINYINT(1) | Native BOOLEAN |
+| UPSERT syntax | ON DUPLICATE KEY UPDATE | ON CONFLICT DO UPDATE |
+| Group By strictness | Strict by default since 5.7 (`ONLY_FULL_GROUP_BY`); loose if that mode is turned off | Strict (SQL standard) |
+| `\|\|` operator | OR (!) | String concatenation |
 
-### Key Interview Answers
+### Key interview answers
 
-**Q: When would you use MySQL over PostgreSQL for a data engineering project?**
+Q: When would you use MySQL over PostgreSQL for a data engineering project?
 > Rarely. PostgreSQL is almost always the better choice for DE work because of JSONB, logical replication (Debezium), window functions, CTEs with DML, and better analytics support. MySQL is better when: you're forced by existing infrastructure, need PlanetScale/Vitess for massive sharding, or the team has deep MySQL expertise.
 
-**Q: What is MVCC and how do MySQL and PostgreSQL implement it differently?**
-> MVCC allows concurrent reads and writes without blocking. MySQL stores old row versions in a separate **undo log** — a background purge thread cleans them up. PostgreSQL stores all row versions **in the heap itself** — old versions become "dead tuples" that VACUUM reclaims. The PostgreSQL approach can cause table bloat on high-UPDATE tables but gives simpler consistency semantics.
+Q: What is MVCC and how do MySQL and PostgreSQL implement it differently?
+> MVCC lets readers see a consistent snapshot without blocking writers. InnoDB updates the row in place and keeps the previous versions in the undo log; readers that need an older version rebuild it from there, and a background purge thread discards undo records once no transaction needs them. PostgreSQL writes a new row version into the heap and leaves the old one as a dead tuple for VACUUM to reclaim. PostgreSQL's rollback is instant and needs no undo, but update-heavy tables bloat without healthy autovacuum. InnoDB keeps tables compact, but a long-running transaction stops purge, so the undo history (history list length) grows and reads slow down.
 
-**Q: Why does PostgreSQL require VACUUM but MySQL doesn't?**
-> Because of MVCC implementation differences. PostgreSQL stores dead row versions in the heap — VACUUM walks the heap and marks dead tuples as reusable. MySQL's InnoDB stores old versions in the undo log, which a background purge thread automatically cleans up. Neither approach is strictly better; PostgreSQL's approach enables simpler visibility logic but requires explicit maintenance.
+Q: Why does PostgreSQL require VACUUM but MySQL doesn't?
+> PostgreSQL leaves dead row versions in the table itself, so something has to walk the heap and mark that space reusable; that is VACUUM, usually run by autovacuum. VACUUM also freezes old transaction IDs, which prevents transaction-ID wraparound. InnoDB keeps old versions in the undo log instead, and its purge thread cleans them up in the background. MySQL still needs maintenance, just different maintenance: watch the history list length and kill long-running transactions.
 
-**Q: What is the difference between JSONB and MySQL's JSON type?**
-> MySQL's JSON is stored as validated text — queries must parse it on every access. PostgreSQL's JSONB stores JSON in a decomposed binary format — faster queries, supports all operators (`@>`, `?`, `#>`), and can be indexed with GIN (a single index covers ALL paths in the document). JSONB is significantly more capable for data engineering use cases.
+Q: What is the difference between JSONB and MySQL's JSON type?
+> Both store parsed binary JSON (MySQL since 5.7), so neither re-parses text on every read. The difference is querying and indexing. `jsonb` has operators (`@>`, `?`, `#>>`, `jsonb_path_query`) and one GIN index serves containment and key-existence queries on every path. MySQL uses functions (`JSON_CONTAINS`, `JSON_EXTRACT`) and indexes one extracted path per index, through a generated column, a functional index, or a multi-valued index for arrays. Note that PostgreSQL's plain `json` type keeps the original text and has no GIN support.
 
----
-
-## ⚠️ Common Pitfalls
+## Common pitfalls
 
 | Pitfall | MySQL Behaviour | PostgreSQL Behaviour | Fix |
 |---------|----------------|---------------------|-----|
 | `\|\|` operator | Logical OR | String concatenation | Use `CONCAT()` in both, or `+` for numbers |
 | Case-sensitive string match | Returns insensitive results | Returns case-sensitive results | Use `ILIKE` or `LOWER()` in PG |
-| `GROUP BY` without aggregating all columns | Silently returns random values | ERROR | Add all non-aggregated columns to GROUP BY |
+| `GROUP BY` without aggregating all columns | ERROR by default; returns an arbitrary value from the group if `ONLY_FULL_GROUP_BY` is off (common on old servers) | ERROR | Add all non-aggregated columns to GROUP BY, or use `ANY_VALUE()` in MySQL |
 | `DATETIME` vs `TIMESTAMPTZ` | No TZ conversion | Always stores UTC | Use `TIMESTAMPTZ` in PG always |
 | `0000-00-00` date | Valid (zero date) | ERROR | Migrate to NULL or real dates |
-| `AUTO_INCREMENT` gaps after rollback | Gaps possible (normal) | SERIAL/SEQUENCE gaps (normal) | Both — gaps are expected, design around them |
+| `AUTO_INCREMENT` gaps after rollback | Gaps possible (normal) | SERIAL/SEQUENCE gaps (normal) | Both: gaps are expected, design around them |
 | Boolean | 0/1 from TINYINT(1) | TRUE/FALSE | Update application code |
 | Connection exhaustion | Less severe (threads) | Severe (processes ~5-10MB each) | Use PgBouncer for PG |
 | Dead tuple bloat | Auto-managed | Requires VACUUM | Configure autovacuum properly |
 
----
+## Key links
 
-## 🔗 Key Links
-
-- [PostgreSQL vs MySQL — official feature comparison](https://www.postgresql.org/about/)
-- [pgloader — MySQL to PostgreSQL migration](https://pgloader.io/)
+- [PostgreSQL vs MySQL: official feature comparison](https://www.postgresql.org/about/)
+- [pgloader: MySQL to PostgreSQL migration](https://pgloader.io/)
 - [MySQL 8.0 Release Notes](https://dev.mysql.com/doc/relnotes/mysql/8.0/en/)
 - [PostgreSQL Release Notes](https://www.postgresql.org/docs/release/)
-- [use-the-index-luke.com](https://use-the-index-luke.com/) — covers both MySQL and PostgreSQL
-- [Percona Blog](https://www.percona.com/blog/) — deep MySQL/PostgreSQL operational posts
-- [pganalyze Blog](https://pganalyze.com/blog) — PostgreSQL performance posts
+- [use-the-index-luke.com](https://use-the-index-luke.com/): covers both MySQL and PostgreSQL
+- [Percona Blog](https://www.percona.com/blog/): deep MySQL/PostgreSQL operational posts
+- [pganalyze Blog](https://pganalyze.com/blog): PostgreSQL performance posts

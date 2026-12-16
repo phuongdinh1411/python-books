@@ -1,59 +1,43 @@
 # Databricks (Delta Lake) vs Apache Iceberg
-## Comprehensive Comparison Guide
 
----
+## In 60 seconds
 
-## ⚡ In 60 Seconds
+Delta Lake and Apache Iceberg are both open table formats: they add ACID transactions, time travel, and schema evolution on top of Parquet files in object storage. They differ in governance and engine support. Delta Lake has its deepest tooling on Databricks. Iceberg was designed as an open spec that many engines implement, and Spark, Flink, Trino, Snowflake, BigQuery, and Athena all support it.
 
-**Mental model:** both Delta Lake and Apache Iceberg are *open table formats* — they add ACID transactions, time travel, and schema evolution on top of Parquet files in object storage. The difference is in governance and engine support: Delta Lake is Databricks-native (deepest tooling on Databricks), while Iceberg is engine-agnostic by design (equal first-class support on Spark, Flink, Trino, Snowflake, BigQuery, Athena).
-
-**Key decisions:**
+Key decisions:
 - Databricks-first shop → Delta Lake (Photon, Unity Catalog, DLT)
 - Multi-cloud / multi-engine / AWS-native → Iceberg (Athena, EMR, Glue native; vendor-neutral)
-- Need partition evolution or hidden partitioning → Iceberg wins clearly
-- Spark Structured Streaming → both work; Delta has slightly more mature checkpointing
+- Need partition evolution or hidden partitioning → Iceberg
+- Spark Structured Streaming → both work; Delta's streaming source and sink have been in production longer
 
-**Say this in an interview:** *"Both solve the same problem — ACID + time travel on object storage. I choose based on engine lock-in: Delta if the team is Databricks-committed, Iceberg if we need portability or already use Athena / Trino."*
+Say this in an interview: *"Both solve the same problem: ACID + time travel on object storage. I choose based on engine lock-in: Delta if the team is Databricks-committed, Iceberg if we need portability or already use Athena / Trino."*
 
----
-
-## 🚫 Do Not Confuse
+## Do not confuse
 
 | Pair | Distinction |
 |------|------------|
-| **Delta Lake (format) vs Databricks (platform)** | Delta Lake is the open table format; Databricks is the commercial platform. You can use Delta Lake outside Databricks and Iceberg *on* Databricks. |
-| **Copy-on-write vs merge-on-read** | CoW rewrites data files on every update — fast reads, slow writes. MoR writes delete files and merges at read time — fast writes, slower reads until compaction. |
-| **Time travel vs CDC** | Time travel queries an old snapshot (read-only). Change Data Feed / CDC streams what actually changed row-by-row between snapshots. |
-| **Iceberg partition evolution vs schema evolution** | Partition evolution changes *how data is physically organised* without rewriting files. Schema evolution changes *column definitions*. Both are non-destructive in Iceberg. |
-| **Nessie vs a catalog** | Nessie *is* a catalog implementation — but adds Git-like branching across many tables. It sits above storage, not beside it. |
-| **`OPTIMIZE` / `VACUUM` vs compaction** | Delta's `OPTIMIZE` merges small files; `VACUUM` removes old files past the retention window. Iceberg's compaction (`rewrite_data_files`) does both. |
+| Delta Lake (format) vs Databricks (platform) | Delta Lake is the open table format; Databricks is the commercial platform. You can use Delta Lake outside Databricks and Iceberg *on* Databricks. |
+| Copy-on-write vs merge-on-read | CoW rewrites data files on every update: fast reads, slow writes. MoR writes delete files (Iceberg) or deletion vectors (Delta) and merges them at read time: fast writes, slower reads until compaction. |
+| Time travel vs CDC | Time travel queries an old snapshot (read-only). Change Data Feed / CDC streams what actually changed row-by-row between snapshots. |
+| Iceberg partition evolution vs schema evolution | Partition evolution changes *how data is physically organised* without rewriting files. Schema evolution changes *column definitions*. Both are non-destructive in Iceberg. |
+| Nessie vs a catalog | Nessie is a catalog implementation that adds Git-like branches and tags across many tables. |
+| Delta vs Iceberg maintenance | Delta: `OPTIMIZE` merges small files and `VACUUM` deletes unreferenced files older than the retention window. Iceberg: `rewrite_data_files` merges small files, `expire_snapshots` drops old snapshots and the files only they referenced, and `remove_orphan_files` cleans up files no snapshot ever committed. |
 
----
+> The comparison works at two levels: the table formats (Delta Lake, created by Databricks, vs Apache Iceberg, created at Netflix) and the platforms around them (Databricks vs the open Iceberg ecosystem of Spark, Flink, Trino, Snowflake, and others). Keep them apart in an interview, because you can run Iceberg on Databricks and Delta Lake without Databricks.
 
-> **What this guide covers:**
-> This compares two things at two levels:
-> 1. **Table formats:** Delta Lake (Databricks' open format) vs Apache Iceberg (Netflix/Apple origin)
-> 2. **Platforms/Ecosystems:** Databricks (commercial platform) vs the open Iceberg ecosystem (Spark, Flink, Trino, Snowflake, etc.)
->
-> Understanding both levels is critical — you can use **Iceberg on Databricks**, and **Delta Lake outside of Databricks**.
-
----
-
-## 📚 Free Resources
+## Free resources
 
 | Resource | Type | Link |
 |----------|------|------|
-| Delta Lake Official Docs | 📄 Docs | https://docs.delta.io/ |
-| Apache Iceberg Official Docs | 📄 Docs | https://iceberg.apache.org/docs/latest/ |
-| Databricks Documentation | 📄 Docs | https://docs.databricks.com/ |
-| Iceberg vs Delta Lake — Databricks Blog | 📄 Article | https://www.databricks.com/blog/delta-lake-vs-apache-iceberg |
-| Apache Iceberg — The Definitive Guide (free PDF) | 📖 Book | https://iceberg.apache.org/docs/latest/books/ |
-| Dremio: Open Table Format Comparison | 📄 Article | https://www.dremio.com/blog/open-table-formats-delta-lake-iceberg-and-hudi/ |
-| Learning Spark 2nd Ed (Databricks — free) | 📖 Book | https://www.databricks.com/resources/ebook/learning-spark-lightning-fast-data-analytics |
+| Delta Lake Official Docs | Docs | https://docs.delta.io/ |
+| Apache Iceberg Official Docs | Docs | https://iceberg.apache.org/docs/latest/ |
+| Databricks Documentation | Docs | https://docs.databricks.com/ |
+| Databricks blog: Delta Lake vs Apache Iceberg | Article | https://www.databricks.com/blog/delta-lake-vs-apache-iceberg |
+| Apache Iceberg: The Definitive Guide (free PDF) | Book | https://iceberg.apache.org/docs/latest/books/ |
+| Dremio: Open Table Format Comparison | Article | https://www.dremio.com/blog/open-table-formats-delta-lake-iceberg-and-hudi/ |
+| Learning Spark, 2nd edition (free from Databricks) | Book | https://www.databricks.com/resources/ebook/learning-spark-lightning-fast-data-analytics |
 
----
-
-## 1. The 30-Second Summary
+## 1. The 30-second summary
 
 ```
 Delta Lake:
@@ -77,11 +61,9 @@ When to choose:
   Streaming-heavy        → Both are good; Delta Lake slightly ahead for Spark Streaming
 ```
 
----
+## 2. Architecture deep dive
 
-## 2. Architecture Deep Dive
-
-### 2.1 Delta Lake Internals
+### 2.1 Delta Lake internals
 
 ```
 table_path/
@@ -109,7 +91,7 @@ Key properties:
   - Z-ORDER: co-locate related data for multi-column skipping
 ```
 
-### 2.2 Apache Iceberg Internals
+### 2.2 Apache Iceberg internals
 
 ```
 table_path/
@@ -140,7 +122,7 @@ Key properties:
   - Catalog abstraction: Hive Metastore, Glue, Nessie, REST, JDBC
 ```
 
-### 2.3 Metadata Architecture Comparison
+### 2.3 Metadata architecture comparison
 
 | Aspect | Delta Lake | Apache Iceberg |
 |--------|-----------|----------------|
@@ -152,9 +134,7 @@ Key properties:
 | Small file stats | Per-file in log | Per-file in manifest |
 | Checkpoint/compaction | Auto every 10 commits | Manual manifest rewrite |
 
----
-
-## 3. ACID Transactions
+## 3. ACID transactions
 
 Both Delta Lake and Iceberg provide full ACID guarantees, but through different mechanisms.
 
@@ -247,13 +227,11 @@ spark.sql("DELETE FROM prod.db.orders WHERE id = 12345")
 # → Writes a small equality-delete file (no data file rewrite!)
 ```
 
----
+## 4. Schema evolution
 
-## 4. Schema Evolution
+Iceberg tracks every column by an internal ID rather than by name, which is why renames, drops, and reorders are safe without rewriting files.
 
-This is one of Iceberg's strongest differentiators.
-
-### 4.1 Delta Lake Schema Evolution
+### 4.1 Delta Lake schema evolution
 
 ```python
 # Option 1: mergeSchema — adds new columns
@@ -282,7 +260,7 @@ spark.sql("ALTER TABLE delta.`/data/lake/orders` DROP COLUMN old_column")
 # ✅ Can rename columns (Delta Lake 2.0+)
 ```
 
-### 4.2 Apache Iceberg Schema Evolution
+### 4.2 Apache Iceberg schema evolution
 
 ```python
 # Iceberg tracks column IDs, not names — column renames are truly safe
@@ -307,7 +285,7 @@ spark.sql("ALTER TABLE prod.db.orders ALTER COLUMN discount AFTER total_amount")
 # Old files still readable — Iceberg maps by ID, not name!
 ```
 
-### 4.3 Schema Evolution Comparison
+### 4.3 Schema evolution comparison
 
 | Feature | Delta Lake | Apache Iceberg |
 |---------|-----------|----------------|
@@ -320,13 +298,11 @@ spark.sql("ALTER TABLE prod.db.orders ALTER COLUMN discount AFTER total_amount")
 | Old files after rename | ✅ (column mapping) | ✅ (column ID mapping) |
 | Struct field evolution | ✅ (limited) | ✅ (full) |
 
----
+## 5. Partitioning: Iceberg's biggest win
 
-## 5. Partitioning — Iceberg's Biggest Win
+Iceberg's hidden partitioning and partition evolution are the largest functional gap between the two formats. Delta's closest equivalents are generated partition columns and, on Delta 3.1+, liquid clustering.
 
-This is where Iceberg clearly leads.
-
-### 5.1 Delta Lake Partitioning
+### 5.1 Delta Lake partitioning
 
 ```python
 # Delta Lake: physical partitioning — partition columns visible in directory names
@@ -355,7 +331,7 @@ spark.sql("""
 # Users must know the partition scheme to query efficiently
 ```
 
-### 5.2 Apache Iceberg Partitioning
+### 5.2 Apache Iceberg partitioning
 
 ```python
 # Iceberg: HIDDEN partitioning — users query on real columns
@@ -401,23 +377,21 @@ spark.sql("""
 # identity(col)  → standard value partitioning
 ```
 
-### 5.3 Partitioning Comparison
+### 5.3 Partitioning comparison
 
 | Feature | Delta Lake | Apache Iceberg |
 |---------|-----------|----------------|
 | Hidden partitioning | ❌ Manual spec required | ✅ Automatic predicate pushdown |
 | Partition evolution | ❌ Full rewrite | ✅ Zero-copy, old data intact |
 | Partition transforms | ❌ Manual (must compute year/month) | ✅ Built-in (months, days, hours, bucket) |
-| Mixed-partition reads | ❌ Tricky | ✅ Seamless |
+| Mixed-partition reads | ❌ Not applicable (one spec per table) | ✅ Old and new specs in one scan |
 | Auto partition pruning | ✅ (if spec matches) | ✅ (always) |
 
----
-
-## 6. Time Travel
+## 6. Time travel
 
 Both support time travel, with slightly different syntax.
 
-### 6.1 Delta Lake Time Travel
+### 6.1 Delta Lake time travel
 
 ```python
 # By version
@@ -443,7 +417,7 @@ dt.restoreToTimestamp("2024-01-01 00:00:00")
 dt.vacuum(retentionHours=168)
 ```
 
-### 6.2 Iceberg Time Travel
+### 6.2 Iceberg time travel
 
 ```python
 # By snapshot ID
@@ -485,11 +459,9 @@ spark.sql("""
 """)
 ```
 
----
+## 7. Performance optimization
 
-## 7. Performance Optimization
-
-### 7.1 Delta Lake Performance Features
+### 7.1 Delta Lake performance features
 
 ```python
 # Z-ORDER: co-locate related data for multi-column queries
@@ -520,7 +492,7 @@ dt = DeltaTable.forPath(spark, "/data/lake/orders")
 dt.detail().show()
 ```
 
-### 7.2 Iceberg Performance Features
+### 7.2 Iceberg performance features
 
 ```python
 # File compaction (bin-pack: combine small files)
@@ -562,7 +534,7 @@ spark.sql("SELECT * FROM prod.db.orders.files").select(
 ).show()
 ```
 
-### 7.3 Performance Comparison
+### 7.3 Performance comparison
 
 | Feature | Delta Lake | Apache Iceberg |
 |---------|-----------|----------------|
@@ -571,15 +543,13 @@ spark.sql("SELECT * FROM prod.db.orders.files").select(
 | Bloom filters | ✅ (2.0+) | ✅ |
 | Column statistics | ✅ Auto | ✅ Auto |
 | Manifest compaction | ✅ Checkpoint | ✅ `rewrite_manifests` |
-| Photon engine (10x) | ✅ Databricks only | ❌ |
+| Photon engine | ✅ Databricks only | ❌ |
 | Predictive I/O | ✅ Databricks only | ❌ |
-| Liquid Clustering | ✅ Databricks only | ❌ (use sort) |
+| Liquid Clustering | ✅ Open source since Delta 3.1; most mature on Databricks | ❌ (use sort order) |
 
----
+## 8. Multi-engine support
 
-## 8. Multi-Engine Support (Critical Decision Factor)
-
-### 8.1 Delta Lake Engine Support
+### 8.1 Delta Lake engine support
 
 ```
 ✅  PySpark (Spark)       — native, best performance
@@ -612,7 +582,7 @@ import duckdb
 duckdb.sql("SELECT * FROM delta_scan('/data/lake/orders/')")
 ```
 
-### 8.2 Iceberg Engine Support
+### 8.2 Iceberg engine support
 
 ```
 ✅  PySpark (Spark)       — native, full support
@@ -668,11 +638,9 @@ duckdb.sql("INSTALL iceberg; LOAD iceberg;")
 duckdb.sql("SELECT * FROM iceberg_scan('s3://bucket/iceberg/orders')")
 ```
 
----
+## 9. Catalog integration
 
-## 9. Catalog Integration
-
-### 9.1 Delta Lake Catalogs
+### 9.1 Delta Lake catalogs
 
 ```python
 # 1. Path-based (simplest, no catalog needed)
@@ -699,7 +667,7 @@ spark.sql("""
 # (Databricks proprietary)
 ```
 
-### 9.2 Iceberg Catalogs
+### 9.2 Iceberg catalogs
 
 ```python
 # Iceberg REQUIRES a catalog for full functionality
@@ -745,7 +713,7 @@ spark.conf.set("spark.sql.catalog.jdbc_prod.uri",
                "jdbc:postgresql://localhost:5432/iceberg_catalog")
 ```
 
-### 9.3 Catalog Comparison
+### 9.3 Catalog comparison
 
 | Catalog | Delta Lake | Apache Iceberg |
 |---------|-----------|----------------|
@@ -758,11 +726,9 @@ spark.conf.set("spark.sql.catalog.jdbc_prod.uri",
 | Snowflake Open Catalog | ❌ | ✅ |
 | REST Catalog (universal) | ❌ | ✅ |
 
----
+## 10. Streaming support
 
-## 10. Streaming Support
-
-### 10.1 Delta Lake Streaming
+### 10.1 Delta Lake streaming
 
 ```python
 # Delta Lake + Spark Structured Streaming: excellent integration
@@ -794,7 +760,7 @@ changes = spark.readStream \
 # Returns: _change_type (insert/update_preimage/update_postimage/delete), _commit_version
 ```
 
-### 10.2 Iceberg Streaming
+### 10.2 Iceberg streaming
 
 ```python
 # Iceberg + Flink: best-in-class streaming integration
@@ -828,19 +794,17 @@ query = spark.readStream \
     .toTable("prod.ecommerce.orders_silver")
 ```
 
-### 10.3 Streaming Comparison
+### 10.3 Streaming comparison
 
 | Feature | Delta Lake | Apache Iceberg |
 |---------|-----------|----------------|
-| Spark Structured Streaming | ✅ Excellent | ✅ Good |
-| Apache Flink | ✅ Good | ✅ **Best-in-class** |
+| Spark Structured Streaming | ✅ Most mature | ✅ Good |
+| Apache Flink | ✅ Good | ✅ Most mature |
 | Change Data Feed / CDC | ✅ Native | ✅ (Incremental scans) |
 | Exactly-once writes | ✅ | ✅ |
 | Streaming source (read) | ✅ | ✅ |
 
----
-
-## 11. Concurrency & Multi-Writer Support
+## 11. Concurrency & multi-writer support
 
 ```
 Scenario: 10 writers concurrently writing to the same table.
@@ -862,11 +826,9 @@ Key difference:
   Iceberg:    each writer creates independent snapshot; catalog serializes commits
 ```
 
----
+## 12. Databricks platform vs open ecosystem
 
-## 12. Databricks Platform vs Open Ecosystem
-
-### 12.1 Databricks (Commercial Platform)
+### 12.1 Databricks (commercial platform)
 
 ```
 What Databricks adds on top of Delta Lake:
@@ -896,7 +858,7 @@ What Databricks adds on top of Delta Lake:
 └────────────────────────────────────────────────────────┘
 ```
 
-### 12.2 Databricks-Specific Features (Not Available Elsewhere)
+### 12.2 Databricks-specific features (not available elsewhere)
 
 ```python
 # 1. Liquid Clustering (replaces ZORDER — smarter, online)
@@ -943,7 +905,7 @@ spark.sql("""
 """)
 ```
 
-### 12.3 Open Iceberg Ecosystem
+### 12.3 Open Iceberg ecosystem
 
 ```python
 # Iceberg equivalent: open, works everywhere
@@ -969,47 +931,41 @@ spark.sql("ALTER TABLE nessie.db.orders REPLACE PARTITION FIELD months(ts) WITH 
 client.merge("feature/new-partitioning", "main")
 ```
 
----
-
-## 13. Cloud Provider Native Support
+## 13. Cloud provider native support
 
 | Cloud | Delta Lake | Apache Iceberg |
 |-------|-----------|----------------|
-| **AWS** | Via Spark on EMR, Glue | ✅ Athena (native), EMR, Glue native, Lake Formation |
-| **Azure** | ✅ Azure Databricks, Synapse | Synapse (limited), Fabric |
-| **GCP** | Via Dataproc | ✅ BigQuery native Iceberg tables (GA) |
-| **Snowflake** | ❌ No native support | ✅ Native Iceberg tables (GA) |
-| **Databricks** | ✅ Native (home turf) | ✅ Also supported on Databricks |
+| AWS | Via Spark on EMR, Glue | ✅ Athena (native), EMR, Glue native, Lake Formation |
+| Azure | ✅ Azure Databricks, Synapse | Synapse (limited), Fabric |
+| GCP | Via Dataproc | ✅ BigQuery native Iceberg tables (GA) |
+| Snowflake | ❌ No native support | ✅ Native Iceberg tables (GA) |
+| Databricks | ✅ Native (home turf) | ✅ Also supported on Databricks |
 
----
-
-## 14. Full Side-by-Side Decision Matrix
+## 14. Full side-by-side decision matrix
 
 | Dimension | Delta Lake | Apache Iceberg | Winner |
 |-----------|-----------|----------------|--------|
-| **Databricks ecosystem** | ✅ Native | ✅ Supported | Delta (deeper integration) |
-| **Multi-engine writes** | ⚠️ Primarily Spark | ✅ Designed for it | Iceberg |
-| **Snowflake / BigQuery / Athena** | ❌ | ✅ Native | Iceberg |
-| **Partition evolution** | ❌ Full rewrite | ✅ Zero-copy | Iceberg |
-| **Hidden partitioning** | ❌ | ✅ | Iceberg |
-| **Schema evolution** | ✅ Good | ✅ Better (column IDs) | Iceberg |
-| **Time travel** | ✅ | ✅ | Tie |
-| **Flink streaming** | ✅ Good | ✅ Best-in-class | Iceberg |
-| **Spark streaming** | ✅ Best-in-class | ✅ Good | Delta |
-| **Change Data Feed** | ✅ Native | ✅ (Incremental scans) | Delta |
-| **Catalog options** | Limited | ✅ 6+ catalogs | Iceberg |
-| **Git-like branching** | ❌ | ✅ (Nessie) | Iceberg |
-| **Python without Spark** | ✅ delta-rs | ✅ PyIceberg | Tie |
-| **DuckDB integration** | ✅ delta_scan() | ✅ iceberg_scan() | Tie |
-| **Governance / ACL** | ✅ Unity Catalog | ✅ Polaris, Gravitino | Tie |
-| **Performance on Databricks** | ✅ Photon + Liquid | Good | Delta |
-| **Vendor lock-in** | ⚠️ Databricks-centric | ✅ Truly vendor-neutral | Iceberg |
-| **Community size** | Large (Databricks) | Large (Apache) | Tie |
-| **AWS-first architecture** | Workarounds needed | ✅ Native everywhere | Iceberg |
+| Databricks ecosystem | ✅ Native | ✅ Supported | Delta (deeper integration) |
+| Multi-engine writes | ⚠️ Primarily Spark | ✅ Designed for it | Iceberg |
+| Snowflake / BigQuery / Athena | ❌ | ✅ Native | Iceberg |
+| Partition evolution | ❌ Full rewrite | ✅ Zero-copy | Iceberg |
+| Hidden partitioning | ❌ | ✅ | Iceberg |
+| Schema evolution | ✅ Good | ✅ Better (column IDs) | Iceberg |
+| Time travel | ✅ | ✅ | Tie |
+| Flink streaming | ✅ Good | ✅ Most mature | Iceberg |
+| Spark streaming | ✅ Most mature | ✅ Good | Delta |
+| Change Data Feed | ✅ Native | ✅ (Incremental scans) | Delta |
+| Catalog options | Limited | ✅ 6+ catalogs | Iceberg |
+| Git-like branching | ❌ | ✅ (Nessie) | Iceberg |
+| Python without Spark | ✅ delta-rs | ✅ PyIceberg | Tie |
+| DuckDB integration | ✅ delta_scan() | ✅ iceberg_scan() | Tie |
+| Governance / ACL | ✅ Unity Catalog | ✅ Polaris, Gravitino | Tie |
+| Performance on Databricks | ✅ Photon + Liquid | Good | Delta |
+| Vendor lock-in | ⚠️ Databricks-centric | ✅ Vendor-neutral spec | Iceberg |
+| Community size | Large (Databricks) | Large (Apache) | Tie |
+| AWS-first architecture | Workarounds needed | ✅ Native everywhere | Iceberg |
 
----
-
-## 15. When to Choose What
+## 15. When to choose what
 
 ```
 Choose DELTA LAKE if:
@@ -1038,11 +994,9 @@ You DON'T need to choose — use BOTH if:
   ✅ Use UniForm (Delta Lake 3.0): write Delta, also readable as Iceberg
 ```
 
----
+## 16. UniForm: Delta + Iceberg interoperability
 
-## 16. UniForm — Delta + Iceberg Interoperability
-
-Delta Lake 3.0 introduced **UniForm**: write once as Delta, read as Iceberg or Hudi.
+Delta Lake 3.0 introduced UniForm: write once as Delta, read as Iceberg or Hudi.
 
 ```python
 # Create a Delta table with UniForm enabled
@@ -1072,11 +1026,9 @@ spark.sql("""
 # → Write Delta on Databricks, consume via Iceberg anywhere
 ```
 
----
+## 17. Practical code: same pipeline in both
 
-## 17. Practical Code: Same Pipeline in Both
-
-### Delta Lake Pipeline
+### Delta Lake pipeline
 
 ```python
 from delta import configure_spark_with_delta_pip
@@ -1114,7 +1066,7 @@ else:
 spark.sql(f"OPTIMIZE delta.`{SILVER}` ZORDER BY (customer_id, created_at)")
 ```
 
-### Apache Iceberg Pipeline
+### Apache Iceberg pipeline
 
 ```python
 from pyspark.sql import SparkSession, functions as F
@@ -1157,9 +1109,7 @@ spark.sql("""
 """)
 ```
 
----
-
-## 18. Quick Reference Cheat Sheet
+## 18. Quick reference cheat sheet
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
@@ -1186,13 +1136,11 @@ spark.sql("""
 └──────────────────────┴───────────────────┴───────────────────────┘
 ```
 
----
+## 19. Apache Hudi: the third table format
 
-## 19. Apache Hudi — The Third Table Format
+Apache Hudi (Hadoop Upserts Deletes and Incrementals) is the third major table format. Uber created it in 2016 for high-volume upserts from CDC.
 
-No complete comparison is production-grade without mentioning **Apache Hudi** (Hadoop Upserts Deletes and Incrementals), created at Uber in 2016.
-
-### Hudi Key Concepts
+### Hudi key concepts
 
 ```
 Hudi table types:
@@ -1202,7 +1150,8 @@ Hudi table types:
 
   Merge-On-Read (MOR): writes small delta log files, merges lazily on read
                        → Fast writes, slightly slower reads (compaction needed)
-                       → Unique to Hudi — great for high-frequency CDC
+                       → Hudi's original strength for high-frequency CDC; Iceberg v2
+                         delete files and Delta deletion vectors are later MoR designs
 
 Hudi record key: every record needs a primary key (like a DB table)
 Hudi partition: standard partition-by-column approach (like Delta)
@@ -1241,27 +1190,27 @@ spark.read.format("hudi")     .option("hoodie.datasource.query.type", "increment
 spark.read.format("hudi")     .option("as.of.instant", "20240115120000")     .load("s3://bucket/hudi/orders/")     .show()
 ```
 
-### Three-Way Comparison: Delta Lake vs Iceberg vs Hudi
+### Three-way comparison: Delta Lake vs Iceberg vs Hudi
 
 | Feature | Delta Lake | Apache Iceberg | Apache Hudi |
 |---------|-----------|----------------|-------------|
 | Created by | Databricks | Netflix | Uber |
-| Table types | COW only | COW only | COW + **MOR** |
-| Fast high-freq writes | Moderate | Moderate | **Best** (MOR) |
+| Copy-on-write / merge-on-read | COW, plus MOR via deletion vectors (3.x) | COW, plus MOR via delete files (format v2) | COW + MOR table types |
+| Fast high-freq writes | Moderate | Moderate | Best (MOR) |
 | Partition evolution | ❌ Rewrite | ✅ Zero-copy | ❌ Rewrite |
 | Hidden partitioning | ❌ | ✅ | ❌ |
 | Schema evolution | ✅ Good | ✅ Best | ✅ Good |
 | Time travel | ✅ | ✅ | ✅ |
-| CDC / incremental read | ✅ CDF | ✅ Incremental scan | **✅ Native incremental** |
+| CDC / incremental read | ✅ CDF | ✅ Incremental scan | ✅ Native incremental |
 | Multi-engine support | Moderate | ✅ Best | Moderate |
 | Snowflake native | ❌ | ✅ | ❌ |
-| Compaction needed | No | No | Yes (MOR) |
-| Primary key required | No | No | **Yes** |
+| Compaction needed | `OPTIMIZE` for small files and deletion vectors | `rewrite_data_files` for small files and delete files | Yes, for MOR log files |
+| Primary key required | No | No | Record key traditionally required; optional since 0.14 |
 | AWS Athena native | No | ✅ | Workaround |
-| Flink streaming | Good | **Best** | Good |
+| Flink streaming | Good | Best | Good |
 | Best for | Databricks shops | Multi-engine / cloud | High-freq CDC / Uber-scale |
 
-### When to Choose Hudi
+### When to choose Hudi
 
 ```
 Choose Apache Hudi if:
@@ -1279,11 +1228,9 @@ Do NOT choose Hudi if:
   ❌ You are Databricks-first (Delta is better integrated)
 ```
 
----
+## 20. Apache Paimon
 
-## 20. Apache Paimon (Emerging Format — Worth Knowing)
-
-Apache Paimon (originally Flink Table Store) is designed for **streaming-first** data lakes
+Apache Paimon (originally Flink Table Store) is designed for streaming-first data lakes
 with Flink as the primary write engine.
 
 ```
@@ -1304,7 +1251,7 @@ Not yet production-ready for:
   - Snowflake or BigQuery native reads (not supported)
 ```
 
-### Updated Decision Matrix (All Four Formats)
+### Updated decision matrix (all four formats)
 
 ```
 Choose DELTA LAKE if:   Databricks + Photon + Unity Catalog
@@ -1315,18 +1262,16 @@ Choose PAIMON if:       Flink-native streaming, sub-minute latency
 If in doubt and starting fresh: Apache Iceberg is the safest vendor-neutral choice.
 ```
 
----
+## Exercises
 
-## 🏋️ Exercises
-
-### Exercise 1 — Delta Lake Time Travel Audit
+### Exercise 1: Delta Lake time travel audit
 Create a Delta table, run 5 write operations, then:
 - Query each historical version
 - Compute the diff between version 2 and version 5
 - Restore to version 3 and verify
 - Run VACUUM and confirm older versions are gone
 
-### Exercise 2 — Iceberg Partition Evolution
+### Exercise 2: Iceberg partition evolution
 Create an Iceberg table partitioned by `months(created_at)`.
 Insert 1 year of data. Then:
 - Change partition to `days(created_at)` with `ALTER PARTITION FIELD`
@@ -1334,23 +1279,21 @@ Insert 1 year of data. Then:
 - Verify old data is still readable with the same query
 - Inspect `prod.db.orders.partitions` to see mixed partition specs
 
-### Exercise 3 — Multi-Engine Read
+### Exercise 3: Multi-engine read
 1. Write a table as Delta (with UniForm enabled)
 2. Read it via Spark as Delta
 3. Read it via DuckDB as `delta_scan()`
 4. Read it via PyIceberg
-5. Compare row counts — all three should match
+5. Compare row counts: all three should match
 
-### Exercise 4 — Nessie Branch Workflow
+### Exercise 4: Nessie branch workflow
 1. Set up Project Nessie (via Docker)
 2. Create a production Iceberg table on `main` branch
 3. Create a `dev` branch, run a schema change + data migration
 4. Validate on `dev` branch without affecting `main`
 5. Merge `dev` into `main`
 
----
-
-## ✅ Interview Q&A
+## Interview Q&A
 
 Answer aloud first, then open the answer.
 
@@ -1406,7 +1349,7 @@ Answer aloud first, then open the answer.
 8. What is Project Nessie and what Git concept does it bring to data lakes?
    <details><summary>Answer</summary>
 
-   A transactional catalog for Iceberg with Git-like branches, tags, and commits across many tables. Example: branch, run ETL on the branch, validate, then merge atomically — a multi-table transaction and an isolated sandbox.
+   A transactional catalog for Iceberg with Git-like branches, tags, and commits across many tables. Example: branch, run ETL on the branch, validate, then merge atomically, a multi-table transaction and an isolated sandbox.
 
    </details>
 
@@ -1424,43 +1367,37 @@ Answer aloud first, then open the answer.
 
    </details>
 
----
+## GitHub practice repos
 
-## 🐙 GitHub Practice Repos
-
-| Repo | ⭐ | What to do |
+| Repo | Stars | What to do |
 |------|----|-----------|
 | [delta-io/delta-examples](https://github.com/delta-io/delta-examples) | 242 | Runnable code for every Delta Lake feature: MERGE, time travel, schema evolution, Change Data Feed, delta-rs (Python without Spark) |
-| [databricks/devrel](https://github.com/databricks/devrel) | 736 | Official Databricks Tech Talk notebooks — Delta Lake internals, Liquid Clustering, Unity Catalog, Photon engine — from the people who built these |
-| [DataTalksClub/data-engineering-zoomcamp](https://github.com/DataTalksClub/data-engineering-zoomcamp) | 47k | **Week 05** (Data Platforms) covers the open table format landscape from a practitioner perspective |
+| [databricks/devrel](https://github.com/databricks/devrel) | 736 | Official Databricks Tech Talk notebooks: Delta Lake internals, Liquid Clustering, Unity Catalog, Photon engine, from the people who built these |
+| [DataTalksClub/data-engineering-zoomcamp](https://github.com/DataTalksClub/data-engineering-zoomcamp) | 47k | Week 05 (Data Platforms) covers the open table format landscape from a practitioner perspective |
 
----
+## Key links
 
-## 🔗 Key Links
+- [Delta Lake home](https://delta.io/)
+- [Apache Iceberg home](https://iceberg.apache.org/)
+- [Delta Lake docs](https://docs.delta.io/latest/index.html)
+- [Iceberg docs](https://iceberg.apache.org/docs/latest/)
+- [*Apache Iceberg: The Definitive Guide* (free PDF)](https://iceberg.apache.org/docs/latest/books/)
+- [Nessie (Git for data)](https://projectnessie.org/)
+- [PyIceberg docs](https://py.iceberg.apache.org/)
+- [delta-rs: Delta Lake without Spark (Rust, Python)](https://github.com/delta-io/delta-rs)
+- [Dremio: Delta Lake, Iceberg, and Hudi compared](https://www.dremio.com/blog/open-table-formats-delta-lake-iceberg-and-hudi/)
 
-- https://delta.io/ — Delta Lake home
-- https://iceberg.apache.org/ — Apache Iceberg home
-- https://docs.delta.io/latest/index.html — Delta Lake docs
-- https://iceberg.apache.org/docs/latest/ — Iceberg docs
-- https://iceberg.apache.org/docs/latest/books/ — The Definitive Guide (free)
-- https://projectnessie.org/ — Nessie (Git for data)
-- https://py.iceberg.apache.org/ — PyIceberg docs
-- https://github.com/delta-io/delta-rs — Delta Lake in Python/Rust
-- https://www.dremio.com/blog/open-table-formats-delta-lake-iceberg-and-hudi/ — 3-way comparison
-
----
-
-## ⚠️ Common Challenges & Approaches
+## Common challenges & approaches
 
 | Challenge | Approach |
 |-----------|----------|
-| **Delta table unreadable by Athena / Redshift** | Enable UniForm (`delta.universalFormat.enabledFormats = 'iceberg'`) on the table; or migrate to native Iceberg |
-| **Iceberg partition evolution breaks existing queries** | Queries still work — Iceberg reads old and new partition specs simultaneously; verify with `EXPLAIN` to confirm partition pruning |
-| **`_delta_log` JSON files accumulate (thousands of files)** | Run `OPTIMIZE` to trigger checkpoint generation (every 10 commits); checkpoint compacts JSON logs into a Parquet file |
-| **Iceberg MERGE slow without proper catalog** | Ensure catalog supports atomic commits (Glue, Nessie, REST); avoid path-based Hadoop catalog for tables with concurrent writers |
-| **Hudi compaction lag causes stale reads on MOR tables** | Schedule async compaction via `hoodie.compact.inline = false` + a separate compaction job; monitor `hoodie.metrics` for compaction latency |
-| **Delta + Flink concurrent writes producing conflicts** | Flink has limited Delta conflict resolution; switch to Iceberg for Flink-primary streaming pipelines |
-| **Schema evolution adds column but old Spark readers crash** | Old Delta/Iceberg readers return `null` for new columns if schema is BACKWARD compatible; always test reader compatibility before promoting schema change |
-| **PyIceberg read returns empty DataFrame despite data existing** | Catalog must match where the table was written; path-based catalogs and Glue catalogs are not interchangeable |
-| **Nessie branch merge conflicts** | Nessie raises `NessieConflictException`; resolve by rebasing the feature branch on `main` before merging |
-| **Iceberg `expire_snapshots` deleted files still visible** | Object storage is eventually consistent; files appear deleted within minutes; don't set `retain_last=0` — always keep ≥ 1 snapshot |
+| Delta table unreadable by Athena / Redshift | Enable UniForm (`delta.universalFormat.enabledFormats = 'iceberg'`) on the table; or migrate to native Iceberg |
+| Iceberg partition evolution breaks existing queries | Queries still work: Iceberg reads old and new partition specs simultaneously; verify with `EXPLAIN` to confirm partition pruning |
+| `_delta_log` JSON files accumulate (thousands of files) | Delta writes a Parquet checkpoint automatically every `delta.checkpointInterval` commits (10 by default) so readers skip old JSON entries. Log files older than `delta.logRetentionDuration` (30 days) are deleted when a checkpoint is written. `OPTIMIZE` compacts data files, not the log |
+| Iceberg MERGE slow without proper catalog | Ensure catalog supports atomic commits (Glue, Nessie, REST); avoid path-based Hadoop catalog for tables with concurrent writers |
+| Hudi compaction lag causes stale reads on MOR tables | Schedule async compaction via `hoodie.compact.inline = false` + a separate compaction job; monitor `hoodie.metrics` for compaction latency |
+| Delta + Flink concurrent writes producing conflicts | Flink has limited Delta conflict resolution; switch to Iceberg for Flink-primary streaming pipelines |
+| Schema change makes old readers fail | Adding a nullable column is safe: old files return `null`. Renames and drops in Delta need column mapping, which raises the table's reader protocol version, and older engines refuse to read the table. Check `minReaderVersion` / table features (Delta) or format version (Iceberg) for every engine that reads the table before you change it |
+| PyIceberg read returns empty DataFrame despite data existing | Catalog must match where the table was written; path-based catalogs and Glue catalogs are not interchangeable |
+| Nessie branch merge conflicts | Nessie raises `NessieConflictException`; resolve by rebasing the feature branch on `main` before merging |
+| Storage does not shrink after `expire_snapshots` | Expiring a snapshot deletes only files that no remaining snapshot references, so files shared with retained snapshots stay. Files from failed writes are never in a snapshot and need `remove_orphan_files` (with an `older_than` margin so in-flight writes are not deleted). The current snapshot is always kept |

@@ -1,16 +1,16 @@
-# Pillar 7 — Streaming Data (Kafka & Stream Processing)
+# Pillar 7: Streaming data (Kafka & stream processing)
 
-> **Duration:** 2 weeks | **Priority:** 🔴 Critical
+> Duration: 2 weeks. Priority: critical.
 
 ## In 60 seconds
 
-- **A Kafka topic is a partitioned, replicated, append-only log.** Order is guaranteed only within a partition, and the message key picks the partition.
-- **Consumer group:** each partition is read by exactly one consumer in the group, so parallelism ≤ partition count. Offsets are tracked per group.
-- **Default guarantee is at-least-once:** process, then commit, and make the write idempotent. Exactly-once exists only for Kafka→Kafka with transactions; external sinks need idempotent writes or offsets stored with the results.
-- **Lag** is how far a group is behind. Alert on it; scale consumers up to the partition count.
-- **Spark Structured Streaming** runs micro-batches. The checkpoint stores offsets and state; a watermark bounds state for late events.
+- A Kafka topic is a partitioned, replicated, append-only log. Order is guaranteed only within a partition, and the message key picks the partition.
+- Consumer group: each partition is read by exactly one consumer in the group, so parallelism ≤ partition count. Offsets are tracked per group.
+- Default guarantee is at-least-once: process, then commit, and make the write idempotent. Exactly-once exists only for Kafka→Kafka with transactions; external sinks need idempotent writes or offsets stored with the results.
+- Lag is how far a group is behind. Alert on it; scale consumers up to the partition count.
+- Spark Structured Streaming runs micro-batches. The checkpoint stores offsets and state; a watermark bounds state for late events.
 
-**Do not confuse**
+### Do not confuse
 
 | Pair | Difference |
 |---|---|
@@ -20,13 +20,11 @@
 | Event time vs processing time | When it happened vs when the system saw it. |
 | Consumer commit vs producer `acks=all` | Records consumer progress vs waits for in-sync replicas before confirming a write. |
 
-**Priority:** Must — Sections 1, 2, 3 · Should — 4, 5, 7 · Later — 6
+Priority: study sections 1, 2, 3 first, then 4, 5, 7. Section 6 can wait.
 
-> **Say this in the interview:** "Kafka gives at-least-once by default, so I commit offsets only after the write succeeds and make the write idempotent on a business key. Exactly-once is real only inside Kafka with transactions."
+> Say this in the interview: "Kafka gives at-least-once by default, so I commit offsets only after the write succeeds and make the write idempotent on a business key. Exactly-once is real only inside Kafka with transactions."
 
----
-
-## 🎯 Learning Objectives
+## Learning objectives
 
 - Understand Kafka's core concepts: topics, partitions, offsets, consumer groups
 - Produce and consume messages with the Python `confluent-kafka` client
@@ -35,22 +33,18 @@
 - Design streaming pipeline patterns: enrichment, deduplication, windowed aggregations
 - Monitor Kafka: consumer lag, throughput, partition leadership
 
----
-
-## 📚 Resources
+## Resources
 
 | Resource | Type | Free? |
 |----------|------|-------|
-| [*Kafka: The Definitive Guide 2nd Ed* (Free PDF — Confluent)](https://www.confluent.io/resources/kafka-the-definitive-guide-v2/) | 📖 Book | ✅ Free (registration required) |
-| [Kafka Official Docs](https://kafka.apache.org/documentation/) | 📄 Docs | ✅ Free |
-| [Confluent Developer — Free Courses](https://developer.confluent.io/courses/) | 🏥 Course | ✅ Free |
-| [Spark Structured Streaming Guide](https://spark.apache.org/docs/latest/structured-streaming-programming-guide.html) | 📄 Docs | ✅ Free |
-| [confluent-kafka Python client docs](https://docs.confluent.io/kafka-clients/python/current/overview.html) | 📄 Docs | ✅ Free |
-| [Faust Python Streaming (GitHub)](https://faust-streaming.github.io/faust/) | 📄 Docs | ✅ Free |
+| [*Kafka: The Definitive Guide 2nd Ed* (free PDF from Confluent)](https://www.confluent.io/resources/kafka-the-definitive-guide-v2/) | Book | Free (registration required) |
+| [Kafka Official Docs](https://kafka.apache.org/documentation/) | Docs | Free |
+| [Confluent Developer: Free Courses](https://developer.confluent.io/courses/) | Course | Free |
+| [Spark Structured Streaming Guide](https://spark.apache.org/docs/latest/structured-streaming-programming-guide.html) | Docs | Free |
+| [confluent-kafka Python client docs](https://docs.confluent.io/kafka-clients/python/current/overview.html) | Docs | Free |
+| [Faust Python Streaming (GitHub)](https://faust-streaming.github.io/faust/) | Docs | Free |
 
----
-
-## Section 1 — Kafka Architecture
+## Section 1: Kafka architecture
 
 ```
                         KAFKA CLUSTER
@@ -72,7 +66,7 @@ L = Leader (handles reads/writes)
 F = Follower (replica for fault tolerance)
 ```
 
-### Core Concepts
+### Core concepts
 
 ```
 Topic        → named stream of records (like a database table)
@@ -89,9 +83,7 @@ Key properties:
 - Max parallelism = partition count (a consumer can own many partitions; extra consumers sit idle)
 ```
 
----
-
-## Section 2 — Python Kafka Client
+## Section 2: Python Kafka client
 
 ```bash
 pip install confluent-kafka
@@ -275,7 +267,7 @@ consumer = OrderConsumer(["orders"])
 consumer.consume(save_to_db)
 ```
 
-### Consumer Lag Monitoring
+### Consumer lag monitoring
 
 ```python
 from confluent_kafka import Consumer, TopicPartition
@@ -310,9 +302,7 @@ def get_consumer_lag(group_id: str, topics: list[str]) -> dict:
     return lag_report
 ```
 
----
-
-## Section 3 — Delivery Semantics
+## Section 3: Delivery semantics
 
 ```
 At-most-once   → produce: no retry; consume: commit before processing
@@ -344,9 +334,7 @@ def upsert_orders(orders: list[dict]) -> None:
             """, {**order, "kafka_offset": order["_offset"]})
 ```
 
----
-
-## Section 4 — Spark Structured Streaming
+## Section 4: Spark Structured Streaming
 
 ```python
 from pyspark.sql import SparkSession
@@ -391,7 +379,7 @@ valid_orders = orders.filter(
 )
 ```
 
-### Windowed Aggregations
+### Windowed aggregations
 
 ```python
 # Tumbling window (non-overlapping)
@@ -414,7 +402,7 @@ sliding = valid_orders \
     ).agg(F.count("id").alias("orders"))
 ```
 
-### Writing Streaming Output
+### Writing streaming output
 
 ```python
 # Write to Kafka (output topic)
@@ -462,11 +450,9 @@ query_kafka.awaitTermination()
 
 `order_aggregates` needs `PRIMARY KEY (window_start, status)` for the `ON CONFLICT` target.
 
----
+## Section 5: Streaming pipeline patterns
 
-## Section 5 — Streaming Pipeline Patterns
-
-### Pattern 1: Stream Enrichment
+### Pattern 1: Stream enrichment
 
 ```python
 # Enrich streaming orders with customer data from a static DataFrame
@@ -489,7 +475,7 @@ deduplicated = valid_orders \
     .dropDuplicates(["id", "event_time"])  # dedup by order_id within window
 ```
 
-### Pattern 3: Late Data Handling
+### Pattern 3: Late data handling
 
 ```python
 # Watermark: how late data can arrive before it's dropped
@@ -502,12 +488,9 @@ orders_with_watermark = orders \
 # State is kept until: window end + watermark delay = safe to output
 ```
 
----
+## Section 6: Schema Registry and Avro (production Kafka)
 
-## Section 6 — Schema Registry and Avro (Production Kafka)
-
-In production, you should not pass raw JSON over Kafka. Use Avro + Schema Registry
-to enforce schema contracts between producers and consumers.
+Raw JSON on Kafka has no enforced contract: a producer can rename a field and every consumer breaks at runtime. Avro (or Protobuf) with Schema Registry checks each new producer schema against a compatibility rule before any message is written, and the messages are smaller because field names are not repeated.
 
 ```bash
 pip install confluent-kafka[avro] fastavro
@@ -583,12 +566,9 @@ while True:
     consumer.commit(asynchronous=False)
 ```
 
----
+## Section 7: Dead-letter queue (DLQ) pattern
 
-## Section 7 — Dead-Letter Queue (DLQ) Pattern
-
-When a message fails to process (bad schema, downstream error), never lose it.
-Route it to a DLQ topic for later inspection and replay.
+A message that fails processing (bad schema, a downstream error that retries cannot fix) should not block the partition or vanish. Route it to a DLQ topic with the error and the original offset in the headers, then inspect and replay it once the cause is fixed.
 
 ```python
 import json
@@ -669,30 +649,26 @@ def replay_dlq(from_timestamp: str) -> None:
     consumer.close()
 ```
 
----
+## Exercises
 
-## 🏋️ Exercises
-
-### Exercise 1 — Producer + Consumer
+### Exercise 1: Producer + consumer
 Build an order event system:
 - Producer: generate 10,000 fake orders and send to Kafka
 - Consumer: read and upsert into PostgreSQL
 - Handle: bad JSON, delivery failures, consumer rebalance
 
-### Exercise 2 — Spark Streaming Aggregation
+### Exercise 2: Spark streaming aggregation
 Build a streaming job that:
 - Reads from `orders` Kafka topic
 - Computes 5-minute windowed revenue by country
 - Writes results to a `order_metrics` Postgres table
 - Handles late data (10-minute watermark)
 
-### Exercise 3 — Consumer Lag Dashboard
+### Exercise 3: Consumer lag dashboard
 Write a script that polls consumer lag every 30 seconds and alerts (print/log)
 if any partition's lag exceeds 10,000 messages.
 
----
-
-## ✅ Interview Q&A
+## Interview Q&A
 
 Answer aloud first, then open the answer.
 
@@ -766,38 +742,32 @@ Answer aloud first, then open the answer.
 
    </details>
 
----
-
-## ⚠️ Common Challenges & Approaches
+## Common challenges & approaches
 
 | Challenge | Approach |
 |-----------|----------|
-| **Consumer lag growing (can't keep up with producer)** | Scale out consumers (add instances to consumer group, up to partition count); fetch bigger batches (`consume(num_messages=…)` in confluent-kafka; `max.poll.records` is the Java-client setting); profile processing code for bottlenecks |
-| **Duplicate messages after consumer rebalance** | Use `enable.auto.commit = false`; commit offset only after successful processing; make consumer idempotent (upsert in DB) |
-| **Consumer offset stuck / not advancing** | Check `enable.auto.commit` is off and `commit()` is actually called; look for exceptions silently swallowed in the processing loop |
-| **Producer messages lost silently** | Set `acks='all'`; `enable.idempotence=True`; check delivery callback for errors; never fire-and-forget without callback |
-| **Late events arriving after window closes** | Set appropriate watermark (`withWatermark`); larger watermark = more accuracy but higher latency; route very late events to a separate late-data topic |
-| **Spark Streaming job restarts from scratch** | Always set `checkpointLocation`; without it, restart replays from `startingOffsets` and may duplicate or lose state |
-| **Schema change in Kafka JSON breaks consumer** | Introduce Avro + Confluent Schema Registry and pick a compatibility mode. BACKWARD (default; new schema reads old data): upgrade consumers first. FORWARD (old schema reads new data): upgrade producers first. FULL: either order. |
-| **`outputMode("complete")` OOM for large aggregations** | Only use `"complete"` for bounded state; use `"update"` for growing tables; use `"append"` with watermark for time-windowed outputs |
-| **Kafka disk fills up** | Reduce `log.retention.hours` or `log.retention.bytes`; increase broker storage; identify unused topics and reduce their retention |
-| **Rebalance storm (consumers joining/leaving rapidly)** | Tune `session.timeout.ms` and `max.poll.interval.ms`; use static group membership (`group.instance.id`) for predictable partition assignment |
-| **DLQ messages pile up and are never re-processed** | Build a DLQ replay consumer; alert on DLQ topic size; fix root cause, then replay from timestamp |
-| **Exactly-once needed but Kafka Transactions too expensive** | Use at-least-once + idempotent consumer (upsert by message key); this achieves effectively-once at much lower overhead |
+| Consumer lag growing (can't keep up with producer) | Scale out consumers (add instances to consumer group, up to partition count); fetch bigger batches (`consume(num_messages=…)` in confluent-kafka; `max.poll.records` is the Java-client setting); profile processing code for bottlenecks |
+| Duplicate messages after consumer rebalance | Use `enable.auto.commit = false`; commit offset only after successful processing; make consumer idempotent (upsert in DB) |
+| Consumer offset stuck / not advancing | Check `enable.auto.commit` is off and `commit()` is actually called; look for exceptions silently swallowed in the processing loop |
+| Producer messages lost silently | Set `acks='all'`; `enable.idempotence=True`; check delivery callback for errors; never fire-and-forget without callback |
+| Late events arriving after window closes | Set appropriate watermark (`withWatermark`); larger watermark = more accuracy but higher latency; route very late events to a separate late-data topic |
+| Spark Streaming job restarts from scratch | Always set `checkpointLocation`; without it, restart replays from `startingOffsets` and may duplicate or lose state |
+| Schema change in Kafka JSON breaks consumer | Introduce Avro + Confluent Schema Registry and pick a compatibility mode. BACKWARD (default; new schema reads old data): upgrade consumers first. FORWARD (old schema reads new data): upgrade producers first. FULL: either order. |
+| `outputMode("complete")` OOM for large aggregations | Only use `"complete"` for bounded state; use `"update"` for growing tables; use `"append"` with watermark for time-windowed outputs |
+| Kafka disk fills up | Reduce `log.retention.hours` or `log.retention.bytes`; increase broker storage; identify unused topics and reduce their retention |
+| Rebalance storm (consumers joining/leaving rapidly) | Tune `session.timeout.ms` and `max.poll.interval.ms`; use static group membership (`group.instance.id`) for predictable partition assignment |
+| DLQ messages pile up and are never re-processed | Build a DLQ replay consumer; alert on DLQ topic size; fix root cause, then replay from timestamp |
+| Exactly-once needed but Kafka Transactions too expensive | Use at-least-once + idempotent consumer (upsert by message key); this achieves effectively-once at much lower overhead |
 
----
+## GitHub practice repos
 
-## 🐙 GitHub Practice Repos
-
-| Repo | ⭐ | What to do |
+| Repo | Stars | What to do |
 |------|----|-----------|
-| [DataTalksClub/data-engineering-zoomcamp](https://github.com/DataTalksClub/data-engineering-zoomcamp) | 47k | **Week 07** — Kafka + Flink streaming homework; the most structured streaming practice available for free |
-| [alanchn31/Data-Engineering-Projects](https://github.com/alanchn31/Data-Engineering-Projects) | 1.1k | Kafka + Cassandra project — see an alternative consumer/sink pattern beyond Postgres |
-| [shiningflash/data-engineering-practice-problems](https://github.com/shiningflash/data-engineering-practice-problems) | 14 | **"Late Data"** scenario (10 GB IoT logs arriving out of order) maps exactly to the watermark section of this pillar |
+| [DataTalksClub/data-engineering-zoomcamp](https://github.com/DataTalksClub/data-engineering-zoomcamp) | 47k | Week 07: Kafka + Flink streaming homework; the most structured streaming practice available for free |
+| [alanchn31/Data-Engineering-Projects](https://github.com/alanchn31/Data-Engineering-Projects) | 1.1k | Kafka + Cassandra project: see an alternative consumer/sink pattern beyond Postgres |
+| [shiningflash/data-engineering-practice-problems](https://github.com/shiningflash/data-engineering-practice-problems) | 14 | "Late Data" scenario (10 GB IoT logs arriving out of order) maps exactly to the watermark section of this pillar |
 
----
-
-## 🔗 Key Links
+## Key links
 
 - https://kafka.apache.org/documentation/
 - https://developer.confluent.io/courses/

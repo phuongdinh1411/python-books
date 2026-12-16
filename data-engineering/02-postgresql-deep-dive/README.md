@@ -1,16 +1,16 @@
-# Pillar 2 — PostgreSQL Deep Dive
+# Pillar 2: PostgreSQL deep dive
 
-> **Duration:** 2 weeks | **Priority:** 🔴 Critical
+> Duration: 2 weeks. Priority: critical.
 
 ## In 60 seconds
 
-- **MVCC:** an UPDATE writes a new row version; readers use a snapshot and never block writers. Old versions (dead tuples) are reclaimed by VACUUM, so autovacuum health is part of performance (and prevents transaction-ID wraparound).
-- **Index choice:** B-tree by default (equality, range, sort); GIN for "contains" (jsonb, arrays, full-text, trigram); BRIN for huge tables ordered by insertion time; partial and expression indexes for specific predicates.
-- **`EXPLAIN (ANALYZE, BUFFERS)`:** compare estimated vs actual rows (a large gap means bad statistics); buffers show cache hits vs disk reads.
-- **Each connection is a process:** use a pooler (PgBouncer in transaction mode) instead of raising `max_connections`.
-- **Locks:** find blockers with `pg_stat_activity` + `pg_blocking_pids()`; keep transactions short; set `lock_timeout` for DDL.
+- MVCC: an UPDATE writes a new row version; readers use a snapshot and never block writers. Old versions (dead tuples) are reclaimed by VACUUM, so autovacuum health is part of performance (and prevents transaction-ID wraparound).
+- Index choice: B-tree by default (equality, range, sort); GIN for "contains" (jsonb, arrays, full-text, trigram); BRIN for huge tables ordered by insertion time; partial and expression indexes for specific predicates.
+- `EXPLAIN (ANALYZE, BUFFERS)`: compare estimated vs actual rows (a large gap means bad statistics); buffers show cache hits vs disk reads.
+- Each connection is a process: use a pooler (PgBouncer in transaction mode) instead of raising `max_connections`.
+- Locks: find blockers with `pg_stat_activity` + `pg_blocking_pids()`; keep transactions short; set `lock_timeout` for DDL.
 
-**Do not confuse**
+### Do not confuse
 
 | Pair | Difference |
 |---|---|
@@ -20,13 +20,11 @@
 | Streaming vs logical replication | Physical WAL copy of the whole cluster, read-only replicas vs per-table row changes, cross-version, the basis of CDC. |
 | `json` vs `jsonb` | Text kept as written vs parsed binary, indexable, duplicate keys removed. |
 
-**Priority:** Must — Sections 1, 2, 3, 7 · Should — 4, 5, 8 · Later — 6 (see [MySQL vs PostgreSQL](../mysql-vs-postgresql/README.md))
+Priority: study sections 1, 2, 3, 7 first, then 4, 5, 8. Section 6 can wait; it is covered in more depth in [MySQL vs PostgreSQL](../mysql-vs-postgresql/README.md).
 
-> **Say this in the interview:** "Postgres uses MVCC, so readers don't block writers, but every update leaves a dead tuple that autovacuum must clean. I read `EXPLAIN (ANALYZE, BUFFERS)` by comparing estimated and actual rows."
+> Say this in the interview: "Postgres uses MVCC, so readers don't block writers, but every update leaves a dead tuple that autovacuum must clean. I read `EXPLAIN (ANALYZE, BUFFERS)` by comparing estimated and actual rows."
 
----
-
-## 🎯 Learning Objectives
+## Learning objectives
 
 - Understand PostgreSQL's storage model (heap, TOAST, MVCC)
 - Master all index types and choose the right one for each query
@@ -35,31 +33,27 @@
 - Understand VACUUM, autovacuum, and table bloat
 - Apply PostgreSQL-specific optimizations for production workloads
 
----
-
-## 📚 Resources
+## Resources
 
 | Resource | Type | Free? |
 |----------|------|-------|
-| [PostgreSQL Official Docs](https://www.postgresql.org/docs/current/) | 📄 Docs | ✅ Free — bookmark ch 11, 14, 25 |
-| [use-the-index-luke.com](https://use-the-index-luke.com/) | 🌐 Site | ✅ Free — index internals in depth |
-| [pgexercises.com](https://pgexercises.com/) | 🌐 Interactive | ✅ Free |
-| [pganalyze blog](https://pganalyze.com/blog) | 📄 Blog | ✅ Free |
-| [explain.depesz.com](https://explain.depesz.com/) | 🛠️ Tool | ✅ Free — visualise EXPLAIN output |
-| [PostgreSQL Wiki — Performance Optimization](https://wiki.postgresql.org/wiki/Performance_Optimization) | 📄 Wiki | ✅ Free |
+| [PostgreSQL Official Docs](https://www.postgresql.org/docs/current/) | Docs | Free: bookmark ch 11, 14, 25 |
+| [use-the-index-luke.com](https://use-the-index-luke.com/) | Site | Free: index internals in depth |
+| [pgexercises.com](https://pgexercises.com/) | Interactive | Free |
+| [pganalyze blog](https://pganalyze.com/blog) | Blog | Free |
+| [explain.depesz.com](https://explain.depesz.com/) | Tool | Free: visualise EXPLAIN output |
+| [PostgreSQL Wiki: Performance Optimization](https://wiki.postgresql.org/wiki/Performance_Optimization) | Wiki | Free |
 
-> 💡 **Optional paid books:** *SQL Performance Explained* (Winand), *High Performance PostgreSQL* (Smith)
+> Optional paid books: *SQL Performance Explained* (Winand), *High Performance PostgreSQL* (Smith)
 
----
+## Section 1: How PostgreSQL stores data
 
-## Section 1 — How PostgreSQL Stores Data
-
-### MVCC (Multi-Version Concurrency Control)
+### MVCC (multi-version concurrency control)
 
 PostgreSQL never modifies rows in place. Instead:
-- **UPDATE** = insert new row version + mark old one as deleted
-- **DELETE** = mark old row as deleted (not physically removed)
-- **VACUUM** = reclaim space from dead tuples
+- UPDATE = insert new row version + mark old one as deleted
+- DELETE = mark old row as deleted (not physically removed)
+- VACUUM = reclaim space from dead tuples
 
 ```
 Heap page (8 KB):
@@ -95,7 +89,7 @@ VACUUM ANALYZE orders;      -- reclaim + update statistics
 VACUUM FULL orders;         -- full rewrite (locks table! rarely needed)
 ```
 
-### TOAST — Large Values
+### TOAST: large values
 
 Columns larger than ~2KB are compressed and stored in a separate TOAST table.
 
@@ -110,11 +104,9 @@ FROM pg_stats
 WHERE tablename = 'your_table';
 ```
 
----
+## Section 2: Index types
 
-## Section 2 — Index Types
-
-### B-Tree (Default — 90% of use cases)
+### B-tree (the default)
 
 ```sql
 -- B-Tree is the default
@@ -138,7 +130,7 @@ WHERE status = 'pending';
 -- Small, fast index for a common filter
 ```
 
-### Hash Index
+### Hash index
 
 ```sql
 -- Only for equality (=), NOT range (<, >, BETWEEN)
@@ -152,7 +144,7 @@ SELECT * FROM customers WHERE email = 'alice@example.com';
 SELECT * FROM customers WHERE email LIKE 'alice%';  -- needs B-tree
 ```
 
-### GIN (Generalized Inverted Index) — Arrays, JSONB, Full-Text
+### GIN (generalized inverted index): arrays, JSONB, full-text
 
 ```sql
 -- For JSONB
@@ -171,7 +163,7 @@ CREATE INDEX idx_products_fts ON products
 USING GIN (to_tsvector('english', name || ' ' || COALESCE(description, '')));
 ```
 
-### GiST — Geometric, Range, Fuzzy
+### GiST: geometric, range, fuzzy
 
 ```sql
 -- Range types
@@ -190,7 +182,7 @@ WHERE during && '[2024-06-01, 2024-06-07)'::tstzrange;
 CREATE INDEX idx_locations_geo ON locations USING GiST (coordinates);
 ```
 
-### BRIN (Block Range Index) — Huge Sorted Tables
+### BRIN (block range index): huge sorted tables
 
 ```sql
 -- Very small index for time-series or naturally ordered data
@@ -201,9 +193,7 @@ CREATE INDEX idx_events_time_brin ON events USING BRIN (occurred_at);
 -- (because events are appended in time order)
 ```
 
----
-
-## Section 3 — EXPLAIN ANALYZE in Depth
+## Section 3: EXPLAIN ANALYZE in depth
 
 ```sql
 -- Always use EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT) for real plans
@@ -215,7 +205,7 @@ WHERE o.status = 'completed'
   AND o.created_at > NOW() - INTERVAL '30 days';
 ```
 
-### Reading the Plan
+### Reading the plan
 
 ```
 Gather  (cost=1234.56..5678.90 rows=1000 width=128) (actual time=12.3..45.6 rows=982 loops=1)
@@ -235,7 +225,7 @@ loops=N                — times this node executed
 Buffers: hit=N read=N  — N hit from cache, N read from disk (slow!)
 ```
 
-### Key Warnings to Spot
+### Key warnings to spot
 
 ```sql
 -- 1. Seq Scan on large table = missing index
@@ -253,11 +243,9 @@ Hash  (Batches=4 Memory Usage=4096kB)   -- spilling to disk!
 -- Fix: SET work_mem = '256MB'; for this session
 ```
 
----
+## Section 4: Advanced PostgreSQL features
 
-## Section 4 — Advanced PostgreSQL Features
-
-### JSONB — Document Storage in Postgres
+### JSONB: document storage in Postgres
 
 ```sql
 -- JSONB stores binary JSON — faster queries, supports indexing
@@ -353,7 +341,7 @@ GROUP BY category;
 SELECT id, UNNEST(tags) AS tag FROM posts;
 ```
 
-### Full-Text Search
+### Full-text search
 
 ```sql
 -- tsvector: preprocessed document (stemmed, stopwords removed)
@@ -403,7 +391,7 @@ ORDER BY rank DESC
 LIMIT 20;
 ```
 
-### Table Partitioning
+### Table partitioning
 
 ```sql
 -- Range partitioning by date — perfect for time-series data
@@ -451,7 +439,7 @@ CREATE TABLE users_p2 PARTITION OF users_partitioned FOR VALUES WITH (MODULUS 4,
 CREATE TABLE users_p3 PARTITION OF users_partitioned FOR VALUES WITH (MODULUS 4, REMAINDER 3);
 ```
 
-### CTEs with Mutations (`INSERT`, `UPDATE`, `DELETE`)
+### CTEs with mutations (`INSERT`, `UPDATE`, `DELETE`)
 
 ```sql
 -- Writable CTEs — powerful for data transformations
@@ -479,9 +467,7 @@ VALUES ('alice@example.com', 'Alice')
 ON CONFLICT (email) DO NOTHING;
 ```
 
----
-
-## Section 5 — Performance Tuning Config
+## Section 5: Performance tuning config
 
 ```sql
 -- Key PostgreSQL settings (postgresql.conf)
@@ -505,7 +491,7 @@ default_statistics_target = 500  -- default 100; higher = better plans, slower A
 ALTER TABLE orders ALTER COLUMN customer_id SET STATISTICS 500;
 ```
 
-### Connection Pooling with PgBouncer
+### Connection pooling with PgBouncer
 
 ```ini
 # pgbouncer.ini
@@ -521,11 +507,9 @@ min_pool_size = 5
 # In your app: connect to PgBouncer (port 6432), not Postgres directly
 ```
 
----
+## Section 6: MySQL differences (for cross-DB work)
 
-## Section 6 — MySQL Differences (For Cross-DB Work)
-
-> 💡 **Full deep comparison:** See [`mysql-vs-postgresql/README.md`](../mysql-vs-postgresql/README.md) for a comprehensive side-by-side covering architecture, MVCC, indexes, JSON, partitioning, replication, migration guide, and interview cheat sheet.
+> [`mysql-vs-postgresql/README.md`](../mysql-vs-postgresql/README.md) compares the two side by side: architecture, MVCC, indexes, JSON, partitioning, replication, migration guide, and interview cheat sheet.
 
 ```sql
 -- Key differences between PostgreSQL and MySQL:
@@ -553,11 +537,9 @@ min_pool_size = 5
 -- 8. Schema: MySQL "schema" = "database"; PG has real schemas within a DB
 ```
 
----
+## Section 7: Monitoring live queries and locks
 
-## Section 7 — Monitoring Live Queries and Locks
-
-### pg_stat_activity — See What's Running Right Now
+### pg_stat_activity: see what's running right now
 
 ```sql
 -- Active queries right now
@@ -579,7 +561,7 @@ SELECT pg_cancel_backend(12345);    -- sends SIGINT (graceful)
 SELECT pg_terminate_backend(12345); -- sends SIGTERM (hard kill)
 ```
 
-### pg_locks — Detect Lock Contention
+### pg_locks: detect lock contention
 
 ```sql
 -- Who is blocking whom? (query text lives in pg_stat_activity, not pg_locks)
@@ -606,7 +588,7 @@ ORDER BY waiting_for DESC;
 -- AccessExclusiveLock  -- DROP TABLE, ALTER TABLE, LOCK TABLE (blocks everything!)
 ```
 
-### auto_explain — Log Slow Query Plans Automatically
+### auto_explain: log slow query plans automatically
 
 ```sql
 -- Add to postgresql.conf (or SET for one session):
@@ -623,9 +605,7 @@ SET auto_explain.log_nested_statements = ON;
 -- grep 'Query Text' /var/log/postgresql/postgresql.log
 ```
 
----
-
-## Section 8 — Replication Concepts (Read for Interviews)
+## Section 8: Replication concepts (read for interviews)
 
 ```
 Streaming Replication (Physical):
@@ -660,32 +640,28 @@ FROM pg_replication_slots;
 -- Drop stale slots: SELECT pg_drop_replication_slot('slot_name');
 ```
 
----
+## Exercises
 
-## 🏋️ Exercises
-
-### Exercise 1 — Index Design
+### Exercise 1: Index design
 Given a table with 10M rows, write queries and design the optimal indexes for:
 - `WHERE status = 'active' AND created_at > NOW() - INTERVAL '7 days'`
 - `WHERE email = 'user@example.com'`
 - `WHERE full_text_search @@ to_tsquery('english', 'python & tutorial')`
 
-### Exercise 2 — JSONB Analytics
+### Exercise 2: JSONB analytics
 Create a `user_profiles` table with a JSONB `preferences` column.
 Write queries to: find users with a specific preference, update nested values,
 and aggregate preference data.
 
-### Exercise 3 — Partition by Month
+### Exercise 3: Partition by month
 Partition the `events` table by month. Load 2 years of test data.
 Verify with `EXPLAIN ANALYZE` that queries use partition pruning.
 
-### Exercise 4 — VACUUM Analysis
+### Exercise 4: VACUUM analysis
 Create a table, perform many updates, observe dead tuple bloat,
 run VACUUM, and verify cleanup in `pg_stat_user_tables`.
 
----
-
-## ✅ Interview Q&A
+## Interview Q&A
 
 Answer aloud first, then open the answer.
 
@@ -759,43 +735,37 @@ Answer aloud first, then open the answer.
 
    </details>
 
----
-
-## ⚠️ Common Challenges & Approaches
+## Common challenges & approaches
 
 | Challenge | Approach |
 |-----------|----------|
-| **Table bloat from dead tuples** | Tune `autovacuum_vacuum_scale_factor` per table; monitor `n_dead_tup` in `pg_stat_user_tables` |
-| **Missing index on a large table causes Seq Scan** | Use `EXPLAIN (ANALYZE, BUFFERS)` to spot `Seq Scan`; add `CREATE INDEX CONCURRENTLY` |
-| **Composite index column order wrong** | Leading column must match the most selective `WHERE` filter; non-leading columns are ignored without leading column |
-| **Function on indexed column defeats index** | Create a functional index `CREATE INDEX ON t (LOWER(email))` or rewrite query to avoid function wrap |
-| **TOAST overhead for large JSONB blobs** | Restrict stored keys; consider normalizing hot access patterns into typed columns |
-| **GIN index on JSONB is slow to build** | Build `CONCURRENTLY`; avoid rebuilding during peak hours |
-| **Lock contention on `ALTER TABLE`** | Use `CREATE INDEX CONCURRENTLY`; prefer `ADD COLUMN` with nullable defaults (zero-lock in PG 11+) |
-| **Replication lag growing unboundedly** | Drop unused replication slots (they block WAL cleanup and fill disk); monitor `pg_replication_slots` |
-| **Connection exhaustion** | Use PgBouncer in `transaction` pool mode; never set `max_connections > 200` without pooler |
-| **Stale planner statistics → wrong plan** | Run `ANALYZE table`; increase `default_statistics_target` for skewed columns |
-| **Hash join spilling to disk** | Increase `work_mem` per session for large analytic queries (`SET work_mem = '256MB'`) |
-| **Partition pruning not happening** | Ensure query predicate uses the partition column type exactly (avoid implicit casts) |
-| **Slow VACUUM on high-write tables** | Lower `autovacuum_vacuum_cost_delay` and `autovacuum_vacuum_scale_factor` for the table |
-| **Unused indexes wasting write overhead** | Identify with `pg_stat_user_indexes WHERE idx_scan = 0`; drop after confirming unused |
+| Table bloat from dead tuples | Tune `autovacuum_vacuum_scale_factor` per table; monitor `n_dead_tup` in `pg_stat_user_tables` |
+| Missing index on a large table causes Seq Scan | Use `EXPLAIN (ANALYZE, BUFFERS)` to spot `Seq Scan`; add `CREATE INDEX CONCURRENTLY` |
+| Composite index column order wrong | Put columns compared with `=` first and the range or `ORDER BY` column last. Selectivity of the leading column matters less than people think; what matters is that the query filters on a leading prefix of the index |
+| Function on indexed column defeats index | Create a functional index `CREATE INDEX ON t (LOWER(email))` or rewrite query to avoid function wrap |
+| TOAST overhead for large JSONB blobs | Restrict stored keys; consider normalizing hot access patterns into typed columns |
+| GIN index on JSONB is slow to build | Build `CONCURRENTLY`; avoid rebuilding during peak hours |
+| Lock contention on `ALTER TABLE` | Use `CREATE INDEX CONCURRENTLY`; prefer `ADD COLUMN` with nullable defaults (zero-lock in PG 11+) |
+| Replication lag growing unboundedly | Drop unused replication slots (they block WAL cleanup and fill disk); monitor `pg_replication_slots` |
+| Connection exhaustion | Put PgBouncer in `transaction` pool mode in front of the database and keep `max_connections` in the low hundreds; each connection is a process with its own memory |
+| Stale planner statistics → wrong plan | Run `ANALYZE table`; increase `default_statistics_target` for skewed columns |
+| Hash join spilling to disk | Increase `work_mem` per session for large analytic queries (`SET work_mem = '256MB'`) |
+| Partition pruning not happening | Ensure query predicate uses the partition column type exactly (avoid implicit casts) |
+| Slow VACUUM on high-write tables | Lower `autovacuum_vacuum_cost_delay` and `autovacuum_vacuum_scale_factor` for the table |
+| Unused indexes wasting write overhead | Identify with `pg_stat_user_indexes WHERE idx_scan = 0`; drop after confirming unused |
 
----
+## GitHub practice repos
 
-## 🐙 GitHub Practice Repos
-
-| Repo | ⭐ | What to do |
+| Repo | Stars | What to do |
 |------|----|-----------|
-| [danielbeach/data-engineering-practice](https://github.com/danielbeach/data-engineering-practice) | 3k | **Exercise 5** (data modeling in Postgres) maps exactly to this pillar — schema design, indexes, Python + psycopg2 |
+| [danielbeach/data-engineering-practice](https://github.com/danielbeach/data-engineering-practice) | 3k | Exercise 5 (data modeling in Postgres) maps exactly to this pillar: schema design, indexes, Python + psycopg2 |
 | [datastacktv/data-engineer-roadmap](https://github.com/datastacktv/data-engineer-roadmap) | 12.8k | Use the visual roadmap to self-assess PostgreSQL depth vs target role requirements |
 
----
-
-## 🔗 Key Links
+## Key links
 
 - https://www.postgresql.org/docs/current/indexes.html
 - https://www.postgresql.org/docs/current/ddl-partitioning.html
 - https://www.postgresql.org/docs/current/datatype-json.html
-- https://explain.depesz.com/   ← paste EXPLAIN output for visualization
+- [explain.depesz.com](https://explain.depesz.com/): paste EXPLAIN output to see it as a table
 - https://pganalyze.com/blog
 
