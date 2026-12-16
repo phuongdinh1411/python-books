@@ -99,7 +99,11 @@ XCom       — mechanism for tasks to pass data to each other
 > Version note: the examples use Airflow 2. Airflow 3 (GA April 2025) maps a cron `schedule` to
 > `CronTriggerTimetable`, so the `[start, end)` window below is empty. To keep interval semantics, pass
 > `schedule=CronDataIntervalTimetable("0 3 * * *", timezone="UTC")` (from `airflow.timetables.interval`)
-> or set `[scheduler] create_cron_data_intervals = True`.
+> or set `[scheduler] create_cron_data_intervals = True`. The same switch changes `logical_date`: under
+> `CronTriggerTimetable` it is the trigger time, so the 03:00 run below would extract the current, unfinished
+> day instead of yesterday. Tested on Airflow 3.4: both DAGs below run there with that setting, and the
+> `airflow.decorators` and `airflow.models.Variable` imports still work but are deprecated in favour of
+> `airflow.sdk`.
 
 ### Modern Airflow (TaskFlow API)
 
@@ -108,12 +112,11 @@ XCom       — mechanism for tasks to pass data to each other
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from airflow.decorators import dag, task
+from airflow.decorators import dag, task        # Airflow 3: from airflow.sdk import dag, task, Variable
 from airflow.models import Variable
-from airflow.operators.email import EmailOperator
 from airflow.providers.postgres.hooks.postgres import PostgresHook
 import requests
 
@@ -125,8 +128,8 @@ DEFAULT_ARGS = {
     "retry_delay": timedelta(minutes=5),
     "retry_exponential_backoff": True,
     "max_retry_delay": timedelta(hours=1),
-    "email_on_failure": True,
-    "email": ["data-alerts@company.com"],
+    "email_on_failure": True,                # needs an smtp_default connection; deprecated in
+    "email": ["data-alerts@company.com"],    # Airflow 3 in favour of on_failure_callback=SmtpNotifier(...)
 }
 
 
@@ -170,8 +173,9 @@ def ecommerce_daily_etl():
         for order in orders:
             if not order.get("id"):
                 errors.append(f"Missing id: {order}")
-            if order.get("total", 0) < 0:
-                errors.append(f"Negative total: {order['id']}")
+            # APIs often send decimals as strings ("10.50"); comparing a str with 0 raises TypeError
+            if float(order.get("total", 0)) < 0:
+                errors.append(f"Negative total: {order.get('id')}")
 
         if errors:
             raise ValueError(f"Validation failed: {errors[:5]}")
@@ -196,7 +200,9 @@ def ecommerce_daily_etl():
                 "total": round(float(order["total"]), 2),
                 "created_at": order["created_at"],
                 "source": order.get("source", "web"),
-                "etl_loaded_at": datetime.utcnow().isoformat(),
+                # Timezone-aware: a naive utcnow() string is read in the DB session's time zone,
+                # which put every load time 7 hours off in a test with TimeZone = Asia/Ho_Chi_Minh
+                "etl_loaded_at": datetime.now(timezone.utc).isoformat(),
             })
         out = Path(validated["path"]).with_suffix(".clean.json")
         out.write_text(json.dumps(transformed))
@@ -248,24 +254,28 @@ ecommerce_etl_dag = ecommerce_daily_etl()
 
 ```python
 @task()
-def extract_incremental(logical_date=None, **context) -> dict:
+def extract_incremental(**context) -> str:
     """
-    Incremental extraction: only get new records since last successful run.
-    Uses data_interval_start and data_interval_end for the window.
+    Incremental extraction: the rows changed in THIS run's data interval.
+    (Not "since the last successful run": if a run fails, its interval is only
+    covered when that run is retried or cleared.)
     """
     start = context["data_interval_start"]  # start of this run's window
     end   = context["data_interval_end"]    # end of this run's window
 
     hook = PostgresHook(postgres_conn_id="source_db")
-    df = hook.get_pandas_df("""
+    # get_df(..., df_type="pandas") in common-sql 1.26+; older providers call it get_pandas_df
+    df = hook.get_df("""
         SELECT *
         FROM orders
         WHERE updated_at >= %(start)s
           AND updated_at <  %(end)s
-    """, parameters={"start": start, "end": end})
+    """, parameters={"start": start, "end": end}, df_type="pandas")
 
     print(f"Incremental window: {start} → {end}, rows: {len(df)}")
-    return df.to_dict("records")
+    path = f"/data/bronze/orders/{start:%Y-%m-%d}.parquet"
+    df.to_parquet(path)
+    return path   # XCom carries the path, not the rows (see Section 5)
 ```
 
 ### Backfilling
@@ -306,7 +316,7 @@ def create_dag(config: dict):
         @task
         def extract(): ...
         @task
-        def load(): ...
+        def load(rows): ...      # must accept extract's output, or the DAG fails to import
         load(extract())
 
     return pipeline()
@@ -382,10 +392,12 @@ SELECT * FROM renamed
     config(
         materialized='incremental',
         unique_key='order_id',
-        incremental_strategy='merge',  -- or 'insert_overwrite', 'delete+insert'
+        incremental_strategy='merge',
         on_schema_change='append_new_columns',
     )
 }}
+{# Other strategies: 'delete+insert', 'append', and 'insert_overwrite' on some warehouses.
+   A SQL "--" comment inside config(...) is a Jinja syntax error. #}
 
 WITH orders AS (
     SELECT * FROM {{ ref('stg_orders') }}
@@ -409,6 +421,9 @@ enriched AS (
         o.acquisition_source,
         o.created_at,
         o.updated_at,      -- the is_incremental() filter reads MAX(updated_at) from this table
+        -- Caveat: only orders whose updated_at moved are re-read, so a change in
+        -- stg_customers alone (a new country) never reaches existing rows here.
+        -- Schedule a periodic --full-refresh, or widen the filter with a lookback.
         -- Derived metrics
         CASE
             WHEN o.total_amount >= 1000 THEN 'high_value'
@@ -442,17 +457,25 @@ sources:
           - name: status
             tests:
               - not_null
-              - accepted_values:
-                  values: ['pending', 'completed', 'cancelled', 'refunded']
           - name: total
             tests:
               - not_null
-              - dbt_utils.expression_is_true:
-                  expression: ">= 0"
+              - dbt_utils.expression_is_true:     # needs dbt_utils in packages.yml
+                  arguments:                      # dbt 1.10+: test arguments go under
+                    expression: ">= 0"            # arguments; older versions take them directly
+      - name: customers                       # read by stg_customers and the snapshot
 
 # models/marts/_models.yml
 version: 2
 models:
+  - name: stg_orders
+    columns:
+      - name: status
+        tests:
+          # Test the cleaned value: raw status still has mixed case ('Completed')
+          - accepted_values:
+              arguments:
+                values: ['pending', 'completed', 'cancelled', 'refunded']
   - name: fct_orders
     description: "One row per order with enriched customer data"
     columns:
@@ -464,8 +487,9 @@ models:
         tests:
           - not_null
           - relationships:
-              to: ref('dim_customers')
-              field: customer_id
+              arguments:
+                to: ref('dim_customers')
+                field: customer_id
 ```
 
 ### Macros (reusable SQL)
@@ -533,8 +557,10 @@ class PaginatedExtractor:
                 resp.raise_for_status()
                 return resp.json()
             except requests.RequestException as e:
-                if attempt == self.max_retries - 1:
-                    raise
+                status = e.response.status_code if e.response is not None else None
+                retryable = status is None or status == 429 or status >= 500
+                if not retryable or attempt == self.max_retries - 1:
+                    raise   # a 401 or 404 will not fix itself; fail at once
                 sleep_time = self.backoff_factor ** attempt
                 logger.warning(f"Attempt {attempt+1} failed: {e}. Retrying in {sleep_time}s")
                 time.sleep(sleep_time)
@@ -571,8 +597,8 @@ class PaginatedExtractor:
 
 ```python
 # sensors/wait_for_upstream.py
-from airflow.sensors.filesystem import FileSensor
-from airflow.sensors.sql import SqlSensor
+from airflow.sensors.filesystem import FileSensor  # Airflow 3: airflow.providers.standard.sensors.filesystem
+from airflow.providers.common.sql.sensors.sql import SqlSensor  # airflow.sensors.sql no longer exists
 from airflow.providers.http.sensors.http import HttpSensor
 from airflow.decorators import dag, task
 from datetime import datetime, timedelta
@@ -597,7 +623,8 @@ def sensor_examples():
         sql="""
             SELECT COUNT(*) > 0
             FROM orders
-            WHERE DATE(updated_at) = '{{ ds }}'
+            WHERE updated_at >= '{{ ds }}'::date          -- a range, so an index on
+              AND updated_at <  '{{ ds }}'::date + 1      -- updated_at can be used
               AND status = 'completed'
         """,
         poke_interval=120,
@@ -678,6 +705,9 @@ FROM {{ source('ecommerce', 'customers') }}
 
 ```bash
 dbt snapshot   # creates/updates the snapshot table
+# strategy='timestamp' only sees changes that also bump updated_at; a row edited without
+# touching updated_at is never versioned. If the source does not maintain updated_at
+# reliably, use strategy='check' with check_cols=['country', 'segment'].
 # dbt adds:
 #   dbt_scd_id       -- unique key for this version
 #   dbt_updated_at   -- the source updated_at of this version (used internally by dbt)
@@ -698,8 +728,9 @@ WHERE customer_id = 42
 
 ## Section 7: dbt seeds (small reference data)
 
+`seeds/country_codes.csv` (CSV has no comment syntax, so the file starts with the header):
+
 ```csv
--- seeds/country_codes.csv
 country_code,country_name,region
 US,United States,Americas
 UK,United Kingdom,Europe
@@ -714,12 +745,15 @@ dbt seed   # loads CSV into a table in your DW
 
 ```sql
 -- models/staging/stg_orders_with_region.sql
+-- Orders carry no country; it comes from the customer
 SELECT
     o.*,
+    c.country,
     cc.country_name,
     cc.region
 FROM {{ ref('stg_orders') }} o
-LEFT JOIN {{ ref('country_codes') }} cc ON o.country = cc.country_code
+LEFT JOIN {{ ref('stg_customers') }} c ON o.customer_id = c.customer_id
+LEFT JOIN {{ ref('country_codes') }} cc ON c.country = cc.country_code
 ```
 
 ## Exercises
