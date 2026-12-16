@@ -20,7 +20,7 @@
 | Streaming vs logical replication | Physical WAL copy of the whole cluster, read-only replicas vs per-table row changes, cross-version, the basis of CDC. |
 | `json` vs `jsonb` | Text kept as written vs parsed binary, indexable, duplicate keys removed. |
 
-Priority: study sections 1, 2, 3, 7 first, then 4, 5, 8. Section 6 can wait; it is covered in more depth in [MySQL vs PostgreSQL](../mysql-vs-postgresql/README.md).
+Priority: study sections 1, 2, 3, 7 first, then 4, 5, 8. Section 6 can wait; it is covered in more depth in [MySQL vs PostgreSQL](../mysql-vs-postgresql/README.md). After this pillar and Pillar 3, [PostgreSQL internals](../postgresql-internals/README.md) covers what happens underneath: HOT updates, WAL and checkpoints, wraparound, lock queues, generic plans, and point-in-time recovery.
 
 > Say this in the interview: "Postgres uses MVCC, so readers don't block writers, but every update leaves a dead tuple that autovacuum must clean. I read `EXPLAIN (ANALYZE, BUFFERS)` by comparing estimated and actual rows."
 

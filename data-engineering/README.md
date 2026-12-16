@@ -45,6 +45,8 @@ It is written against the [WorldQuant Senior Software Engineer posting](https://
 
 Supplementary: [MySQL vs PostgreSQL](mysql-vs-postgresql/README.md), a side-by-side comparison with a migration guide and an interview cheat sheet.
 
+Supplementary: [PostgreSQL internals](postgresql-internals/README.md), read after pillars 2 and 3: buffers and the page cache, HOT updates and fillfactor, WAL and checkpoints, transaction ID wraparound, autovacuum thresholds, lock queues and deadlocks, generic plans, and point-in-time recovery.
+
 Total: about 18 weeks part-time at 2 to 3 hours a day.
 
 Every pillar has the same shape: an "In 60 seconds" summary with a "Do not confuse" table, worked sections with runnable code, exercises, ten or more interview questions with hidden answers, and a table of common problems and fixes.

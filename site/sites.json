@@ -24,6 +24,7 @@
         "01-sql-fundamentals/README.md",
         "02-postgresql-deep-dive/README.md",
         "03-query-optimization/README.md",
+        "postgresql-internals/README.md",
         "04-analytical-stores/README.md",
         "05-etl-elt-pipelines/README.md",
         "06-batch-processing/README.md",
