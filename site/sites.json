@@ -57,11 +57,12 @@
     },
     {
       "slug": "high-performance-python",
-      "source": "",
+      "source": "high-performance-python",
       "title": "High Performance Python",
       "description": "How to make Python meet a speed or memory target without guessing: profile, find the bottleneck, change one thing, and measure again.",
-      "meta": "Based on the third edition",
-      "status": "soon"
+      "meta": "13 chapters, based on the third edition",
+      "status": "live",
+      "build": "markdown"
     }
   ]
 }

@@ -1,64 +1,72 @@
-# High Performance Python — Learner Guide
+# High Performance Python: learner guide
 
 [All books](../README.md)
 
-## The Book in One Minute
+Notes on *High Performance Python*, 3rd edition, by Micha Gorelick and Ian Ozsvald (O'Reilly, 2025). The authors publish the book's code at [mynameisfiber/high_performance_python_3e](https://github.com/mynameisfiber/high_performance_python_3e), and each chapter note links to its folder there.
 
-**Main question:** how can you make Python meet a real speed or memory target without guessing?
+## The book in one paragraph
 
-**Answer:** measure a representative workload, identify its limiting resource, reduce unnecessary work and data movement, then choose specialized libraries, compilation, or parallel execution if needed.
+The book asks how to make Python meet a real speed or memory target without guessing. Its answer is a loop: get a correct version with tests, profile it on representative data, find the resource that limits it (CPU, memory, I/O or communication), make one change, check the answers are unchanged, and measure again. The tools follow from the limit. Better data structures and algorithms come first, then NumPy and pandas or Polars for array and table work, then compilers for hot loops, async I/O for waiting, processes for CPU parallelism, and clusters only when one machine is not enough.
 
-**Mental model:** correctness baseline → profile → bottleneck hypothesis → one change → validate results → benchmark again.
+## How the numbers in these notes were checked
 
-**Edition:** the chapter notes identify the third edition. Their numerical tables have not been independently reproduced or checked against the book; use them to understand possible mechanisms, not predict your own speedup.
+Each figure in a chapter note is labeled with its source.
 
-## Quick Route (About 30–45 Minutes)
+- "Book" or "the book reports" means a figure from the book, and it has not been rerun. Your hardware will give different absolute numbers.
+- "Measured here" means the code was run for these notes on an Apple M3 Pro (12 cores, 36 GB) with CPython 3.12 unless the note says otherwise. Most runs used the book's repository code, or the snippet shown in the note.
+- CPython internals were checked on CPython 3.12. These include list over-allocation, dict and set resize points, object sizes and string storage.
 
-1. [Ch. 1: Performance fundamentals](chapter-01-understanding-performant-python-summary.md) — understand computation and data movement.
-2. [Ch. 2: Profiling](chapter-02-profiling-to-find-bottlenecks-summary.md) — distinguish function time, line time, and memory use.
-3. [Ch. 3: Lists/tuples](chapter-03-lists-and-tuples-summary.md) and [Ch. 4: Dicts/sets](chapter-04-dictionaries-and-sets-summary.md) — choose better algorithms and structures.
-4. [Ch. 5: Generators](chapter-05-iterators-and-generators-summary.md) — avoid storing data unnecessarily.
-5. [Ch. 12: RAM](chapter-12-using-less-ram-summary.md) — use compact representations before adding machines.
+Running the code turned up a few places where current software behaves differently from the book. Chapter 6 covers in-place NumPy that is no longer faster on this machine, and a bug in the repository's PyTorch convolution example. The deprecated APIs are covered in chapters 6, 8 and 11 (`scipy.ndimage.filters`, `cffi.verify`, `nvidia-docker`). Chapter 13 is essays without code, so it could not be checked this way.
 
-Then branch by bottleneck:
+## A short route (about an hour)
 
-| Evidence | Next chapters | First experiment |
+1. [Chapter 1: Understanding performant Python](chapter-01-understanding-performant-python-summary.md): how CPU, memory and buses decide speed, and why Python struggles with each.
+2. [Chapter 2: Profiling](chapter-02-profiling-to-find-bottlenecks-summary.md): which tool answers which question.
+3. [Chapter 3: Lists and tuples](chapter-03-lists-and-tuples-summary.md) and [chapter 4: Dictionaries and sets](chapter-04-dictionaries-and-sets-summary.md): what the built-in structures cost.
+4. [Chapter 5: Generators](chapter-05-iterators-and-generators-summary.md): processing data without holding it all.
+5. [Chapter 12: Using less RAM](chapter-12-using-less-ram-summary.md): compact representations before more machines.
+
+Then follow what your profile shows:
+
+| Your profile shows | Read | First thing to try |
 |---|---|---|
-| Python numeric loop dominates | [6](chapter-06-matrix-and-vector-computation-summary.md), [8](chapter-08-compiling-to-c-summary.md) | NumPy expressions or a small Numba-compiled loop |
-| DataFrame transformation dominates | [7](chapter-07-pandas-dask-polars-summary.md) | Filter/project early; compare vectorized or lazy expressions |
-| Waiting on network/DB dominates | [9](chapter-09-async-io-summary.md) | Bounded async I/O using compatible clients |
-| Independent Python CPU tasks dominate | [10](chapter-10-multiprocessing-summary.md) | Batched process-pool tasks; measure serialization overhead |
-| One machine is still insufficient | [11](chapter-11-clusters-and-job-queues-summary.md) | Compare vertical scaling before distributing |
+| A Python loop over numbers | [6](chapter-06-matrix-and-vector-computation-summary.md), [8](chapter-08-compiling-to-c-summary.md) | NumPy array expressions; Numba `@jit` for loops that cannot be vectorized |
+| Row-by-row DataFrame work | [7](chapter-07-pandas-dask-polars-summary.md) | a whole-column expression; then `apply(raw=True, engine="numba")`; then Polars lazy |
+| Waiting on the network or a database | [9](chapter-09-async-io-summary.md) | async client with a `Semaphore` limit |
+| Independent CPU-bound Python tasks | [10](chapter-10-multiprocessing-summary.md) | `Pool.map` with a sensible chunk size; check pickling cost |
+| Memory close to the machine's limit | [12](chapter-12-using-less-ram-summary.md) | smaller dtypes, sparse matrices, tries, or a probabilistic sketch |
+| One machine still too small or too slow | [11](chapter-11-clusters-and-job-queues-summary.md) | a bigger machine first; then a job queue with idempotent workers |
 
-## Chapter Map
+## What each chapter teaches
 
-| Chapter | What to retain |
+| Chapter | What to remember |
 |---|---|
-| [1 — Understanding performance](chapter-01-understanding-performant-python-summary.md) | Locality, interpreter overhead, and correct-before-fast development |
-| [2 — Profiling](chapter-02-profiling-to-find-bottlenecks-summary.md) | Profile to locate work; benchmark separately to compare changes |
-| [3 — Lists and tuples](chapter-03-lists-and-tuples-summary.md) | Indexed lookup, sorted search, resize overhead, fixed structure |
-| [4 — Dictionaries and sets](chapter-04-dictionaries-and-sets-summary.md) | Average constant-time operations need sound hash/equality behavior |
-| [5 — Iterators and generators](chapter-05-iterators-and-generators-summary.md) | Laziness reduces retained data, but not all state or computation |
-| [6 — Matrix/vector computation](chapter-06-matrix-and-vector-computation-summary.md) | Typed buffers, vectorized work, reuse, and CPU/GPU transfer costs |
-| [7 — Pandas, Dask, Polars](chapter-07-pandas-dask-polars-summary.md) | Column expressions, lazy optimization, partitioning, and dtype choice |
-| [8 — Compiling](chapter-08-compiling-to-c-summary.md) | Compile hot loops, not necessarily the entire application |
-| [9 — Async I/O](chapter-09-async-io-summary.md) | Overlap waits; bound concurrency and keep the loop responsive |
-| [10 — Multiprocessing](chapter-10-multiprocessing-summary.md) | Account for startup, data transfer, shared memory, and random streams |
-| [11 — Clusters/job queues](chapter-11-clusters-and-job-queues-summary.md) | Distributed systems add operational and delivery complexity |
-| [12 — Less RAM](chapter-12-using-less-ram-summary.md) | Compact types and structures chosen for the questions you ask |
-| [13 — Field lessons](chapter-13-lessons-from-the-field-summary.md) | Solving the right problem can eliminate the optimization entirely |
+| [1: Understanding performant Python](chapter-01-understanding-performant-python-summary.md) | Speed comes from keeping data close to the CPU and doing more work per instruction; make it work, make it right, make it fast |
+| [2: Profiling](chapter-02-profiling-to-find-bottlenecks-summary.md) | `cProfile` for functions, `line_profiler` for lines, Scalene for Python against native time, py-spy for running processes |
+| [3: Lists and tuples](chapter-03-lists-and-tuples-summary.md) | O(1) by index, `bisect` for sorted search, about 12.5% over-allocation in lists, tuple literals that are compile-time constants |
+| [4: Dictionaries and sets](chapter-04-dictionaries-and-sets-summary.md) | How hashing and probing work, when tables resize, and why a bad `__hash__` can lose to a list |
+| [5: Iterators and generators](chapter-05-iterators-and-generators-summary.md) | Lazy pipelines with `itertools`, single-pass limits, and `deque` windows |
+| [6: Matrix and vector computation](chapter-06-matrix-and-vector-computation-summary.md) | Contiguous typed arrays, fewer temporaries, `numexpr`, GPU transfer costs and precision |
+| [7: Pandas, Dask and Polars](chapter-07-pandas-dask-polars-summary.md) | dtypes and missing values, the fast ways to apply row functions, never `concat` in a loop, Dask partitions, Polars lazy queries |
+| [8: Compiling to C](chapter-08-compiling-to-c-summary.md) | Cython types and `prange`, Numba, PyPy, `ctypes`, `cffi`, `f2py` and Rust with PyO3 |
+| [9: Asynchronous I/O](chapter-09-async-io-summary.md) | Event loops, `TaskGroup`, limiting concurrency, batching, and keeping CPU work off the loop |
+| [10: Multiprocessing](chapter-10-multiprocessing-summary.md) | Start methods, chunk size, queues and poison pills, shared memory, locks, Joblib |
+| [11: Clusters and job queues](chapter-11-clusters-and-job-queues-summary.md) | When a cluster is worth it, failure stories, queue guarantees, Docker for reproducibility |
+| [12: Using less RAM](chapter-12-using-less-ram-summary.md) | Real object sizes, NumExpr, tries, the hashing trick, Morris, KMV, Bloom and HyperLogLog |
+| [13: Lessons from the field](chapter-13-lessons-from-the-field-summary.md) | Solving the right problem can remove the need to optimize at all |
 
-## Do Not Confuse
+## Pairs that are easy to confuse
 
-- **Big-O vs. measured time:** hash/equality costs, caches, allocation, and input sizes influence actual runtime.
-- **Vectorized vs. zero-copy:** an array expression may execute native code but still allocate large intermediates.
-- **Less precision vs. free speed:** narrower floats change numerical behavior. Check tolerance and stability, including GPU mixed precision.
-- **Concurrency vs. parallelism:** async overlaps waits; it does not distribute Python CPU work across cores.
-- **`fork` vs. copying:** inherited memory starts copy-on-write; task arguments may still be serialized. Explicit shared memory works differently.
+- Big-O and measured time: hashing, caches, allocation and input size all change real run time. An O(log n) search can lose to an O(n) scan on a list of ten items.
+- Vectorized and allocation-free: a NumPy expression runs in C but can still create several full-size temporary arrays.
+- Lower precision and free speed: float32 and float16 change the results. Check accuracy against a float64 run.
+- Concurrency and parallelism: async I/O overlaps waiting on one thread, and does not spread Python CPU work across cores.
+- `fork` and copying: forked memory is shared until written, task arguments are still pickled, and `spawn` and `forkserver` share nothing implicitly.
+- Approximate count and approximate membership: HyperLogLog estimates how many distinct items there are, and a Bloom filter estimates whether one item was seen.
 
-## Practice (15–25 Minutes)
+## Practice (15 to 25 minutes)
 
-Compare repeated membership checks while including construction cost:
+Compare repeated membership checks, including the cost of building the set:
 
 ```python
 from timeit import repeat
@@ -79,16 +87,17 @@ def build_and_scan_set():
 
 assert scan_list() == scan_set() == build_and_scan_set() == 1000
 for fn in (scan_list, scan_set, build_and_scan_set):
-    print(fn.__name__, repeat(fn, number=1, repeat=3))
+    print(fn.__name__, min(repeat(fn, number=1, repeat=5)))
 ```
 
-Repeat with one query instead of 1,000. Explain why a better lookup complexity may not justify constructing a new set for one lookup. Record Python version, input size, repeats, and whether setup was included; do not infer memory use from timing.
+Then change `queries` to a single value and run it again. Explain why the faster lookup does not justify building a set for one query. Write down the Python version, input size, number of repeats, and whether setup was included. Timing tells you nothing about memory, so measure memory separately with `tracemalloc`.
 
-## Self-Check
+## Self-check
 
-1. Why should correctness tests run before and after an optimization?
-2. When can threads accelerate CPU-heavy work on GIL-enabled CPython?
+1. Why should the same tests run before and after an optimization?
+2. When can threads speed up CPU-heavy work on standard CPython?
 3. Which question needs a Bloom filter, and which needs HyperLogLog?
-4. What can make more process workers slower?
+4. Name four reasons that adding process workers can make a job slower.
+5. Why can an in-place NumPy rewrite be faster in the book and not on your machine?
 
-**Answer cues:** preserve semantics; native code releases the GIL; approximate membership vs. unique count; transfer, contention, startup, oversubscription, RAM pressure.
+Answers: (1) to prove the faster code gives the same answers; (2) when the work runs in native code that releases the GIL, such as many NumPy operations or Cython `nogil` blocks, or on the free-threaded build; (3) "have I seen this item?" needs a Bloom filter, and "how many distinct items?" needs HyperLogLog; (4) pickling and messaging overhead, too-small tasks, more workers than cores or competing thread pools, and running out of RAM; (5) newer NumPy versions and hardware with large caches and fast memory make temporary arrays cheaper, so measure on the machine you will use.

@@ -1,26 +1,36 @@
-# Chapter 2 Summary: Profiling to Find Bottlenecks
-*High Performance Python, 3rd Edition*
+# Chapter 2: Profiling to find bottlenecks
 
----
+*High Performance Python, 3rd edition. Code: [02_profiling](https://github.com/mynameisfiber/high_performance_python_3e/tree/main/02_profiling)*
 
-## Core Philosophy
+Profiling tells you where a program spends its time and memory, so you fix the part that matters instead of the part you suspect. The chapter walks through a set of tools from coarse to fine and uses each one on the same example. Its rule is to form a hypothesis first, then measure, and to keep your tests running while you change code.
 
-> **Never optimize without profiling first. Form a hypothesis, then measure.**
+## The running example: a Julia set
 
-"Always be driven by results that you have measured." Profiling inevitably slows code, but the insights are invaluable. The goal is to identify where time is actually spent — not where you *think* it is spent.
+The example builds a 1,000 by 1,000 grid of complex numbers and, for each point, counts how many times `z = z * z + c` can repeat before `abs(z)` reaches 2, up to 300 iterations:
 
----
+```python
+def calculate_z_serial_purepython(maxiter, zs, cs):
+    """Calculate output list using Julia update rule"""
+    output = [0] * len(zs)
+    for i in range(len(zs)):
+        n = 0
+        z = zs[i]
+        c = cs[i]
+        while abs(z) < 2 and n < maxiter:
+            z = z * z + c
+            n += 1
+        output[i] = n
+    return output
+```
 
-## Benchmark: The Julia Set
+The script checks `sum(output) == 33219980`, which is a cheap way to confirm any optimized version still gives the same answer. The work is CPU-bound and uneven: some points escape after one step, others run all 300 iterations. That unevenness comes back in chapter 10, when the work is split across processes.
 
-The chapter uses a **Julia set** calculation as its running example — a CPU-bound 1,000×1,000 pixel computation with a tight inner `while` loop. It's a realistic stand-in for scientific number-crunching workloads.
+## The tools, from coarse to fine
 
----
+### Timing with `print` and a decorator
 
-## Profiling Tools (from coarse to fine)
+The simplest measurement is a timer around a function. Use `time.perf_counter()`, which is monotonic and high resolution:
 
-### 1. `print` + Decorator Timing
-Simplest approach — wrap a function with the monotonic, high-resolution `time.perf_counter()` before and after.
 ```python
 import time
 from functools import wraps
@@ -30,134 +40,155 @@ def timefn(fn):
     def measure_time(*args, **kwargs):
         t1 = time.perf_counter()
         result = fn(*args, **kwargs)
-        print(f"{fn.__name__} took {time.perf_counter()-t1:.2f}s")
+        t2 = time.perf_counter()
+        print(f"@timefn: {fn.__name__} took {t2 - t1:.2f} seconds")
         return result
     return measure_time
 ```
-Fast to add, but clutters output. Use the `timeit` module for micro-benchmarks.
 
-### 2. Unix `time` Command
+For small pieces of code, use `timeit`, which repeats the statement and reports the best run. From the command line: `python -m timeit -n 5 -r 1 -s "import julia1" "julia1.calc_pure_python(1000, 300)"`. In IPython, `%timeit` does the same.
+
+### The Unix `time` command
+
+`/usr/bin/time -p python julia1_nopil.py` reports three numbers. `real` is wall-clock time, `user` is CPU time spent in your code, and `sys` is CPU time spent in the kernel on your behalf. If `real` is much larger than `user + sys`, the program is waiting on something, usually I/O. GNU `time --verbose` (on Linux) and `time -l` (on macOS) also report the maximum resident set size, which is the peak RAM used. None of this needs code changes.
+
+### `cProfile`: which functions take the time
+
 ```bash
-/usr/bin/time -p python script.py
-/usr/bin/time --verbose python script.py  # GNU/Linux: max RSS, page faults
-/usr/bin/time -l python3 script.py        # macOS/BSD resource statistics
+python -m cProfile -s cumulative julia1_nopil.py
+python -m cProfile -o profile.stats julia1_nopil.py   # save for later analysis
 ```
-Reports `real`, `user`, `sys` times and **Maximum resident set size** (peak RAM). No code changes required.
 
-### 3. `cProfile` — Function-Level Profiling
-```bash
-python -m cProfile -s cumulative script.py
-python -m cProfile -o profile.stats script.py
+Output measured here (Apple M3 Pro, CPython 3.12):
+
 ```
-Key columns: `ncalls`, `tottime` (time in function, excluding callees), `cumtime` (inclusive time).
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+        1    2.705    2.705    3.957    3.957 julia1_nopil.py:9(calculate_z_serial_purepython)
+ 34219980    1.252    0.000    1.252    0.000 {built-in method builtins.abs}
+  2002000    0.096    0.000    0.096    0.000 {method 'append' of 'list' objects}
+```
 
-- Adds significant overhead (~2× slowdown), but gives a full call tree
-- Use `pstats` to load, sort, and print callers/callees programmatically
-- **SnakeViz** (`pip install snakeviz`) visualizes the output as a zoomable diagram
+`tottime` is time inside the function itself, and `cumtime` includes the functions it calls. The function took 1.67 seconds without the profiler and 3.96 seconds with it, so expect the profiler to slow your code by roughly two times. Load saved stats with the `pstats` module to sort them and print callers and callees. SnakeViz (`pip install snakeviz`, then `snakeviz profile.stats`) draws them as a zoomable chart.
 
-### 4. `line_profiler` — Line-by-Line CPU Profiling
+The most useful number here is `ncalls` for `abs`: 34,219,980 calls. That is the total number of inner-loop iterations, and it tells you the inner loop is where the time goes.
+
+### `line_profiler`: which lines take the time
+
 ```bash
 pip install line_profiler
-kernprof -l -v script.py
+kernprof -l -v julia1_lineprofiler.py
 ```
-Mark functions with `@profile`. Reports `% Time` per line.
 
-Julia set findings:
-- `while abs(z) < 2 and n < maxiter:` → **44% of total time** (the hottest line)
-- `z = z * z + c` → 29%
-- `n += 1` → 22%
+Decorate the function to measure with `@profile`. `kernprof` adds that name when it runs the script. In the book's run, the `while abs(z) < 2 and n < maxiter:` line takes about 44% of the time, `z = z * z + c` about 29% and `n += 1` about 22%. Almost all the time is in three lines of the inner loop, which leaves little to optimize elsewhere in pure Python.
 
-> Tip: **Print and annotate the output** as you iterate; keep a record of changes. Use representative data.
+The book then tests a hypothesis: since `n < maxiter` is cheaper than `abs(z) < 2`, does putting it first make the loop faster? The book's code has both versions (`julia1_nopil_originalif.py` and `julia1_nopil_swappedif.py`). Measured here, the two orders took 1.67 and 1.70 seconds, which is no real difference. Both conditions are true on almost every one of the 34 million iterations, so `and` evaluates both of them either way. The order only matters on the final check for each point, about one million times. A guess that sounds reasonable can turn out wrong, and a few minutes of measuring settles it.
 
-### 5. `memory_profiler` — Line-by-Line RAM Profiling
+### `memory_profiler`: which lines use RAM
+
 ```bash
-pip install memory_profiler psutil
-python -m memory_profiler script.py
-mprof run script.py && mprof plot
+pip install memory_profiler
+python -m memory_profiler julia1_memoryprofiler.py
+mprof run julia1_memoryprofiler.py && mprof plot
 ```
-Mark functions with `@profile`. Reports RAM per line (via `Mem usage` column).
 
-- Runs 10–100× slower than normal
-- Use `%memit` in Jupyter/IPython for quick checks
-- Use `--pdb-mmem=XXX` to drop into pdb when RAM exceeds a threshold
+It reports memory use after each line, and it slows the program by 10 to 100 times, so use a smaller input. In the book's output, the loop over one million points grows memory by about 48 MiB and peaks around 146 MiB. `mprof` records memory over time, and labeled `with profile.timestamp("name"):` blocks mark phases on the plot. In IPython, `%memit` gives a quick peak-memory figure for one statement. `--pdb-mmem=N` drops you into the debugger when memory passes N MB.
 
-Julia set finding: removing two pre-built lists (`zs`, `cs`) cut peak RAM from **140 MB → 60 MB**.
+The book uses it to find that building the `zs` and `cs` lists of a million complex numbers each costs far more RAM than the calculation itself.
 
-### 6. Scalene — Combined CPU + RAM + GPU Profiling
+### Scalene: CPU, memory and GPU together
+
 ```bash
 pip install scalene
-scalene script.py
+scalene julia1_nopil.py
 ```
-- No code changes needed (or add `@profile` for targeted profiling)
-- Distinguishes **Python time** vs **native (C) time** vs **system time**
-- Very low overhead compared to `line_profiler` + `memory_profiler`
-- Has `%%scalene` magic for Jupyter cells
-- Can suggest optimizations via ChatGPT API (be skeptical)
 
-### 7. PySpy — Zero-Intrusion Sampling Profiler
+Scalene samples instead of tracing, so it adds little overhead. It splits time per line into Python time, native time (inside C extensions) and system time, and it reports memory allocation and copy volume per line. The split shows whether a line is slow because of interpreter overhead, which you can fix in Python, or because it waits in native code. Scalene can also send code to an LLM for suggested optimizations. Treat those suggestions like any untested change, and measure them.
+
+### py-spy: profile a running process
+
 ```bash
 pip install py-spy
-py-spy top --pid <PID>
-py-spy record -o profile.svg -- python script.py
+py-spy top --pid 12345              # live view, like top
+py-spy record -o profile.svg -- python julia1_nopil.py   # flame graph
 ```
-- Attaches to a **running process** — no code changes, no restart needed
-- Very useful for production systems and web servers
-- Generates flame charts; supports subprocess profiling
 
-### 8. VizTracer — Interactive Time-Based Call Stack
+py-spy reads the interpreter's memory from outside the process, so you can attach it to a long-running job or web server without changing or restarting it. Attaching to another process may need `sudo`. It can also follow subprocesses and show native frames.
+
+### VizTracer: a timeline of every call
+
 ```bash
 pip install viztracer
-viztracer script.py && vizviewer results.json
+viztracer julia1_nopil.py && vizviewer result.json
 ```
-- Left-to-right timeline of all function calls with zoom/click interactivity
-- Tracks arguments, return values, and time per call
-- Useful for diagnosing Pandas internals, deep call stacks, and concurrent code
 
----
+VizTracer records every function entry and exit and shows them on a zoomable timeline. A flame graph adds up the time per function, while the timeline keeps the order of calls, so you can see when each call happened, how long it took and what it called. The book uses it to look inside pandas, and it also helps with threads and async code.
 
-## Bytecode Inspection
+## Reading bytecode with `dis`
 
-### `dis` Module
+`dis.dis(fn)` shows the bytecode CPython runs. The book compares two ways to sum a range:
+
 ```python
-import dis
-dis.dis(some_function)
+def fn_expressive(upper=1_000_000):
+    total = 0
+    for n in range(upper):
+        total += n
+    return total
+
+def fn_terse(upper=1_000_000):
+    return sum(range(upper))
 ```
-Shows stack-based CPython bytecode. Instruction count alone does not predict runtime: instructions do different amounts of work and specialization changes their cost.
 
-Key insight: `fn_terse` (using `sum(range(n))`) runs **2.7× faster** than `fn_expressive` (manual loop) because it calls an optimized C function with only 6 bytecode instructions vs. 17.
+Measured here on CPython 3.12, `fn_expressive` has 17 bytecode instructions and takes 18.3 ms, and `fn_terse` has 7 and takes 7.5 ms, about 2.4 times faster. The loop in `fn_terse` runs inside the C implementation of `sum`, so the interpreter does not run a bytecode loop per item. Fewer instructions do not always mean faster code, because one instruction can call into a large C function. The difference is in how much of the loop happens in the interpreter.
 
-### Specialist (Python 3.11+)
-```bash
-pip install specialist
-specialist script.py
-```
-Color-codes bytecode "specializations" — green means the interpreter has found stable types and is running fast. Helps spot where dynamic typing is hurting performance.
+### Specialist
 
----
+On Python 3.11 and later, `specialist` (`pip install specialist`) colors source lines by how well the adaptive interpreter specialized their bytecode. Green means the interpreter found stable types and used a fast path. Red marks places where types change and it keeps falling back to the generic path.
 
-## Unit Testing During Optimization
+## Keep tests running while you profile
 
-Always maintain a test suite while profiling. **Never optimize with tests disabled.**
+`@profile` only exists when `kernprof` or `memory_profiler` runs the script, so a plain test run fails with `NameError`. The book's fix is a no-op decorator:
 
-### No-op `@profile` Decorator
-Add this to prevent `NameError` when running tests without `line_profiler`/`memory_profiler`:
 ```python
-if 'line_profiler' not in dir() and 'profile' not in dir():
+if "line_profiler" not in dir() and "profile" not in dir():
     def profile(func):
         def inner(*args, **kwargs):
             return func(*args, **kwargs)
         return inner
 ```
 
----
+With that in place, `pytest` runs the same file you profile, and you can check after each change that the answers have not changed.
 
-## Profiling Best Practices
+## Making measurements trustworthy
 
-- **Form a hypothesis before profiling** — verifies your intuition and helps you learn
-- Isolate the code under test from the larger project
-- Use representative data
-- Disable CPU accelerators (Turbo Boost, SpeedStep) for stable benchmarks
-- Run experiments many times; use AC power, not battery
-- Use source control — branch before optimizing
-- Profile **before and after** every change to confirm the optimization worked
-- Check that your test suite covers all code paths being benchmarked (`coverage.py`)
+- Write down what you expect before profiling. It forces you to state a model, and the result will either confirm it or show you where it is wrong.
+- Profile with data shaped like production data. A Julia grid that escapes quickly behaves differently from one that does not.
+- Close other heavy programs, plug in your laptop, and be aware that CPU boost modes (Turbo Boost, power saving) change clock speed between runs.
+- Run each measurement several times and compare the best or the median, not a single run.
+- Commit before you start, change one thing at a time, and record the result of each change.
+- Check with `coverage.py` that your tests exercise the code paths you optimize.
+
+## Which tool for which question
+
+| Question | Tool |
+|---|---|
+| How long does the whole program take, and is it waiting? | `/usr/bin/time` |
+| Which function is slow? | `cProfile` with SnakeViz, or py-spy |
+| Which line is slow? | `line_profiler`, Scalene |
+| Is the time in Python or in native code? | Scalene |
+| Which line allocates memory? | `memory_profiler`, Scalene |
+| What is a running server doing right now? | `py-spy top` |
+| In what order do calls happen? | VizTracer |
+| What does the interpreter actually execute? | `dis`, `specialist` |
+
+## Try it
+
+Clone the book's repository and run `02_profiling/cpu_profiling/julia1_nopil.py` under `cProfile`, then under py-spy with `--format speedscope`. Compare the total time with and without each profiler. Then change `desired_width` from 1000 to 500 and predict how `ncalls` for `abs` will change before you run it.
+
+## Self-check
+
+1. `cumtime` for a function is 10 seconds and its `tottime` is 0.1 seconds. Where is the time going?
+2. Why would you use py-spy instead of `cProfile` on a production web server?
+3. `real` is 60 seconds, and `user` plus `sys` is 5 seconds. What kind of bottleneck is this?
+4. Why keep a no-op `@profile` decorator in the code?
+
+Answers: (1) in the functions it calls; (2) py-spy attaches from outside without restarting or changing the code, and its sampling adds little overhead; (3) the program is mostly waiting, probably on I/O, so CPU optimizations will not help much; (4) so the same file runs under the test suite as well as under the profiler.

@@ -1,197 +1,273 @@
-# Chapter 6 Summary: Matrix and Vector Computation
-*High Performance Python, 3rd Edition*
+# Chapter 6: Matrix and vector computation
 
----
+*High Performance Python, 3rd edition. Code: [06_matrix](https://github.com/mynameisfiber/high_performance_python_3e/tree/main/06_matrix)*
 
-## Core Problem: 2D Diffusion Equation
+This chapter takes one numerical problem, a 2D diffusion simulation, from pure Python to NumPy to the GPU, and measures each step. Along the way it explains why Python lists are slow for numbers, why memory allocation matters, and why a library that "should" be faster sometimes is not.
 
-The chapter uses a **2D heat/diffusion simulation** as its benchmark problem throughout. Each grid cell is updated from its four neighbors each iteration — an inherently vectorizable operation. This drives all comparisons between pure Python, NumPy, and GPU code.
+## The problem: 2D diffusion
 
----
+Diffusion describes how heat or dye spreads. On a grid, each step updates every cell from its four neighbors using the discrete Laplacian:
 
-## Why Pure Python Lists Are Slow for Numerical Work
+```
+new[i][j] = old[i][j] + D * dt * (old[i+1][j] + old[i-1][j] + old[i][j+1] + old[i][j-1] - 4 * old[i][j])
+```
 
-### Two Root Causes
+The book wraps the edges around (periodic boundaries), so the neighbor of the last row is the first row. Every cell does the same arithmetic, which makes the problem a good fit for vector instructions.
 
-**1. Memory Fragmentation**
-Python lists store *pointers* to objects, not the objects themselves. Grid data is scattered across RAM. To read `grid[5][2]` requires **two pointer dereferences** before reaching actual data. This means:
-- Data is not contiguous in memory
-- The CPU cannot move it in one block transfer
-- CPU caches are underutilized → more cache misses
+The pure Python version from the book:
 
-**2. No Vectorization**
-Python's interpreter cannot detect when a `for` loop is doing uniform arithmetic and issue SIMD/vector CPU instructions. Every element is processed one at a time.
+```python
+grid_shape = (512, 512)
 
-### Profiling with `perf`
-Linux's `perf stat` reveals what's really happening at the CPU level:
+def evolve(grid, dt, D=1.0):
+    xmax, ymax = grid_shape
+    new_grid = [[0.0] * ymax for x in range(xmax)]
+    for i in range(xmax):
+        for j in range(ymax):
+            grid_xx = grid[(i + 1) % xmax][j] + grid[(i - 1) % xmax][j] - 2.0 * grid[i][j]
+            grid_yy = grid[i][(j + 1) % ymax] + grid[i][(j - 1) % ymax] - 2.0 * grid[i][j]
+            new_grid[i][j] = grid[i][j] + D * (grid_xx + grid_yy) * dt
+    return new_grid
+```
 
-| Metric | What It Tells You |
+## Why lists are slow for this
+
+The book names two problems.
+
+The first is memory fragmentation. A list of lists holds pointers to rows, and each row holds pointers to separate float objects. Reading `grid[5][2]` follows a pointer to the row and then a pointer to the float. The floats are scattered across RAM, so the CPU cannot pull a run of them into cache in one transfer. Most of each cache line it loads is data the loop does not use.
+
+The second is the lack of vectorization. The interpreter runs one bytecode at a time and cannot issue SIMD instructions for a loop, even though every cell does the same work.
+
+### Seeing it with `perf`
+
+On Linux, `perf stat -e cycles,instructions,cache-references,cache-misses,branches,branch-misses,task-clock,faults python diffusion_python.py` reports what the CPU did:
+
+| Counter | What it tells you |
 |---|---|
-| `instructions` | Total CPU instructions issued |
-| `cycles` | CPU cycles used (compare to instructions for pipeline efficiency) |
-| `cache-references` | Times the CPU looked in cache |
-| `cache-misses` | Times data wasn't in cache (required slow RAM fetch) |
-| `branches` | How many conditional branches in the code |
-| `branch-misses` | Branch prediction failures (pipeline disruption) |
-| `cs` (context switches) | Program interrupted by OS |
-| `page-faults` | First memory access triggers OS to actually allocate |
+| `instructions` and `cycles` | instructions per cycle; low IPC means the CPU is waiting, often on memory |
+| `cache-references` and `cache-misses` | how often data was not in cache and had to come from RAM |
+| `branches` and `branch-misses` | mispredicted branches flush the CPU pipeline |
+| `page-faults` (or `faults`) | first touches of newly allocated memory, which the kernel has to map |
+| `context-switches` | how often the OS interrupted the program |
 
----
+`perf` is Linux only. On macOS, Instruments shows similar counters.
 
-## Key Optimization 1: Eliminate Redundant Memory Allocation
+## Step 1: stop allocating in the loop
 
-Pure Python version allocates a fresh `new_grid` list on **every iteration** of the simulation loop:
+The pure Python version builds a new 512 by 512 grid every iteration. The fix is to allocate two grids once and swap them:
+
 ```python
-new_grid = [[0.0] * ymax for _ in range(xmax)]  # 58ms per call!
+def evolve(grid, dt, out, D=1.0):
+    ...                                  # write results into out instead of a new list
+
+for _ in range(num_iterations):
+    evolve(grid, 0.1, next_grid)
+    grid, next_grid = next_grid, grid    # swaps references, copies nothing
 ```
 
-Fix: allocate once upfront and **swap references**:
+The book reports about a 16% speedup from this change alone. Measured here (Apple M3 Pro, CPython 3.12), a 512 by 512 step went from 45.5 ms to 38.5 ms. Allocation costs more than the allocator call. New memory has to be filled with zeros and, the first time it is touched, mapped by the kernel (the page faults in the `perf` output).
+
+## Step 2: NumPy
+
+A NumPy array stores raw numbers of one type in one contiguous block. Arithmetic on whole arrays runs in compiled loops that use vector instructions. The book first shows this on a smaller problem, the squared norm of a vector (the sum of each value squared):
+
 ```python
-evolve(grid, 0.1, next_grid)
-grid, next_grid = next_grid, grid   # O(1) swap, no copy
+def norm_square_list(vector):
+    norm = 0
+    for v in vector:
+        norm += v * v
+    return norm
+
+def norm_square_numpy(vector):
+    return numpy.sum(vector * vector)
+
+def norm_square_numpy_dot(vector):
+    return numpy.dot(vector, vector)
 ```
 
-Result: **~16% speedup** from this single change.
+For one million integers:
 
-> **General rule**: Allocations and initialization add overhead; not every allocation calls the kernel. Reuse buffers in hot loops when profiling shows allocation costs matter.
+| Method | Book | Measured here |
+|---|---|---|
+| Python loop over a list | 48.3 ms | 23.2 ms |
+| `sum` of a generator over a list | 44.8 ms | 23.2 ms |
+| Python loop over `array.array` | 66.4 ms | 25.6 ms |
+| `numpy.sum(vector * vector)` | 0.999 ms | 0.39 ms |
+| `numpy.dot(vector, vector)` | not recorded in these notes | 0.28 ms |
 
----
+`array.array` stores raw values contiguously, but a Python loop over it has to create a new Python `int` object for every element it reads, so it is no faster than the list. NumPy is about 60 times faster here because the whole loop runs in C. `numpy.dot` is faster again because it multiplies and adds in one pass without creating the temporary `vector * vector` array.
 
-## Key Optimization 2: NumPy for Contiguous Memory + Vectorization
+The NumPy diffusion step uses `numpy.roll` to shift the grid for each neighbor:
 
-NumPy arrays store data in **contiguous blocks of memory** with a fixed type, enabling:
-- Single-block data transfers to CPU cache
-- Automatic use of SIMD/vector CPU instructions via C/Fortran backends
-- Array-level arithmetic instead of element-by-element loops
-
-### Norm-squared benchmark
-| Method | Time |
-|---|---|
-| Pure Python loop | 48.3 ms |
-| List comprehension + sum | 44.8 ms |
-| `array` module loop | 66.4 ms (slower!) |
-| **NumPy vectorized** | **999 µs (48× faster)** |
-
-> The `array` module stores data contiguously but still requires Python to unbox each element on access — no free lunch without vectorization.
-
----
-
-## Key Optimization 3: In-Place Operations and Memory Layout
-
-NumPy operations like `a + b` create **new arrays** (memory allocation). Use in-place operations:
 ```python
-out[:] = grid           # in-place copy
-out *= D * dt           # in-place multiply
-out += grid             # in-place add
+from numpy import roll
+
+def laplacian(grid):
+    return roll(grid, +1, 0) + roll(grid, -1, 0) + roll(grid, +1, 1) + roll(grid, -1, 1) - 4 * grid
+
+def evolve(grid, dt, D=1):
+    return grid + dt * D * laplacian(grid)
 ```
 
-Also use `numpy.roll` for periodic boundary conditions to avoid manual indexing.
+Measured here, a 512 by 512 step took 0.49 ms, about 90 times faster than pure Python.
 
-### Memory allocation with `memit`
-Track allocations during a function call to understand hidden costs.
+## Step 3: fewer temporary arrays
 
----
+Each `roll` and each `+` in that expression creates a new full-size array. The book's next versions remove them:
 
-## Key Optimization 4: `numexpr` — Fast In-Place Expressions
+- Use in-place operations that write into an existing array: `numpy.add(a, b, out=a)`, `a *= 2`, `numpy.copyto(out, grid)`.
+- Replace `roll`, which always allocates, with a `roll_add` function that adds shifted slices directly into an output buffer:
 
-`numexpr` evaluates complex numpy expressions in chunks that fit in CPU cache, avoiding large intermediate arrays:
 ```python
-numexpr.evaluate("D * (grid_xx + grid_yy) * dt + grid", out=out)
+from numpy import add, copyto, multiply
+
+def roll_add(rollee, shift, axis, out):
+    if shift == 1 and axis == 0:
+        out[1:, :] += rollee[:-1, :]
+        out[0, :] += rollee[-1, :]
+    elif shift == -1 and axis == 0:
+        out[:-1, :] += rollee[1:, :]
+        out[-1, :] += rollee[0, :]
+    elif shift == 1 and axis == 1:
+        out[:, 1:] += rollee[:, :-1]
+        out[:, 0] += rollee[:, -1]
+    elif shift == -1 and axis == 1:
+        out[:, :-1] += rollee[:, 1:]
+        out[:, -1] += rollee[:, 0]
+
+def laplacian(grid, out):
+    copyto(out, grid)
+    multiply(out, -4.0, out)
+    for shift, axis in ((+1, 0), (-1, 0), (+1, 1), (-1, 1)):
+        roll_add(grid, shift, axis, out)
+
+def evolve(grid, dt, out, D=1):
+    laplacian(grid, out)
+    multiply(out, D * dt, out)
+    add(out, grid, out)
 ```
 
-Benefits depend on grid size — best for medium-sized grids where cache efficiency matters most.
+The book's results show this version clearly ahead of the plain NumPy one, and `%memit` shows far less memory allocated per step. Measured here with NumPy 2.5 on an Apple M3 Pro, it was not faster:
 
----
+| Grid | Plain NumPy | In place with `roll_add` |
+|---|---|---|
+| 256 by 256 | 0.13 ms | 0.17 ms |
+| 512 by 512 | 0.49 ms | 0.65 ms |
+| 1024 by 1024 | 2.12 ms | 2.67 ms |
+| 2048 by 2048 | 10.07 ms | 10.81 ms |
 
-## Key Optimization 5: GPUs with PyTorch
+Newer NumPy releases reuse temporary buffers better, and this machine's large caches and fast memory make allocation cheaper. An optimization measured on one machine and library version is a hypothesis to test on yours.
 
-### Why GPUs?
-- Modern GPUs have **thousands of compute cores** (e.g., 4,362 on an RTX 2080 Ti)
-- Designed for parallel floating-point operations
-- Excellent for matrix math, Fourier transforms, convolutions
+### `numexpr`
 
-### Basic PyTorch GPU workflow
+`numexpr` compiles an array expression and runs it in cache-sized chunks across several threads, without building full-size temporaries:
+
 ```python
-grid = grid.to(device='cuda')     # copy to GPU memory
-out = evolve(grid, dt)            # compute on GPU
+import numexpr as ne
+ne.evaluate("out * D * dt + grid", out=out)
 ```
 
-### Critical performance gotcha: data transfer
-For CUDA tensors, `.cpu()` transfers data to host memory, and `.item()` retrieves a scalar and commonly synchronizes execution. `.numpy()` normally requires a CPU tensor (use `.cpu().numpy()` for a CUDA tensor); on CPU it often shares storage rather than copying. These transfers/synchronizations can be expensive.
-- Adding one `grid.cpu()` per loop step caused a **2.54× slowdown** on a 2048×2048 grid
+The book finds it helps most once arrays are much bigger than the CPU cache, and that on small grids the setup cost outweighs the gain. Measured here, it only matched plain NumPy at 2048 by 2048 (10.4 ms against 10.1 ms) and was slower on smaller grids.
 
-### GPU-Specific Operations: Convolutions
-The Laplacian operation can be expressed as a **2D convolution**:
+## A warning about "obvious" wins: `scipy.ndimage.laplace`
+
+`scipy.ndimage.laplace(grid, mode="wrap")` computes the same Laplacian in one call. The book found it no faster than the hand-written NumPy version, and slower on large grids. `perf` showed it running about twice as many instructions and many more branches. The SciPy function handles any number of dimensions and several boundary modes, and that generality has a cost. Measured here it was the slowest NumPy-based option, at 2.28 ms for 512 by 512 against 0.49 ms. (Older code imports it as `scipy.ndimage.filters.laplace`. That path is deprecated, so use `scipy.ndimage.laplace`.)
+
+## Step 4: the GPU with PyTorch
+
+A GPU has thousands of simple cores built for doing the same floating-point operation on many values. An NVIDIA RTX 2080 Ti, for example, has 4,352 CUDA cores. PyTorch tensors look like NumPy arrays and can live in GPU memory:
+
 ```python
-kernel = [[0, -1, 0], [-1, 4, -1], [0, -1, 0]]
-conv = torch.nn.Conv2d(1, 1, kernel_size=3, padding=1,
-                       padding_mode='circular', bias=False)
-# Initialize the weights from kernel; choose the sign convention and
-# tensor shape required by the diffusion equation.
-```
-GPUs have specialized hardware for convolutions → 4× additional speedup on large grids.
+import torch
 
-### Numerical Precision on GPUs
-| Precision | CPU (numpy) | GPU (PyTorch) |
+def laplacian(grid):
+    return (torch.roll(grid, +1, 0) + torch.roll(grid, -1, 0)
+            + torch.roll(grid, +1, 1) + torch.roll(grid, -1, 1) - 4 * grid)
+
+def evolve(grid, dt, D=1):
+    return grid + dt * D * laplacian(grid)
+
+grid = torch.zeros((2048, 2048)).to(device="cuda")   # copy once to the GPU
+for _ in range(1000):
+    grid = evolve(grid, 0.1)
+```
+
+Moving data between the CPU and GPU crosses the PCIe bus, which is much slower than GPU memory. GPU calls are also asynchronous: Python queues work and continues. Three operations force a copy back to the CPU, and they also make Python wait until the GPU has finished:
+
+- `tensor.cpu()` copies to host memory.
+- `tensor.item()` copies a single value back.
+- `tensor.numpy()` needs a CPU tensor, so for GPU data you write `tensor.cpu().numpy()`.
+
+In the book, adding one `grid.cpu()` per step made a 2048 by 2048 simulation 2.54 times slower. Move data to the GPU once, keep it there, and bring back only the results you need.
+
+### Convolutions
+
+The Laplacian is a 3 by 3 convolution, and GPUs have hardware and libraries tuned for convolutions. The book reports about four times more speed on large grids from expressing the step that way. Be careful when you copy the book's repository code for this (`diffusion_pytorch_conv.py`). It has two mistakes. The kernel is the negative of the Laplacian, and `evolve` assigns `out = conv(grid)`, which rebinds a local name instead of writing into the buffer. When run, the grid never advances; it flips back to its starting state every two steps. The timing still measures the convolution, but the result is wrong. A version checked here against the NumPy result (largest difference 1.3e-18 after 50 steps):
+
+```python
+import torch
+import torch.nn.functional as F
+
+laplacian_kernel = torch.tensor(
+    [[0., 1., 0.],
+     [1., -4., 1.],
+     [0., 1., 0.]], dtype=torch.float64).reshape(1, 1, 3, 3)
+
+def evolve(grid, dt, out, D=1.0):
+    # grid and out have shape (1, 1, height, width)
+    padded = F.pad(grid, (1, 1, 1, 1), mode="circular")     # periodic edges
+    torch.mul(F.conv2d(padded, laplacian_kernel), D * dt, out=out)
+    out += grid
+```
+
+### Precision
+
+Smaller floating-point types move half or a quarter of the data and often run faster. The book's timings for one diffusion step:
+
+| Type | NumPy on CPU | PyTorch on GPU |
 |---|---|---|
 | float64 | 40.3 ms | 1.24 ms |
-| float32 | 20.2 ms | 623 µs |
-| float16 | 256 ms (slow!) | **314 µs** |
+| float32 | 20.2 ms | 0.623 ms |
+| float16 | 256 ms | 0.314 ms |
 
-CPU cannot use 16-bit float instructions efficiently; GPU excels at them.
-Lower precision → faster compute and more data fits per cache line.
+float16 is slow on the CPU, because most CPUs have no fast instructions for it and NumPy converts values one at a time. On the GPU it is the fastest. Fewer bits also means more rounding error, which can make a long simulation drift or become unstable. `torch.autocast` (automatic mixed precision) uses lower precision only for operations that tolerate it. Check your results against a float64 run before you keep the change.
 
-**Automatic Mixed Precision (AMP)**: `torch.amp.autocast` selects lower precision for supported operations. Validate error tolerances, stability, and model metrics; reduced precision is not accuracy-neutral.
+### When the GPU does not help
 
----
+The book's `torch_branching_task.py` follows a chain through an array, where each step's index comes from the previous value. Each step depends on the one before, so there is nothing to run in parallel, and every `A[i]` on a GPU tensor goes through a separate small GPU operation. In the book's runs the NumPy version on the CPU is much faster. (There was no CUDA GPU available to rerun this here.)
 
-## Benchmarking Summary (all methods, 1000 iterations)
+Use a GPU when:
 
-| Method | 512×512 | 2048×2048 | Speedup vs. Python |
-|---|---|---|---|
-| Pure Python | 4,580 s | 18,513 s | 1× |
-| Python + memory reuse | 3,950 s | 16,582 s | 1.16× |
-| NumPy | 53 s | 206 s | ~87× |
-| NumPy + in-place + optimized Laplacian | 36 s | 149 s | ~126× |
-| NumPy + numexpr | 34 s | 135 s | ~137× |
-| **PyTorch (GPU)** | **0.91 s** | **3.57 s** | **~5,035×** |
-| **PyTorch + convolution** | **0.24 s** | **0.94 s** | **~19,034×** |
+- the work is large array arithmetic: matrix multiplication, convolutions, FFTs, or most of what NumPy expresses well
+- the data fits in GPU memory (often 12 to 80 GB)
+- you can do many steps on the GPU before you need results back
 
----
+Avoid it when:
 
-## When to Use GPUs
+- each step depends on the previous result, or the code branches heavily per element
+- you would copy data back and forth every step
 
-✅ Good fit:
-- Matrix/vector math (multiply, add, Fourier transforms)
-- Code expressible as numpy operations (→ vectorizes well)
-- Long stretches of GPU computation before needing results on CPU
-- Deep learning training and inference
+## How the versions compare
 
-❌ Poor fit:
-- Highly branching code (each step depends on previous result)
-- Data larger than GPU RAM (typically 12–24 GB)
-- Frequent CPU↔GPU data transfers
+The book's summary chart plots speedup over pure Python for each grid size. In the book's figures, NumPy versions are around two orders of magnitude faster than pure Python. In-place NumPy and `numexpr` add a little more, PyTorch on a GPU adds several thousand times, and the convolution version is the fastest. The exact numbers depend heavily on the CPU, the GPU and the library versions. This chapter's own measurements show that an in-place rewrite can stop paying off on newer hardware.
 
----
+## Takeaways
 
-## Cautionary Tale: Verify Optimizations
+1. Store numbers contiguously with one type (NumPy) so the CPU can use its caches and vector instructions.
+2. Look for allocations inside hot loops. Reuse buffers when profiling shows allocation matters, and check that it still matters on your hardware.
+3. Measure library functions before assuming they are faster. A general-purpose function pays for features you may not use.
+4. On a GPU, the transfers between CPU and GPU usually decide the speed. Keep data on the device.
+5. Lower precision trades accuracy for speed. Validate the results.
 
-Using `scipy.ndimage.filters.laplace` *looked* like an easy win — simpler code, wrapping condition handled automatically. But benchmarking showed:
-- **No speedup vs. custom NumPy code**
-- For large grids, actually **slower** (more instructions, more branches)
+## Try it
 
-`perf` revealed the scipy code issued **2× more CPU instructions** due to its general-purpose boundary condition handling.
+Copy `diffusion_numpy_naive.py` and `diffusion_numpy_memory2.py` from the book's repository and time a single step at 256, 1024 and 4096. Run each under `/usr/bin/time` (`-l` on macOS, `--verbose` on Linux) to see peak memory, and decide whether the in-place version is worth its extra code on your machine.
 
-> **Always profile before and after any "optimization."** Form a hypothesis, then verify it with data.
+## Self-check
 
----
+1. Why is a loop over `array.array` no faster than one over a list?
+2. Why is `numpy.dot(v, v)` faster than `numpy.sum(v * v)`?
+3. Which three PyTorch calls force data back to the CPU and make Python wait?
+4. Why does float16 run slower than float64 in NumPy on most CPUs?
 
-## Key Takeaways
-
-1. Memory fragmentation kills performance — contiguous data enables vectorization and cache efficiency
-2. Eliminate allocations inside hot loops — allocate once, reuse with in-place operations
-3. NumPy gives ~100× speedup over pure Python for numerical work
-4. GPUs give ~5,000–20,000× speedup for this type of problem — but data transfer is the hidden cost
-5. Lower numerical precision can improve speed and memory use on supported hardware, but may change results — validate accuracy first
-6. Convolutions are a GPU-optimized primitive — reformulate problems as convolutions when possible
-7. Specialized code may beat general-purpose code for a measured workload; benchmark rather than assuming either wins
+Answers: (1) each element read in Python is converted into a new Python object; (2) it does the multiply and add in one pass without a temporary array; (3) `.cpu()`, `.item()` and `.cpu().numpy()`; (4) most CPUs lack fast float16 instructions, so values are converted in software.

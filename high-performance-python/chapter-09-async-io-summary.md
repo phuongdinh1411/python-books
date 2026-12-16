@@ -1,77 +1,199 @@
-# Chapter 9 Summary: Asynchronous I/O
-*High Performance Python, 3rd Edition*
+# Chapter 9: Asynchronous I/O
 
----
+*High Performance Python, 3rd edition. Code: [09_concurrency](https://github.com/mynameisfiber/high_performance_python_3e/tree/main/09_concurrency)*
 
-## Core Problem: I/O-Bound Programs
+Many programs are slow because they wait: for a web server, a database, or a disk. This chapter shows how asynchronous I/O lets one thread keep many requests in flight, so the waits overlap. It then mixes CPU work with I/O and compares serial, batched and fully asynchronous designs.
 
-When programs spend most of their time waiting on external data sources (network, disk, databases) rather than computing, they are called **I/O-bound**. For example, a 1ms network write could have spent that time executing **2.4 million CPU instructions** instead. This idle waiting is called **I/O wait**.
+## I/O-bound programs
 
----
+A program is I/O-bound when it spends most of its time waiting for data from outside the CPU. The book's illustration: in the time a 1 ms network write takes, the CPU could have run about 2.4 million instructions. A serial program sits idle in that time, which the operating system reports as I/O wait.
 
-## Concurrency vs. Parallelism
+Concurrency and parallelism are different things:
 
-| Concept | Description |
+- With concurrency, several tasks are in progress over the same period. With async I/O they take turns on one thread, and a task gives up control whenever it has to wait.
+- With parallelism, several tasks run at the same instant, on several cores. That is chapter 10.
+
+Async I/O helps when you are waiting. It does nothing for a CPU-bound loop, because there is still only one thread doing the computing.
+
+## How it works: the event loop
+
+An event loop keeps a queue of tasks that are ready to run. A task runs until it reaches an `await` on something that is not ready, such as a socket with no data yet. The loop then puts it aside and runs another ready task. When the data arrives, the operating system tells the loop (through `epoll`, `kqueue` or similar) and the waiting task becomes ready again.
+
+There are two ways to write code for an event loop:
+
+1. Callbacks: you pass a function to call when the result arrives. Nested callbacks become hard to read and to handle errors in.
+2. Coroutines: `async def` functions that use `await`. This is the style the book uses.
+
+Some details that trip people up:
+
+- Calling an `async def` function does not run it. It returns a coroutine object, which runs only when you `await` it or wrap it in a task with `asyncio.create_task` or `TaskGroup.create_task`.
+- A task is scheduled to run on the loop. A future is a placeholder for a result that will arrive later, and tasks are a kind of future.
+- `await` is built on the same suspend-and-resume mechanism as generators (chapter 5).
+- Anything that blocks without `await`, such as `time.sleep`, `requests.get` or a long calculation, stops every task on the loop until it finishes.
+
+## Example: a web crawler
+
+The book's test server waits 100 ms before answering each request. The crawler makes 1,000 requests.
+
+### Serial
+
+```python
+import requests
+
+def run_experiment(base_url, num_iter=1000):
+    response_size = 0
+    for url in generate_urls(base_url, num_iter):
+        response = requests.get(url)
+        response_size += len(response.text)
+    return response_size
+```
+
+It takes about 1,000 × 100 ms, around 102 seconds in the book.
+
+### Asynchronous with `aiohttp`
+
+```python
+import asyncio
+import aiohttp
+
+async def process(session, url):
+    async with session.get(url) as response:
+        return len(await response.text())
+
+async def run_experiment(base_url, num_iter=1000):
+    tasks = []
+    async with aiohttp.ClientSession() as session:
+        async with asyncio.TaskGroup() as tg:
+            for url in generate_urls(base_url, num_iter):
+                tasks.append(tg.create_task(process(session, url)))
+    return sum(task.result() for task in tasks)
+
+result = asyncio.run(run_experiment(base_url))
+```
+
+The book reports about 1.33 seconds, roughly 76 times faster. `aiohttp`'s connection pool allows 100 open connections by default, so the 1,000 requests go through in about ten waves of 100 ms each. The book also varies the limit. Throughput rises with more concurrent requests up to a few hundred, and then flattens as the CPU work of handling each response and the server's own limits take over.
+
+`asyncio.TaskGroup` (Python 3.11 and later) waits for every task in the block. If one task fails, it cancels the rest and raises the errors together as an `ExceptionGroup`. `asyncio.gather(*coros, return_exceptions=True)` is the alternative when you want every result, including failures, without cancelling the others.
+
+### Limiting concurrency yourself
+
+Never rely on a library default as your only limit. Servers have rate limits, and every open request holds memory and a socket. An `asyncio.Semaphore` caps how many requests run at once. Simulated here, with `asyncio.sleep(0.1)` standing in for a 100 ms request:
+
+```python
+import asyncio
+
+async def fetch(i, sem):
+    async with sem:                    # at most `limit` requests in flight
+        await asyncio.sleep(0.1)       # stands in for a 100 ms network call
+        return i
+
+async def crawl(n, limit):
+    sem = asyncio.Semaphore(limit)
+    async with asyncio.TaskGroup() as tg:
+        tasks = [tg.create_task(fetch(i, sem)) for i in range(n)]
+    return [t.result() for t in tasks]
+
+asyncio.run(crawl(1000, 100))
+```
+
+| Limit | Time for 1,000 requests |
 |---|---|
-| **Concurrency** | Multiple tasks make progress over overlapping periods; async I/O often interleaves them on one thread |
-| **Parallelism** | Multiple tasks execute simultaneously, for example across CPU cores (processes covered in Ch. 10) |
+| 10 | 10.1 s |
+| 100 | 1.03 s |
+| 1,000 | 0.11 s |
 
-Concurrency is generally easier to reason about since all functions share the same memory space, but you still need to watch for **race conditions**.
+The time is about (number of requests / limit) × 100 ms. A real server will not answer 1,000 requests at once as quickly as `sleep` does. Pick the limit from the server's quotas and your own measurements.
 
----
+## Mixing CPU work and I/O
 
-## How Async I/O Works: The Event Loop
+The book's second example hashes passwords with `bcrypt`, which is deliberately slow CPU work. It saves each hash to a database server that takes 100 ms per request. It compares four designs.
 
-The runtime uses an **event loop** — a queue of functions to call. When a task hits I/O, it defers (yields) control back to the loop, which then runs another pending task. Two programming paradigms:
+### Serial
 
-1. **Callbacks** — Pass a function to be called when the result is ready. Can lead to "callback hell."
-2. **Coroutines / `async`/`await`** (modern, preferred) — Calling a coroutine function returns a **coroutine object**, not a `Future`. Await it or schedule it as a `Task`; tasks and futures represent completion. `await` may suspend execution while the loop runs other tasks.
+Hash, save, wait, repeat. In the book, 600 hashes at difficulty 8 took 70.6 seconds, and about 85% of that was waiting on the database.
 
-Under the hood, `async`/`await` is built on Python **generators** — `await` is like `yield`, pausing and resuming execution.
+### Batched
 
----
+Hash as usual, but collect the results and send each batch of 100 concurrently:
 
-## Web Crawler Example: Serial vs. Async
+```python
+class AsyncBatcher:
+    def __init__(self, batch_size):
+        self.batch_size = batch_size
+        self.batch = []
 
-**Serial crawler** (`requests` library):
-- 1,000 requests × 100ms delay = ~**102 seconds** total
-- No overlap; each request blocks until complete
+    def save(self, result):
+        self.batch.append(result)
+        if len(self.batch) == self.batch_size:
+            self.flush()
 
-**Async crawler** (`aiohttp` + `asyncio.TaskGroup`):
-- Same 1,000 requests completed in ~**1.33 seconds** — a **76× speedup!**
-- aiohttp defaults to 100 concurrent connections; blocks of 100 requests each take ~100ms
-- Optimal concurrency is typically **100–250 concurrent requests** — beyond that, diminishing returns set in as CPU overhead of context-switching takes over
+    def flush(self):
+        asyncio.run(self._flush())     # the book's code drives the loop directly; same effect
 
----
+    async def _flush(self):
+        async with aiohttp.ClientSession() as session:
+            async with asyncio.TaskGroup() as tg:
+                for result in self.batch:
+                    tg.create_task(self.post(session, result))
+        self.batch.clear()
 
-## Mixed CPU + I/O Workload (bcrypt hashing → database saves)
+    async def post(self, session, result):
+        async with session.post("http://127.0.0.1:8081/add", data=result) as response:
+            return await response.json()
+```
 
-Three approaches compared for a CPU task (bcrypt hashing) that saves results to a DB with 100ms response time:
+The rest of the program stays serial. In the book, this took 10.2 seconds, about seven times faster, for a small change to existing code. The CPU sits idle while each batch is being sent.
 
-### 1. Serial
-- 600 iterations, difficulty 8: **70.6 seconds**
-- 85% of runtime is pure I/O wait
+### Fully asynchronous
 
-### 2. Batched Async (`AsyncBatcher`)
-- Accumulate N results, then flush them all concurrently with `asyncio.run()`
-- Same workload: **10.21 seconds** — a **~7× speedup** with minimal code restructuring
-- Good compromise: easy to add to existing serial code
+Start a save task for each hash and go straight on to the next hash:
 
-### 3. Fully Async
-- CPU tasks and I/O tasks interleaved via the event loop
-- Key trick: `await asyncio.sleep(0)` inside the CPU loop — forces a yield to the event loop so queued I/O tasks can run
-- Effectively **hides the I/O time** behind CPU time
-- Result: **7.3× faster** than serial, **2× faster** on I/O than batched, and the benefit grows with more iterations
-- Cooperative yields can improve responsiveness between small CPU chunks, but do not make computation nonblocking or parallel. For substantial CPU-bound Python work, use a process executor; choose a yield budget based on latency requirements rather than a universal 50–100ms rule.
+```python
+async def calculate_task_aiohttp(num_iter, task_difficulty):
+    async with asyncio.TaskGroup() as tg:
+        async with aiohttp.ClientSession() as client_session:
+            saver = save_result_aiohttp(client_session)   # POSTs with a Semaphore(100)
+            for i in range(num_iter):
+                result = do_task(i, task_difficulty)      # CPU work
+                tg.create_task(saver(result))
+                await asyncio.sleep(0)                    # let the loop send queued requests
+```
 
----
+`await asyncio.sleep(0)` yields to the event loop for a moment, so it can start the queued requests and handle replies before the next hash. Without it, no request would start until the whole loop finished. The book finds this design hides almost all of the I/O time behind the CPU time: it is about 7.3 times faster than serial and spends about half as long on I/O as the batched version. The book also runs the same code on `uvloop`, a faster drop-in event loop written on top of libuv.
 
-## Key Takeaways
+### Do not block the loop
 
-- Use async I/O when your program spends significant time waiting on external systems (networks, databases, files)
-- The **`asyncio` + `aiohttp`** ecosystem provides modern, readable async patterns
-- `asyncio.TaskGroup` (Python 3.11+) is the clean way to manage many concurrent tasks
-- `asyncio.gather()` is an alternative to TaskGroup, useful when independent task failures shouldn't cancel others
-- **Bound concurrency** with a semaphore or bounded worker queue; choose limits from service quotas, latency, memory, and measurements rather than a universal request count
-- Intermediate solutions (batching) can give most of the benefit with less complexity
-- For CPU-heavy work, full async + `multiprocessing` (Ch. 10) is needed to truly parallelize
+Yielding between hashes only helps if each piece of CPU work is short. While one long calculation runs, no other task can run. Measured here: four CPU-heavy calls run directly on the loop stalled it for 981 ms. Sending the same calls to a process pool kept the longest stall at 19 ms and finished sooner, because the four calls ran on separate cores:
+
+```python
+import asyncio
+from concurrent.futures import ProcessPoolExecutor
+
+async def main():
+    loop = asyncio.get_running_loop()
+    with ProcessPoolExecutor(4) as pool:
+        results = await asyncio.gather(*(loop.run_in_executor(pool, cpu_work, i) for i in range(4)))
+```
+
+`asyncio.to_thread(func, ...)` is the lighter option for blocking calls that release the GIL, such as file I/O or a C library call. CPU-bound Python code needs processes.
+
+## Takeaways
+
+- Use async I/O when the program mostly waits on networks, databases or files, and the libraries you use have async versions (`aiohttp` or `httpx` for HTTP, `asyncpg` for PostgreSQL, and so on).
+- Always bound concurrency, with a semaphore or a fixed pool of worker tasks.
+- `TaskGroup` gives structured error handling. Use `gather(..., return_exceptions=True)` when you need every result.
+- Batching gets most of the gain with the least change to serial code.
+- Keep CPU work off the event loop. Yield between small pieces, or use a process pool for large ones.
+
+## Try it
+
+Run the semaphore crawler above with limits of 1, 10, 100 and 1,000 and check the times against (n / limit) × 100 ms. Then add `await asyncio.sleep(0.001)` of simulated CPU work inside `fetch` and see how the 1,000-limit case changes.
+
+## Self-check
+
+1. You call `fetch(url)` without `await`. What happens?
+2. Why does `time.sleep(1)` inside a coroutine slow every other task, while `await asyncio.sleep(1)` does not?
+3. In the fully asynchronous bcrypt example, what does `await asyncio.sleep(0)` achieve?
+4. Will async I/O speed up a program that spends 95% of its time in a Python numerical loop?
+
+Answers: (1) you get a coroutine object that never runs, and Python warns that it was never awaited; (2) `time.sleep` blocks the thread that runs the loop, while `asyncio.sleep` hands control back to the loop; (3) it gives the loop a chance to start the queued save requests between hashes; (4) no, it needs parallelism (processes) or faster code (chapters 6 to 8 and 10).
