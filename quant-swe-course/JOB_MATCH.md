@@ -15,9 +15,9 @@ The role is on a data platform team. You would design, build, and run large-scal
 | Data partitioning | 15 columnar storage, 19 sharding, 31 partitioning as a design tool, p11 | Full |
 | Caching strategies | 31 caching and services, p07 bounded caches, 24 LRU cache | Full after this review |
 | ETL/ELT pipelines, batch and streaming, large-scale processing | 17 reliable pipelines, 18 streams, 30 batch at scale (Spark, skew, ELT, CDC, schema evolution), p10, p23 | Full after this review |
-| Relational databases, SQL, query optimization | 14 databases (plans, MVCC, isolation, window functions), p09 | Full |
+| Relational databases, SQL, query optimization | 14 databases (plans, index types, MVCC, isolation, MySQL InnoDB differences, live schema changes, window functions), p09 | Full |
 | Analytical and columnar stores | 15 columnar storage, 07 Polars and DuckDB, 30 star schema | Full |
-| Schema design and data modelling | 14 schema choices, 30 star schema, grain, slowly changing dimensions | Full after this review |
+| Schema design and data modelling | 14 schema choices and normalization, 30 star schema, grain, slowly changing dimensions | Full after this review |
 | Data structures, algorithms, design patterns, architecture | 04, 05 algorithms, 24 low-level design, 09 clean code | Full |
 | REST and gRPC API design | 28 API design, p21 | Full after this review |
 | Messaging systems and integration layers | 18 messaging, 17 outbox, 30 CDC, 31 events | Full |

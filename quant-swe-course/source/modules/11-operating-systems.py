@@ -260,6 +260,9 @@ with what else the phone is doing.
         ("File descriptor", "The small integer a process uses to refer to an open file, socket, or pipe."),
         ("Signal", "A short message to a process from the kernel or another process, such as SIGTERM or SIGKILL."),
         ("OOM killer", "The Linux mechanism that kills a process when memory runs out or a container exceeds its limit."),
+        ("epoll", "The Linux call that tells one thread which of many registered sockets are ready, used under asyncio."),
+        ("Cgroup", "The Linux feature that caps the CPU, memory, and I/O a group of processes such as a container may use."),
+        ("IOPS", "Input and output operations per second, the limit that small random reads hit before bandwidth."),
     ],
 }
 
@@ -298,7 +301,7 @@ The fix is to size thread and process pools to the limit, not to the host. <code
 quota, so pass the worker count in through configuration. The throttle counters live in the container's cgroup files, such as
 <code>cpu.stat</code>, where <code>nr_throttled</code> and <code>throttled_usec</code> grow when this is happening.
 
-Memory limits work differently. There is no slowing down; the container is killed when it goes over, as the section above described.
+A memory limit has no throttle. A container that goes over it is killed with SIGKILL, as in the out-of-memory section.
 """),
     ("The page cache, writes, and fsync", r"""
 Linux keeps recently read file data in memory, in the page cache. The second read of a 2 GB file can be ten times faster than the
@@ -340,7 +343,7 @@ To see what a program asks the kernel for, run <code>strace -c python job.py</co
 four million <code>read</code> calls on a 400 MB file is reading 100 bytes at a time, and a bigger buffer is the fix.
 """),
     ("Reading the failure the OS reports", r"""
-Most "mystery" crashes leave a clear mark if you know where to look. A process killed by a signal exits with 128 plus the signal
+A crash with no traceback still leaves evidence. A process killed by a signal exits with 128 plus the signal
 number, so 137 is SIGKILL, often the out-of-memory killer, and 143 is SIGTERM. The kernel log, read with <code>dmesg</code> or
 <code>journalctl -k</code>, names the process the OOM killer chose and how much memory it held.
 
@@ -412,4 +415,112 @@ Memory-map the file read-only, for example with numpy.load(mmap_mode="r") or the
 cache and maps it into every process. Store it in the order the workers read it so each query touches few pages. When you check the
 result, read PSS instead of RSS, because RSS counts shared pages once per process. Avoid relying on fork to share Python objects,
 since reference count updates copy their pages; shared memory or a mapped file of plain arrays shares reliably.
+"""))
+
+MODULE["deeper"].append(("Waiting on many sockets: blocking I/O, select, and epoll", r"""
+A blocking <code>recv</code> puts the thread to sleep until data arrives. That is simple, and it costs one thread per connection, so
+10,000 mostly idle client connections need 10,000 threads and their stacks. A non-blocking socket returns at once with
+<code>EAGAIN</code> when nothing is ready. The program then asks the kernel which sockets are ready, and serves only those.
+
+The older calls for that question, <code>select</code> and <code>poll</code>, take the whole list of descriptors on every call. Each
+call costs time in proportion to the number of connections, even when only one is ready, and <code>select</code> cannot watch
+descriptor numbers of 1,024 or above. <code>epoll</code> on Linux, and <code>kqueue</code> on macOS and BSD, keep the list inside the
+kernel. You register a socket once, and each wait returns only the ready ones, so the cost follows the number of events.
+
+That is the engine under asyncio. Its event loop uses the <code>selectors</code> module, which picks epoll on Linux. When a coroutine
+awaits a socket, the loop registers interest and runs other work. When nothing is runnable, it sleeps in <code>epoll_wait</code> until
+the kernel reports a ready socket, then resumes the coroutine that was waiting for it. The same loop written by hand:
+
+```python
+import selectors, socket
+
+sel = selectors.DefaultSelector()            # EpollSelector on Linux
+srv = socket.create_server(("0.0.0.0", 9000))
+srv.setblocking(False)
+sel.register(srv, selectors.EVENT_READ)
+
+while True:
+    for key, _ in sel.select(timeout=1.0):   # only ready sockets come back
+        if key.fileobj is srv:
+            conn, _ = srv.accept()
+            conn.setblocking(False)
+            sel.register(conn, selectors.EVENT_READ)
+        else:
+            data = key.fileobj.recv(65536)
+            if not data:                     # peer closed
+                sel.unregister(key.fileobj)
+                key.fileobj.close()
+```
+
+Regular files do not fit this model. <code>select</code> and <code>poll</code> report a file as always ready, <code>epoll</code> refuses
+to register one, and a read from a slow disk blocks the thread either way. So asyncio sends file reads and DNS lookups to a thread pool,
+through <code>asyncio.to_thread</code> and <code>loop.getaddrinfo</code>.
+"""))
+
+MODULE["deeper"].append(("What a container is, and why PID 1 matters", r"""
+A container is an ordinary Linux process with two kinds of fence around it. Namespaces change what it can see: its own process ids,
+network interfaces, mount points, and host name. Cgroups limit what it can use: CPU time, memory, and I/O. There is no second kernel,
+which is the difference from a virtual machine. So a container starts in milliseconds, and it shares the host's kernel version and its
+bugs.
+
+Inside its namespace, the first process gets pid 1, and Linux treats pid 1 differently. The kernel does not apply a signal's default
+action to it, so a SIGTERM that would end any other process does nothing unless the program installed a handler. Python installs no
+SIGTERM handler by default, so a Python worker running as pid 1 ignores SIGTERM until you add one with the <code>signal</code> module.
+Pid 1 also adopts orphaned child processes and must reap them with <code>wait</code>. If it never does, finished children stay in the
+process table as zombies.
+
+The shell form of a Dockerfile command adds a second problem. <code>CMD python worker.py</code> runs it under <code>/bin/sh -c</code>,
+and in many images the shell stays as pid 1 and does not pass SIGTERM on to Python. <code>docker stop</code> then waits 10 seconds and
+sends SIGKILL, and your shutdown code never runs. Kubernetes does the same after its 30-second grace period.
+
+```dockerfile
+# shell form: /bin/sh may be pid 1, and Python may never see SIGTERM
+CMD python worker.py
+
+# exec form: Python is pid 1 and receives the signal itself
+CMD ["python", "worker.py"]
+```
+
+Use the exec form and install a SIGTERM handler. If the program starts child processes, also run a small init such as tini, with
+<code>docker run --init</code> or as the image's entrypoint. It forwards signals to your program and reaps zombies.
+"""))
+
+MODULE["deeper"].append(("Disks: sequential reads, random reads, and IOPS", r"""
+Storage has two separate limits: bytes per second, and operations per second, called IOPS. Large sequential reads hit the first.
+Small random reads hit the second long before they move many bytes. Rough numbers: a spinning disk does 100 to 200 random reads a
+second and about 200 MB/s sequentially. A local NVMe SSD does hundreds of thousands of random reads a second and several GB/s. Cloud
+network volumes have limits set by what you provision. An AWS gp3 volume starts at 3,000 IOPS and 125 MB/s, and it also adds a network
+round trip to every read.
+
+Suppose a job fetches 1 million random 4 KB rows from that gp3 volume. At 3,000 operations a second it takes 1,000,000 / 3,000 ≈ 333
+seconds, about five and a half minutes, to move 4 GB. Read the same 4 GB in order at 125 MB/s and it takes 4,000 / 125 = 32 seconds, ten
+times faster for the same bytes. That is why data platforms sort and cluster files by the key they are read by, and
+read in large blocks.
+
+To see which limit a job hits, run <code>iostat -x 1</code> and read the columns for the device. <code>r/s</code> is reads per second,
+<code>rkB/s</code> is bytes read, <code>r_await</code> is the average milliseconds per read including queueing, and
+<code>aqu-sz</code> is the average queue length. If <code>r/s</code> sits flat near the volume's IOPS limit while
+<code>r_await</code> climbs, the job is IOPS bound. Bigger reads or a sorted layout help more than a faster CPU. Do not trust
+<code>%util</code> on SSDs and network volumes, because they serve many requests at once and can show 100% with capacity to spare.
+"""))
+
+MODULE["interview"].append(("How can one asyncio thread serve 10,000 open connections?", r"""
+The sockets are non-blocking, and the event loop registers them with epoll on Linux. One call to <code>epoll_wait</code> sleeps until
+any of them is ready and returns only the ready ones, so the cost follows the events rather than the connection count. Each coroutine
+runs until it awaits a socket that is not ready, then yields to the loop. Mention the limits: CPU work or a blocking call on the loop
+thread stalls every connection, regular file reads cannot be watched by epoll, and the descriptor limit must be raised above 10,000.
+"""))
+
+MODULE["interview"].append(("Your worker's container always takes 10 seconds to stop, and its shutdown log line never appears. Why?", r"""
+It is being killed by SIGKILL after Docker's 10-second grace period, so it never handled SIGTERM. Two usual causes: the Dockerfile uses
+the shell form, so <code>/bin/sh</code> is pid 1 and does not forward the signal, or the program is pid 1 with no SIGTERM handler, and
+the kernel does not apply the default action to pid 1. Fix it with the exec form, a SIGTERM handler that drains and exits, and an init
+such as tini when the program has child processes. Confirm with the exit code: 137 means SIGKILL, 0 or 143 means the signal arrived.
+"""))
+
+MODULE["interview"].append(("A backfill on a cloud VM reads at 12 MB/s from a volume rated at 125 MB/s. What do you check?", r"""
+Divide the throughput by the read size. At 4 KB per read, 12 MB/s is about 3,000 reads a second, which is the baseline IOPS of a gp3
+volume, so the job is limited by operations, not bytes. Confirm with <code>iostat -x</code>: reads per second flat at the limit and
+<code>r_await</code> rising. Then read in bigger blocks, sort the work by the storage layout so reads become sequential, add
+read-ahead, or provision more IOPS if the access pattern cannot change.
 """))

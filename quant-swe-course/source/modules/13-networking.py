@@ -77,7 +77,7 @@ TCP delivers a stream of bytes, not messages. One <code>recv()</code> call can r
 assumes one read equals one message works on a quiet test network and breaks under load, when the kernel batches bytes differently.
 
 So every protocol defines framing. A length prefix puts the message size first, for example two bytes in network byte order, then the body. A
-delimiter protocol ends each message with a marker, as FIX does with a checksum field. Your reader keeps a buffer, appends each read, and cuts complete
+delimiter protocol ends each message with a marker. FIX does both: a body length field near the start, and a checksum field that ends every message. Your reader keeps a buffer, appends each read, and cuts complete
 messages off the front. It must also reject an absurd length, such as a corrupted prefix claiming 2 GB, instead of waiting forever for bytes that never come.
 """),
         ("Numbers that cap speed and latency", """
@@ -124,7 +124,7 @@ assert that the messages come out identical each time.
 """,
     "moves": [
         ("put-numbers-on-it",
-         "Put numbers on the link before you blame it. Six hours for a copy over 10 Gbit/s is impossible until you compute the window cap: 64 KB per 70 ms "
+         "Put numbers on the link before you blame it. Six hours for a copy over 10 Gbit/s looks impossible until you compute the window cap: 64 KB per 70 ms "
          "round trip is about 7.5 Mbit/s, which matches what you saw."),
         ("judge-latency-by-tail",
          "Judge latency by its tail. A feed handler with a mean delay of 8 microseconds can still be 2 milliseconds late during a gap recovery, and the "
@@ -259,6 +259,8 @@ packet and keep playing, the same reasoning as a market data feed, where a stale
         ("Round-trip time", "The time for a message to reach another machine and for a reply to come back."),
         ("Framing", "The rule for where one message ends inside a stream of bytes, such as a length prefix."),
         ("Head-of-line blocking", "When one lost or slow item makes everything behind it wait."),
+        ("Keepalive", "A small TCP probe sent on an idle connection to keep middleboxes from forgetting it and to detect a dead peer."),
+        ("Layer 7 load balancer", "A load balancer that reads HTTP and routes each request, unlike a layer 4 one that routes whole TCP connections."),
     ],
 }
 
@@ -431,7 +433,7 @@ TLS 1.3 adds one more to agree on keys, and TLS 1.2 adds two. Then the request a
 round trips for the first request, against one for a request on a connection that is already open. Add a DNS lookup if the name is not
 cached, and a few milliseconds of CPU for the key exchange and certificate checks.
 
-Inside one data center the round trip is about 0.5 ms, so a new connection costs a millisecond or two, which matters only at high rates.
+Inside one data centre the round trip is about 0.5 ms, so a new connection costs a millisecond or two, which matters only at high rates.
 Between London and New York the round trip is about 70 ms, so a fresh connection makes each request cost about 210 ms instead of 70 ms.
 A loop of 1,000 calls takes 1,000 × 0.21 s = 210 seconds, about three and a half minutes, on new connections and 70 seconds on one kept-alive
 connection. Twenty pooled connections in parallel bring it to about 1,000 / 20 × 0.07 = 3.5 seconds.
@@ -456,4 +458,79 @@ Whether each call opens a new connection. With a 70 ms round trip, TCP and TLS 1
 about 210 ms and 1,000 calls take 210 seconds in series. Reuse connections with a session and a pool, which brings each call to about one
 round trip, then run calls concurrently, for example 20 at a time, which brings the job to a few seconds. Also check DNS caching, the
 vendor's rate limit, and whether a batch endpoint exists, since one call for 1,000 items beats any client tuning.
+"""))
+
+MODULE["deeper"].append(("DNS and load balancers", r"""
+Before any connection, the client turns a name into an address. The resolver checks a local cache, then asks a DNS server, and every
+answer carries a time to live, the number of seconds it may be cached. Failover by DNS is only as fast as that TTL and the clients that
+respect it. A record with a 300-second TTL can send clients to a dead address for five minutes after you change it, and a process that
+resolved the name once and kept its connection open never looks again. Python's <code>socket</code> module asks the operating system
+for each new connection and keeps no cache of its own, so caching depends on the host.
+
+Containers add a surprise. Kubernetes writes <code>ndots:5</code> into each pod's <code>/etc/resolv.conf</code>, so a name with fewer
+than five dots, such as <code>api.vendor.com</code>, is first tried with each cluster search domain appended. One lookup becomes several,
+and a slow DNS server turns into slow first requests. Writing the name with a trailing dot, <code>api.vendor.com.</code>, skips the
+search list.
+
+A load balancer then picks a backend. A layer 4 balancer forwards TCP connections: it chooses a backend when the connection opens and
+passes bytes through, so every request on one long-lived connection goes to the same server. A layer 7 balancer reads HTTP. It can route
+each request by path or header, retry on another backend, and terminate TLS. The difference shows up with gRPC, which keeps one HTTP/2
+connection open and sends every call over it. Behind a layer 4 balancer, all of one client's calls land on one server while the others
+sit idle. Use a balancer that understands HTTP/2, or balance on the client across several connections.
+
+Balancers also decide what happens in a deploy. They stop sending new work to a backend that fails its health check, and a good rollout
+drains each backend first: no new connections, in-flight requests finish, then the process gets SIGTERM and exits, as in the operating
+systems module.
+"""))
+
+MODULE["deeper"].append(("Connections that die while idle", r"""
+Between your service and its database sit NAT gateways, firewalls, and load balancers. Each one tracks open connections in a table with
+an idle timeout. An AWS Application Load Balancer drops a connection after 60 idle seconds by default, and a Network Load Balancer after
+350. When the entry expires, the device forgets the connection and tells neither end. Your pool still holds the socket as open. The
+next query on it either disappears, and the client waits through retransmissions for many minutes, or comes back as a reset:
+"connection reset by peer". The usual victims are pools that sit quiet overnight, consumers that wait between batches, and long SQL
+queries that send no bytes while they run.
+
+A reset is different from a clean close. A clean close sends FIN, which your reader sees as an empty <code>recv</code>. A reset, RST,
+means the other side, or a device in between, received a packet for a connection it does not know.
+
+TCP keepalive sends a small probe on an idle connection. That keeps the middlebox entry alive and detects a dead peer. Linux waits 7,200
+seconds by default before the first probe, far longer than those timeouts, so set it per socket. The option names below are the Linux
+ones:
+
+```python
+import socket
+s = socket.create_connection(("db.internal", 5432))
+s.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+s.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 60)   # first probe after 60 s idle
+s.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 10)  # then every 10 s
+s.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 3)     # give up after 3 misses
+```
+
+Drivers and pools expose the same controls. PostgreSQL's libpq accepts <code>keepalives_idle</code> in the connection string.
+SQLAlchemy's <code>pool_pre_ping</code> tests each connection before handing it out, and <code>pool_recycle</code> replaces connections
+older than a set age, which you set below the shortest idle timeout on the path.
+"""))
+
+MODULE["interview"].append(("Walk through what happens when a Python service calls https://refdata.internal/universe.", r"""
+DNS first: the resolver checks its cache and asks a DNS server, which returns an address with a TTL. Then a TCP handshake to port 443,
+one round trip, and a TLS 1.3 handshake, one more, which checks the server's certificate against the name. The client sends the HTTP
+request, often through a layer 7 load balancer that terminates TLS, picks a healthy backend, and forwards it. The server reads framed
+HTTP, runs the handler, and replies. Finish with what a senior engineer adds: reuse the connection from a pool so later calls cost one
+round trip, set connect and read timeouts, and know which hop to measure when the call is slow.
+"""))
+
+MODULE["interview"].append(("Every morning the first requests from a service to its database fail with \"connection reset by peer\". Why?", r"""
+Pooled connections sat idle overnight, and a NAT gateway, firewall, or load balancer on the path dropped them from its table after its
+idle timeout. Neither end was told, so the first query on each stale socket gets a reset. Fix it on the client: TCP keepalive with a
+first probe well under the shortest idle timeout, a pool that tests connections before use, such as <code>pool_pre_ping</code>, and
+<code>pool_recycle</code> below the timeout. Make the first call retryable for safe reads. Confirm by finding the idle timeout of each
+device on the path.
+"""))
+
+MODULE["interview"].append(("A gRPC service has six replicas, but one runs at 90% CPU while the others are idle. Why?", r"""
+gRPC keeps a long-lived HTTP/2 connection and sends many calls over it. A layer 4 load balancer chooses a backend per connection, so
+each client's connection, and every call on it, sticks to one replica. With a few clients, the load lands on one or two servers. Use a
+layer 7 balancer that balances per request, such as Envoy, or client-side balancing over connections to every replica, and set a
+maximum connection age so clients reconnect and spread out after a scale-up.
 """))

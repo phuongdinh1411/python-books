@@ -397,6 +397,24 @@ export const glossary = [
     "module": "11-operating-systems"
   },
   {
+    "id": "epoll",
+    "term": "epoll",
+    "definition": "The Linux call that tells one thread which of many registered sockets are ready, used under asyncio.",
+    "module": "11-operating-systems"
+  },
+  {
+    "id": "cgroup",
+    "term": "Cgroup",
+    "definition": "The Linux feature that caps the CPU, memory, and I/O a group of processes such as a container may use.",
+    "module": "11-operating-systems"
+  },
+  {
+    "id": "iops",
+    "term": "IOPS",
+    "definition": "Input and output operations per second, the limit that small random reads hit before bandwidth.",
+    "module": "11-operating-systems"
+  },
+  {
     "id": "gil",
     "term": "GIL",
     "definition": "The global interpreter lock in default CPython, which lets one thread run Python bytecode at a time.",
@@ -469,6 +487,18 @@ export const glossary = [
     "module": "13-networking"
   },
   {
+    "id": "keepalive",
+    "term": "Keepalive",
+    "definition": "A small TCP probe sent on an idle connection to keep middleboxes from forgetting it and to detect a dead peer.",
+    "module": "13-networking"
+  },
+  {
+    "id": "layer-7-load-balancer",
+    "term": "Layer 7 load balancer",
+    "definition": "A load balancer that reads HTTP and routes each request, unlike a layer 4 one that routes whole TCP connections.",
+    "module": "13-networking"
+  },
+  {
     "id": "index",
     "term": "Index",
     "definition": "A sorted structure, usually a B-tree, that lets a database find matching rows without reading the whole table.",
@@ -502,6 +532,24 @@ export const glossary = [
     "id": "write-skew",
     "term": "Write skew",
     "definition": "Two transactions that each check a rule, change different rows, and together break the rule.",
+    "module": "14-databases"
+  },
+  {
+    "id": "clustered-index",
+    "term": "Clustered index",
+    "definition": "An index that stores the table's rows in key order, as InnoDB does with every primary key.",
+    "module": "14-databases"
+  },
+  {
+    "id": "covering-index",
+    "term": "Covering index",
+    "definition": "An index that holds every column a query needs, so the database can answer from the index alone.",
+    "module": "14-databases"
+  },
+  {
+    "id": "normalization",
+    "term": "Normalization",
+    "definition": "Designing tables so each fact is stored once, which prevents copies from disagreeing.",
     "module": "14-databases"
   },
   {
