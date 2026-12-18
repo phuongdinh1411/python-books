@@ -35,6 +35,16 @@ This course covers the data engineering half. The [Quant SWE course](../quant-sw
 | Nice: team leadership, sprints, code review, mentoring | Quant SWE 09, 27 | Two stories: a review that changed a design, and someone you helped grow |
 | Nice: financial services background | Pillar 11 sections 5 to 7; Quant SWE 01, 02, 16 | Explain look-ahead bias, survivorship bias, corporate-action adjustment, and point-in-time joins |
 
+### Platform design topics
+
+The posting does not name these three topics. They extend its system design and ETL lines to a data platform shared by many research teams.
+
+| Topic | Where to study it | What you should be able to do in the interview |
+|---|---|---|
+| Multi-tenant ingestion with validation, quarantine, and replay | Pillar 11 section 9 | Explain which gates block and which warn, who owns a quarantined row, and how you replay a year-old batch with new parser code |
+| Feature and time-series store with point-in-time reads and reproducible backtests | Pillar 11 sections 5 and 10 | Write the as-of query with `available_at` and `recorded_at`, explain as recorded vs as computable, and list what a backtest manifest pins |
+| Compute isolation, fair scheduling, observability, graceful degradation | Pillar 11 section 11; Pillar 12 sections 1 and 2 | Name the workload classes, show how a 200-job burst cannot delay production, and give your degradation order |
+
 ## What the loop probably looks like
 
 The real rounds are not public, so ask the recruiter which rounds there are and whether an online coding test comes first. Prepare for these until you know more:
@@ -65,13 +75,13 @@ Two to three focused hours a day. If you have more time, follow the full schedul
 | 10 | Pillar 8: Delta, CDC with deletes, quality gates | 17 reliable pipelines |
 | 11 | Pillar 11 sections 1 to 3: framework, ETL design, market data design | 26 system design round |
 | 12 | Pillar 11 sections 4 to 7: scheduler, financial warehouse, reference data | 16 time and correctness |
-| 13 | Mock design round: Pillar 11 problem 1, timed, out loud | Two algorithm problems, timed |
-| 14 | Review: Interview Q&A in Pillars 6 to 8 and 11 | Rest or catch up |
+| 13 | Pillar 11 sections 9 to 11: multi-tenant ingestion, feature store, shared compute | Two algorithm problems, timed |
+| 14 | Mock design round: Pillar 11 problem 1 or 4, timed, out loud | Rest or catch up |
 | 15 | Pillar 12 sections 1 to 3: observability, SLOs, incidents | 29 observability |
 | 16 | Pillar 12 sections 4 to 6: post-mortems, CI/CD, data APIs | 28 API design; 32 shipping software |
-| 17 | Pillar 10: Delta vs Iceberg, in 60 seconds and the Q&A | 31 caching and services |
+| 17 | Pillar 10: Delta vs Iceberg, in 60 seconds and the Q&A; then Interview Q&A in Pillars 6 to 8 and 11 | 31 caching and services |
 | 18 | Write your story bank (below) and rehearse each story in two minutes | 27 leading as senior |
-| 19 | Mock design round: Pillar 11 problem 2; mock incident: a Pillar 12 scenario | Two algorithm problems, timed |
+| 19 | Mock design round: Pillar 11 problem 2 or problem 4; mock incident: a Pillar 12 scenario | Two algorithm problems, timed |
 | 20 | Weakest three topics from your notes | Weakest topic from your notes |
 | 21 | Light review of every "In 60 seconds" block; prepare questions for them | Rest |
 

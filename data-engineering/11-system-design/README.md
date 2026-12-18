@@ -10,6 +10,9 @@
 - Point-in-time correctness: bitemporal tables (valid time + system time) so a backtest only sees what was known at that moment.
 - Ordering and duplicates: partition by instrument for per-key order; deduplicate by `(source, seq_no)`.
 - Late data: watermark + correction path; publish provisional results fast and final results when the window closes.
+- Multi-tenant ingestion: write-once raw landing keyed by content hash, validation gates with `BLOCK` and `WARN` severities, an owned quarantine queue, and replay from object storage with pinned parser and rules versions.
+- Feature store: three timestamps per value (`valid_date`, `available_at`, `recorded_at`), append-only versions, and a backtest manifest of snapshot IDs so a result can be reproduced years later.
+- Shared compute: workload classes, strict priority between classes and weighted fair share within them, admission queues for bursts, and a degradation order that never skips `BLOCK` gates.
 
 ### Do not confuse
 
@@ -19,8 +22,11 @@
 | Backpressure vs load shedding | Slow the producer or buffer vs deliberately drop work. |
 | Exactly-once delivery vs exactly-once effects | A message is delivered once (rarely achievable end to end) vs duplicates are harmless because writes are idempotent. |
 | Kafka partition vs PostgreSQL partition | Unit of parallelism and ordering vs storage unit for pruning and retention. |
+| `available_at` vs `recorded_at` | When the market could first know a value vs when our system wrote this version of it. |
+| As recorded vs as computable | What production actually held at T (audit) vs what was knowable at T, using every version recorded up to a fixed cutoff (backtests). |
+| Isolation vs fairness | Stop one workload from exhausting a resource vs divide the remaining capacity between tenants in proportion to their weights. |
 
-Priority: study sections 1, 2, 3, 5, 7, 8 first, then 4, 6. The extra practice problems can wait.
+Priority: study sections 1, 2, 3, 5, 7, 8 first, then 9, 10, 11, then 4, 6. Sections 9 to 11 build on 2, 5, and 4 respectively. The extra practice problems can wait.
 
 > Say this in the interview: "I start with numbers: events per second, payload size, retention. Then: at-least-once with idempotent writes, partition by instrument for ordering, and a bitemporal store so backtests see only what was known at the time."
 
@@ -31,6 +37,9 @@ Priority: study sections 1, 2, 3, 5, 7, 8 first, then 4, 6. The extra practice p
 - Apply the right patterns: idempotency, exactly-once, backpressure, fan-out, SCD
 - Design with failure in mind: retries, dead-letters, circuit breakers, replay
 - Draw and explain the Bronze/Silver/Gold + Lambda + Kappa architectures
+- Design validation gates, quarantine, and replay for a platform shared by many teams
+- Model features with point-in-time reads, lineage, and pinned snapshots for reproducible backtests
+- Plan isolation, fair scheduling, and a degradation order for bursty shared compute
 
 ## Resources
 
@@ -990,6 +999,576 @@ For financial data:
   - Research warehouse: consistency of published snapshots over uptime
 ```
 
+## Section 9: Design a multi-tenant ingestion pipeline with validation gates, quarantine, and replay
+
+Section 2 designed a pipeline for one team. Here the same platform serves many tenants. A tenant is a research team or production desk that owns some datasets and reads others, and some vendor datasets are licensed to specific teams only. The design has to meet three requirements: one tenant's bad file or traffic spike must not hurt the others, bad data must stop before a researcher reads it, and any batch must be reprocessable months later with the same result.
+
+### Problem statement
+
+40 vendors deliver about 300 datasets: end-of-day files over SFTP and S3, intraday REST pulls, and two streaming feeds. 30 research teams consume them, and the production signal pipeline consumes a subset. Raw volume is 2 TB a day, with most of it arriving in the two hours after the US close. A dataset must be published within 30 minutes of the vendor file landing, and nothing a researcher reads may have skipped validation.
+
+### Clarifications to surface
+
+- Who is a tenant? A team that owns datasets (writes rules, triages quarantine) and a team that reads datasets are often different. Ask whether entitlements follow vendor licences, because then access control is part of the design.
+- Can a dataset be partly published? Ask whether researchers would rather get 99% of the rows on time or 100% late. The answer differs by dataset, so make it a per-dataset setting.
+- How far back must replay go? Seven days fits in Kafka retention. Seven years means the object store is the source of truth and Kafka is only transport.
+- Do vendors send corrections? If they resend a file for a past date, the pipeline has to publish a new version, and the as-of store in Section 10 has to keep the old one.
+
+### High-level design
+
+```
+ Vendors (SFTP, S3, REST, streams)
+        │
+        ▼
+┌────────────────────────────────────────────────────────────────┐
+│ LANDING   s3://raw/{tenant}/{dataset}/{date}/{sha256}.gz       │
+│           write-once, object lock; one manifest row per file   │
+└───────────────┬────────────────────────────────────────────────┘
+                │ event: batch_landed(tenant, dataset, batch_id)
+                ▼
+┌────────────────────────────────────────────────────────────────┐
+│ INGEST QUEUE   Kafka topic per priority tier, key = dataset    │
+│                per-tenant quotas; manifest table is the ledger │
+└───────────────┬────────────────────────────────────────────────┘
+                ▼
+┌────────────────────────────────────────────────────────────────┐
+│ PARSE + NORMALIZE   parser_version pinned per dataset          │
+│ G1 file gate:  checksum, row count vs manifest, schema         │
+│ G2 row gate:   types, keys, identifier resolution (Section 7)  │
+│ G3 batch gate: calendar coverage, drift, cross-vendor checks   │
+└──────┬─────────────────────────────────────────┬───────────────┘
+       │ pass                                     │ fail
+       ▼                                          ▼
+┌─────────────────────────┐        ┌─────────────────────────────┐
+│ STAGED VERSION          │        │ QUARANTINE                  │
+│ Iceberg/Delta snapshot  │        │ rejected rows or whole batch│
+│ not visible to readers  │        │ owner, reason, SLA, status  │
+└──────┬──────────────────┘        └──────────────┬──────────────┘
+       │ atomic publish (pointer or tag swap)     │ release = re-run
+       ▼                                          │ through all gates
+┌─────────────────────────┐                       │
+│ PUBLISHED DATASET       │◄──────────────────────┘
+│ entitlement-checked     │
+│ readers pin a version   │
+└─────────────────────────┘
+```
+
+### Tenancy: what is shared and what is not
+
+Put `tenant_id` in every storage path, topic key, table name or partition, metric label, and log line from the first day. Adding it later means rewriting data and dashboards.
+
+| Resource | Shared pool | Dedicated per tenant | Usual choice |
+|---|---|---|---|
+| Raw object storage | One bucket, prefix per tenant | Bucket per tenant | Shared bucket with prefix-scoped IAM; a separate bucket only where a licence requires it |
+| Kafka | Shared topics keyed by dataset | Topics per tenant | Shared topics per priority tier, with client quotas (`producer_byte_rate`, `consumer_byte_rate`, `request_percentage`) per tenant |
+| Parse workers | One pool | Pool per tenant | Shared pool with per-tenant concurrency caps; a dedicated pool for the production tier (Section 11) |
+| Validation rules | Platform defaults | Dataset owner's rules | Both: platform rules run on every dataset, owners add their own |
+| Published tables | One catalog | Catalog per tenant | One catalog, access enforced by entitlements, so a dataset is stored once and read by many |
+
+Sharing cuts cost, and dedicated resources isolate failures. The usual compromise is to share storage and isolate compute and quotas.
+
+### Validation gates
+
+A gate is a set of checks with a decision attached. Each check has a severity: `BLOCK` stops publication, and `WARN` publishes and alerts the dataset owner. Run cheap file-level checks first, because a truncated file makes every row-level result meaningless.
+
+Duplicate deliveries are handled before the gates, at landing: a file whose content hash is already in the manifest is recorded as a redelivery and not processed again. Processing is keyed on `(batch_id, parser_version, rules_version)`, so a deliberate replay with new code is a new run of the same batch, not a duplicate.
+
+| Gate | Example checks | On failure |
+|---|---|---|
+| G1 file | Checksum matches the vendor's; row count matches the vendor manifest; header and column types match the registered schema | Hold the whole batch |
+| G2 row | Primary key present and unique; types cast; prices positive; identifier resolves to exactly one `security_id` on the row's own date | Quarantine the bad rows. If more than a set share fails (1% by default), hold the whole batch |
+| G3 batch | Coverage against the exchange calendar and the expected universe; day-over-day returns without a corporate action; distribution drift against the last 20 batches; disagreement with a second vendor | Per check: block for coverage on production datasets, warn for drift |
+
+The threshold in G2 matters. Quarantining 3 bad rows out of 50,000 and publishing the rest is reasonable. If 30% of rows fail, the vendor changed something, and publishing the other 70% gives researchers a silently biased dataset.
+
+```python
+from dataclasses import dataclass
+from enum import Enum
+import csv
+import hashlib
+import io
+
+
+class Severity(Enum):
+    BLOCK = "block"   # the batch cannot be published
+    WARN = "warn"     # publish, but alert the dataset owner
+
+
+@dataclass(frozen=True)
+class GateResult:
+    gate: str
+    passed: bool
+    severity: Severity
+    detail: str = ""
+
+
+@dataclass(frozen=True)
+class Decision:
+    action: str                    # "PUBLISH" or "QUARANTINE_BATCH"
+    publish_rows: tuple[dict, ...]
+    quarantine_rows: tuple[dict, ...]
+    results: tuple[GateResult, ...]
+
+
+def batch_id_for(raw: bytes) -> str:
+    return hashlib.sha256(raw).hexdigest()[:16]
+
+
+def parse(raw: bytes) -> list[dict]:
+    return list(csv.DictReader(io.StringIO(raw.decode())))
+
+
+def completeness_gate(rows: list[dict], expected_rows: int) -> GateResult:
+    return GateResult("completeness", len(rows) == expected_rows, Severity.BLOCK,
+                      f"{len(rows)} rows, manifest says {expected_rows}")
+
+
+def valid_row(r: dict) -> bool:
+    try:
+        return bool(r.get("security_id")) and float(r["close"]) > 0
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def row_gate(rows: list[dict], max_reject_ratio: float):
+    # Pure function: the same rows give the same split, so a replay is deterministic.
+    good = [r for r in rows if valid_row(r)]
+    bad = [r for r in rows if not valid_row(r)]
+    ratio = len(bad) / max(len(rows), 1)
+    # A few bad rows go to quarantine and the rest publishes.
+    # Too many bad rows means the file is broken, so hold the whole batch.
+    result = GateResult("row_validity", ratio <= max_reject_ratio, Severity.BLOCK,
+                        f"{len(bad)} rejected ({ratio:.1%})")
+    return result, good, bad
+
+
+def coverage_gate(rows: list[dict], expected_ids: set[str], min_coverage: float = 0.98) -> GateResult:
+    cov = len({r["security_id"] for r in rows} & expected_ids) / max(len(expected_ids), 1)
+    return GateResult("coverage", cov >= min_coverage, Severity.WARN, f"coverage {cov:.1%}")
+
+
+def run_gates(raw: bytes, expected_rows: int, expected_ids: set[str],
+              max_reject_ratio: float = 0.01) -> Decision:
+    rows = parse(raw)
+    g1 = completeness_gate(rows, expected_rows)
+    if not g1.passed:
+        return Decision("QUARANTINE_BATCH", (), tuple(rows), (g1,))
+    g2, good, bad = row_gate(rows, max_reject_ratio)
+    if not g2.passed:      # stop here: coverage of a broken file would mislead
+        return Decision("QUARANTINE_BATCH", (), tuple(rows), (g1, g2))
+    g3 = coverage_gate(good, expected_ids)
+    return Decision("PUBLISH", tuple(good), tuple(bad), (g1, g2, g3))
+
+
+raw = b"security_id,close\nS1,190.1\nS2,410.2\nS3,-1\n"
+ids = {"S1", "S2", "S3"}
+
+strict = run_gates(raw, expected_rows=3, expected_ids=ids)
+print(strict.action, [(r.gate, r.passed) for r in strict.results])
+# QUARANTINE_BATCH [('completeness', True), ('row_validity', False)]
+# One bad row in three is 33%, far above the 1% limit, so the whole batch is held.
+
+lenient = run_gates(raw, expected_rows=3, expected_ids=ids, max_reject_ratio=0.5)
+print(lenient.action, len(lenient.publish_rows), len(lenient.quarantine_rows),
+      [(r.gate, r.passed) for r in lenient.results])
+# PUBLISH 2 1 [('completeness', True), ('row_validity', True), ('coverage', False)]
+# With a 50% limit, S1 and S2 publish, S3 goes to the row quarantine,
+# and the coverage warning (2 of 3 expected securities) alerts the owner.
+
+assert run_gates(raw, 3, ids) == run_gates(raw, 3, ids)   # replay gives the same decision
+```
+
+Rules are versioned like code. Record `rules_version` with every gate result, so you can answer "why did this batch pass in March?" with the rules that ran in March.
+
+### Quarantine queues
+
+Quarantined rows are missing from the published dataset until someone fixes their cause. Each item therefore needs an owner, a reason a person can act on, and an age that triggers an alert.
+
+```sql
+CREATE TABLE quarantine (
+    quarantine_id  BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    tenant_id      TEXT        NOT NULL,
+    dataset        TEXT        NOT NULL,
+    batch_id       TEXT        NOT NULL,         -- points at the raw file in landing
+    scope          TEXT        NOT NULL CHECK (scope IN ('ROW', 'BATCH')),
+    gate           TEXT        NOT NULL,
+    reason         TEXT        NOT NULL,         -- 'identifier FB/XNAS resolves to 0 securities'
+    payload        JSONB,                        -- the rejected row, for ROW scope
+    rules_version  TEXT        NOT NULL,
+    parser_version TEXT        NOT NULL,
+    status         TEXT        NOT NULL DEFAULT 'OPEN'
+                   CHECK (status IN ('OPEN', 'TRIAGED', 'RELEASED', 'DISCARDED')),
+    owner          TEXT        NOT NULL,         -- the dataset owner's on-call alias
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    resolved_at    TIMESTAMPTZ,
+    resolution     TEXT                          -- what was done and by whom
+);
+CREATE INDEX ON quarantine (tenant_id, status, created_at);
+```
+
+- Releasing an item means fixing its cause (a new identifier mapping, a parser fix, a vendor resend) and re-running the batch through every gate. There is no button that publishes a quarantined row unchanged, because that would let a person skip validation.
+- Each tenant has its own queue and its own alerts. A platform-wide count is useless when one team's broken vendor contributes 99% of it.
+- Alert on age and on rate. An item open past its SLA pages the owner. A sudden jump in the rejection rate for one dataset usually means the vendor changed a format, and it should page before the queue fills.
+- Discarding needs a written reason, and the raw file stays in landing either way.
+
+### Replayability
+
+Replay works when the output is a function of inputs you kept: the raw bytes, the parser version, the rules version, and the reference data as of the batch date. Store all four.
+
+- Landing is write-once (S3 Object Lock or an equivalent), and the object key contains the content hash. A vendor resend with identical bytes gets the same `batch_id` and is recorded as a redelivery without reprocessing. A resend with different bytes is a new batch and, once published, a new version.
+- The manifest table is the ledger: `(batch_id, tenant_id, dataset, business_date, landed_at, sha256, parser_version, rules_version, status, published_snapshot_id)`. Kafka carries events about batches, and the batches themselves live in object storage, so replay does not depend on Kafka retention.
+- Publishing is idempotent. A re-run for the same batch and the same versions writes the same rows into a new snapshot and swaps the pointer, or it detects that the snapshot already exists and does nothing.
+- Readers see versions, not mutations. A correction produces a new snapshot, and the old one stays readable for backtests that pinned it (Section 10).
+
+Replay comes in three forms, and each needs its own guard:
+
+| Replay | Trigger | Guard |
+|---|---|---|
+| One batch, same code | Transient failure, quarantine release | Idempotent publish; same versions produce the same output |
+| Date range, new parser or rules | Parser bug fix, new validation rule | Write to a shadow version, diff it against the published one (row counts, keys, value changes), and promote only after the owner reviews the diff |
+| Full rebuild of a dataset | Schema redesign, vendor history reload | Run in the backfill tier (Section 11) so it cannot delay production ingestion; publish as a new dataset version, never in place |
+
+### Failure modes to address
+
+```
+Vendor sends a truncated file:
+  → G1 row count vs manifest fails → whole batch quarantined, owner paged
+  → Yesterday's version stays published; readers see staleness via freshness metadata
+
+One tenant's vendor floods the ingest queue (re-sends 5 years of history):
+  → Per-tenant Kafka quotas and worker concurrency caps contain it
+  → History reload is routed to the backfill tier, not the SLA tier
+
+Identifier mapping is missing for a new listing:
+  → G2 quarantines those rows only; the reference data team fixes the mapping
+  → Release re-runs the batch; the published version gains the rows
+
+Parser bug found after three weeks of bad output:
+  → Fix parser, bump parser_version, replay the 15 trading days to a shadow version
+  → Diff, promote, notify readers which snapshots changed
+```
+
+## Section 10: Design a feature and time-series store for point-in-time queries and reproducible backtests
+
+Section 5 made one table bitemporal. A feature store applies the same idea to thousands of derived series (momentum, earnings surprise, analyst revisions, liquidity), many of them written by researchers. On top of point-in-time correctness, it has to answer two audit questions: where did this number come from, and will a backtest run today give the same result as it did in March?
+
+### Problem statement
+
+Store 5,000 features for 60,000 securities with daily history back to 2000, plus intraday features for 5,000 securities at one-minute bars for the last two years. Researchers request "these 200 features for this universe, as known at each rebalance date" for backtests. Production reads the latest values for today's universe before the open. A backtest published to the investment committee must be reproducible bit for bit for seven years.
+
+Rough size: 5,000 features × 60,000 securities × 6,000 days is 1.8 trillion cells at most, but most features cover a few thousand securities, so expect tens of billions of rows. The intraday part adds about 5,000 securities × 390 minutes × 504 days, roughly 1 billion rows per intraday feature. Both are columnar lake tables, not PostgreSQL.
+
+### Three timestamps per value
+
+Section 5 used valid time and system time. A feature store needs one more, because a fact can be recorded by us before the market could have acted on it, or long after.
+
+| Column | Meaning | Example: Q1 EPS for one company |
+|---|---|---|
+| `valid_date` | The period or date the value describes | 2024-03-31 |
+| `available_at` | The earliest moment a market participant could have known this version of the value | 2024-05-02 20:05 UTC, the press release after the close |
+| `recorded_at` | When our system wrote this version | 2024-05-02 20:30 UTC |
+
+Corrections come in two kinds, and they set `available_at` differently:
+
+- A vendor restatement is new information. The company restates Q1 EPS on 2024-05-20, so the new row has `available_at` = 2024-05-20 08:00 and `recorded_at` = 2024-05-20 09:00. Before 20 May nobody could have traded on the new number.
+- A fix of our own bug is not new information. If our parser misread the release and we correct it on 2024-06-01, the market knew the right number on 2 May, so the new row keeps `available_at` = 2024-05-02 20:05 and only `recorded_at` moves to 2024-06-01.
+
+Copying the original `available_at` onto a vendor restatement is a look-ahead bug: a backtest would trade on the restated number from 2 May.
+
+Filtering on `valid_date` alone is another way to leak the future: the quarter ended 31 March, but nobody knew the number until 2 May.
+
+### Data model
+
+```
+feature_registry                      (one row per feature version, immutable)
+  feature_id, version, owner, description, code_ref (git commit),
+  image_digest, inputs (dataset + version list), availability_rule,
+  status (DRAFT | PUBLISHED | DEPRECATED), created_at
+
+feature_values                        (append-only, Iceberg or Delta)
+  feature_id, version, security_id, valid_date,
+  available_at, recorded_at, value, run_id
+  partitioned by (feature_id, month(valid_date)), sorted by (security_id, valid_date)
+
+feature_runs                          (lineage, one row per computation run)
+  run_id, feature_id, version, input_snapshot_ids, started_at, finished_at,
+  rows_written, triggered_by
+```
+
+A feature version is immutable. Changing the code, an input dataset, or the availability rule creates version 2, and version 1 stays readable. Nothing in `feature_values` is updated or deleted: a correction is a new row with a later `recorded_at`. Deletes happen only for legal reasons (a licence ends), and they get their own audit record.
+
+### Point-in-time queries
+
+A backtest asks, for each rebalance time `ts` and each security, for the value of the latest period known at `ts`, in its latest version known at `ts`. There are two readings of "known", and the store should support both:
+
+- As recorded: what did our production system actually hold at `ts`? Filter `recorded_at <= ts`. This answers audit and incident questions ("what did the signal see on the morning of the loss?").
+- As computable: what was knowable at `ts`, using everything we have recorded up to the backtest's knowledge cutoff? Filter `available_at <= ts` and `recorded_at <= cutoff`. This is the right reading for research backtests, because it includes fixes of our own bugs, and it is the only reading that works for a feature defined today and backfilled to 2000, whose rows all have today's `recorded_at`. The cutoff is fixed in the backtest manifest, so the result does not change when new corrections arrive.
+
+Sample rows for security 42 (`eps_surprise`, version 1):
+
+| run | `valid_date` | `available_at` | `recorded_at` | value | What happened |
+|---|---|---|---|---|---|
+| r0 | 2023-12-31 | 02-10 21:00 | 02-10 21:30 | 0.30 | Q4 release |
+| r1 | 2024-03-31 | 05-02 20:05 | 05-02 20:30 | 0.12 | Q1 release |
+| r2 | 2023-12-31 | 05-15 08:00 | 05-15 09:00 | 0.25 | Vendor restates Q4 |
+| r3 | 2024-03-31 | 05-20 08:00 | 05-20 09:00 | 0.08 | Vendor restates Q1 |
+| r4 | 2024-03-31 | 05-02 20:05 | 06-01 10:00 | 0.11 | We fix our parser bug on the Q1 release |
+
+As computable, with cutoff 2024-06-03:
+
+```sql
+SELECT ts, security_id, valid_date, value, run_id
+FROM (
+    SELECT r.ts, v.security_id, v.valid_date, v.value, v.run_id,
+           ROW_NUMBER() OVER (
+               PARTITION BY r.ts, v.security_id
+               ORDER BY v.valid_date DESC, v.available_at DESC, v.recorded_at DESC
+           ) AS rn
+    FROM rebalance_times r
+    JOIN feature_values v
+      ON v.available_at <= r.ts
+    WHERE v.feature_id = 'eps_surprise' AND v.version = 1
+      AND v.recorded_at <= TIMESTAMPTZ '2024-06-03 00:00+00'
+) t
+WHERE rn = 1
+ORDER BY ts;
+-- 05-02 14:30  Q4  0.30  r0   (Q1 not released until after the close)
+-- 05-03 14:30  Q1  0.11  r4   (our fix: the market knew 0.11 on 2 May)
+-- 05-16 14:30  Q1  0.11  r4   (the Q4 restatement does not replace the newer Q1 period)
+-- 05-21 14:30  Q1  0.08  r3   (the vendor restatement is public from 20 May)
+```
+
+As recorded:
+
+```sql
+SELECT ts, security_id, valid_date, value, run_id
+FROM (
+    SELECT r.ts, v.security_id, v.valid_date, v.value, v.run_id,
+           ROW_NUMBER() OVER (
+               PARTITION BY r.ts, v.security_id
+               ORDER BY v.valid_date DESC, v.recorded_at DESC
+           ) AS rn
+    FROM rebalance_times r
+    JOIN feature_values v
+      ON v.available_at <= r.ts
+     AND v.recorded_at  <= r.ts
+    WHERE v.feature_id = 'eps_surprise' AND v.version = 1
+) t
+WHERE rn = 1
+ORDER BY ts;
+-- 05-02 14:30  Q4  0.30  r0
+-- 05-03 14:30  Q1  0.12  r1   (production held the buggy value until 1 June)
+-- 05-16 14:30  Q1  0.12  r1
+-- 05-21 14:30  Q1  0.08  r3
+```
+
+The sort order does the work. `valid_date DESC` picks the latest period, so a late restatement of Q4 cannot replace Q1. Within a period, the latest `available_at` wins, and `recorded_at` breaks the tie between our own versions.
+
+A plain `ASOF JOIN` on one timestamp (DuckDB, ClickHouse, kdb+, pandas `merge_asof`) gives the wrong answer on raw rows: it returns the most recently known row, which on 16 May is the Q4 restatement. To use an as-of join for speed, first materialize a timeline per feature with one row per change of the answer above (security, time from which it holds, value), then as-of join rebalance times to that timeline. A join on `valid_date = rebalance_date` is also wrong: it would attach the Q1 number to dates in April, before anyone knew it.
+
+The danger with backfills is a job that reads today's version of its inputs, such as restated fundamentals or today's index membership. Its `available_at` values look honest, but the values contain information from the future. The backfill job must read its inputs through the same as-computable API that backtests use, with each input's `available_at <= ts`, and the registry records which input snapshots it used.
+
+### Reproducible backtests
+
+A backtest is reproducible when everything it read is pinned. Write a manifest at submission time and store it with the results:
+
+```json
+{
+  "backtest_id": "bt-2024-06-03-0042",
+  "knowledge_cutoff": "2024-06-03T00:00:00Z",
+  "features": [{"feature_id": "eps_surprise", "version": 1, "snapshot_id": 8812734}],
+  "datasets": [{"name": "prices_eod", "snapshot_id": 77120},
+               {"name": "index_membership", "snapshot_id": 3011}],
+  "universe": "SPX", "calendar_version": "xnys-2024.05",
+  "code_ref": "git:4f9c2e1", "image_digest": "sha256:ab12...",
+  "params": {"lookback": 20, "rebalance": "monthly"}, "random_seed": 7
+}
+```
+
+- Iceberg snapshot IDs or Delta table versions give time travel. Use them in the manifest rather than timestamps: a rollback can change which snapshot was current at a given time, an expired snapshot makes a timestamp resolve to nothing, and one ID per table pins a consistent set of tables without depending on clock alignment between writers.
+- Snapshot expiry and compaction delete old files. Tag the snapshots that published research depends on (Iceberg tags with their own retention, or a Delta clone), or the seven-year promise breaks the first time someone runs `expire_snapshots`.
+- Re-running with the same manifest must give identical numbers. Test it: rerun a sample of last quarter's published backtests every week and compare results. Floating-point differences usually come from non-deterministic aggregation order in parallel code, so sort before aggregating, fix the library versions in the image, pin the number of math-library threads, and run on the same CPU architecture.
+
+### Auditability
+
+- Lineage runs from a value to its run (`run_id`), from the run to its input snapshots, from those snapshots to ingestion batches (Section 9 manifest), and from batches to raw files by content hash. Being able to walk that chain for any number in a report is the audit requirement.
+- The registry records who published each feature version and which review approved it. Treat a feature like code: merge request, tests (no look-ahead: the value at T must not change when data after T is deleted), and approval.
+- Log reads as well as writes for licensed datasets. Vendors audit which teams accessed their data.
+
+### Storage layout and serving
+
+| Need | Store | Why |
+|---|---|---|
+| Backtest reads: many features × many securities × long history | Iceberg or Delta on object storage, read by Spark, DuckDB, or Polars | Cheap storage, time travel, column pruning, partition pruning by feature and month |
+| Interactive research on recent intraday data | ClickHouse with `ASOF JOIN`, ordered by `(feature_id, security_id, ts)` | Sub-second scans over billions of rows |
+| Production read before the open: latest value for today's universe | A materialized "latest" table, or Redis keyed by `(feature_id, version, security_id)` | Point lookups; rebuilt from the lake after each publish, so it can always be thrown away and recreated |
+
+The lake is the source of truth. The other two are caches built from it, and each row they serve carries the snapshot ID it came from.
+
+### Key trade-offs
+
+| Decision | Option A | Option B | Choose when |
+|---|---|---|---|
+| Corrections | Append a new version row | Update in place | Always append when backtests or audits depend on history; update in place only for scratch data |
+| Point-in-time logic | In a shared query API or library | In each researcher's SQL | Shared API: one place to get it right, and one place to test |
+| Backfilled history | Compute from point-in-time inputs | Compute from current inputs | Point-in-time always for anything used in a backtest; current inputs only for exploratory plots, labelled as such |
+| Wide vs long layout | One column per feature | One row per (feature, security, date) | Long for a store with thousands of independently versioned features; wide materialized views for a fixed model's input set |
+
+## Section 11: Compute isolation, fair scheduling, observability, and graceful degradation
+
+Sections 9 and 10 assume compute is there when needed. In practice the same cluster runs SLA-bound ingestion, production feature builds due before the open, interactive research queries, and backtest sweeps that arrive in bursts (200 jobs submitted the evening before a research review). The goal is to keep production on time and give research a fair share of the remaining capacity.
+
+### Workload classes
+
+Start the design by naming the classes, because every later mechanism (quotas, priorities, alerts) is keyed by them.
+
+| Class | Examples | Shape | Objective |
+|---|---|---|---|
+| P0 production | Ingestion and publish for production datasets, pre-open feature build | Predictable peaks after each market close | Deadline: published by 05:30 New York time |
+| P1 scheduled | Daily research datasets, nightly feature refreshes | Steady, scheduled | Finish within the night |
+| P2 interactive | Notebook queries, small backtests | Short, latency-sensitive, working hours | p95 queue wait under 30 seconds |
+| P3 bulk | Parameter sweeps, backfills, replays from Section 9 | Bursty, large, can be paused | Throughput; fair share between teams |
+
+### Isolation
+
+Isolate along every resource that one workload can exhaust. CPU and memory are the obvious ones; database connections, Kafka bandwidth, object-store request rates, and scheduler capacity are easy to forget and can stall production just as well.
+
+| Layer | Mechanism |
+|---|---|
+| Nodes | A reserved node pool sized for P0's normal peak (Kubernetes taints and tolerations); above that, P0 overflows into the shared pool, where it outranks everything else. P3 runs on spot or preemptible nodes |
+| Containers | CPU and memory requests and limits on every pod; a `LimitRange` default so nobody forgets; `ResourceQuota` per tenant namespace |
+| Queueing | Kueue or YARN capacity queues: a guaranteed quota per team, with borrowing of idle capacity that is reclaimed when the owner needs it |
+| Priority | Kubernetes `PriorityClass` per class. A higher class can preempt any lower one; to let P0 preempt only P3, do it in Kueue, and give P3 `preemptionPolicy: Never` so it never preempts anything |
+| Databases | Research queries go to replicas, never the primary; a connection pool per tenant (PgBouncer); `statement_timeout` per role; ClickHouse `max_memory_usage` and `max_execution_time` per user profile |
+| Kafka | Client quotas per tenant (`producer_byte_rate`, `consumer_byte_rate`, `request_percentage`) |
+| Object storage | Spread hot prefixes, because request-rate limits apply per prefix; cap concurrent readers per job |
+| Blast radius | Pipelines per source (Section 8, pattern 6); one tenant's broken DAG cannot block another's |
+
+### Fair scheduling
+
+Strict priority between classes and weighted fair share within a class is a common design. Inside P3, the next job comes from the tenant with the lowest usage relative to its weight. A team that submits 500 jobs then takes turns with a team that submits 5, instead of making them wait behind all 500. Usage should decay over time, so one burst last week does not count against a team forever.
+
+```python
+from collections import deque
+
+
+class FairScheduler:
+    """Weighted fair share across tenants, with strict priority between classes.
+
+    Within a class, the next job comes from the tenant whose usage divided by
+    weight is lowest. Usage is in core-seconds and decays every accounting window.
+    """
+
+    def __init__(self, weights: dict[str, float], decay: float = 0.5):
+        self.weights = weights
+        self.usage = {t: 0.0 for t in weights}
+        self.queues = {}               # (priority, tenant) -> deque of jobs
+        self.decay = decay
+
+    def submit(self, tenant: str, job: str, priority: int) -> None:
+        self.queues.setdefault((priority, tenant), deque()).append(job)
+
+    def next_job(self):
+        waiting = [k for k, q in self.queues.items() if q]
+        if not waiting:
+            return None
+        top = min(p for p, _ in waiting)               # 0 = most urgent class
+        tenants = [t for p, t in waiting if p == top]
+        tenant = min(tenants, key=lambda t: self.usage[t] / self.weights[t])
+        return tenant, self.queues[(top, tenant)].popleft()
+
+    def record(self, tenant: str, core_seconds: float) -> None:
+        self.usage[tenant] += core_seconds
+
+    def tick(self) -> None:                            # call once per accounting window
+        for t in self.usage:
+            self.usage[t] *= self.decay
+
+
+s = FairScheduler({"team-a": 1.0, "team-b": 1.0, "prod": 4.0})
+for i in range(500):
+    s.submit("team-a", f"a{i}", priority=3)
+for i in range(5):
+    s.submit("team-b", f"b{i}", priority=3)
+s.submit("prod", "eod-publish", priority=0)
+
+order = []
+for _ in range(12):
+    tenant, job = s.next_job()
+    s.record(tenant, 60.0)
+    order.append(job)
+print(order)
+# ['eod-publish', 'a0', 'b0', 'a1', 'b1', 'a2', 'b2', 'a3', 'b3', 'a4', 'b4', 'a5']
+```
+
+Points to raise when you present this:
+
+- Jobs ask for CPU, memory, and GPUs in different proportions. Dominant resource fairness compares tenants by their largest share of any one resource, so a memory-heavy team cannot claim it is using little because its CPU share is small.
+- Strict priority can starve P3 forever. Age waiting jobs (raise priority with wait time) or reserve a minimum share for P3.
+- Preemption is only cheap if jobs checkpoint. Require P3 jobs longer than about 15 minutes to checkpoint, or preemption throws away hours of work and teams learn to request P1.
+- Cap running jobs per user as well as per team, so one person's sweep does not take the team's whole quota.
+
+### Handling bursts
+
+- Queue at admission, outside the cluster. A burst becomes a longer queue with a visible position and an estimated start time, not 200 pods stuck in `Pending` that push the cluster autoscaler to its limit.
+- Push back on submitters. The job API returns `429` with `Retry-After` once a tenant's queue passes its limit, and the client library respects it.
+- Autoscale with a ceiling. Scale P3 node pools on queue depth, up to a budget cap per tenant. Scale P0 ahead of known peaks (the US close, month end) on a schedule, because reactive scaling takes minutes to add nodes.
+- Split large jobs. A 5,000-instrument backtest becomes 50 shards of 100 instruments. Shards interleave fairly with other tenants' work, and a lost shard is retried alone.
+- Cache shared inputs. Fifty backtests over the same universe and features should read one materialized snapshot, not run fifty identical scans.
+
+### Observability
+
+Measure each tenant and each class separately, as well as the platform overall. Pillar 12 covers instrumentation and SLO alerting; these are the signals specific to a shared platform.
+
+| Signal | Why it matters |
+|---|---|
+| Dataset freshness: time since last successful publish, per dataset | The SLO researchers feel. Example: "US equity EOD prices published by 05:30 New York time on 99.5% of trading days" |
+| Gate outcomes: pass, warn, block, quarantined rows, per dataset | A rise in rejections is often the first sign of a vendor format change |
+| Quarantine age and size per tenant | Shows whether owners are triaging |
+| Queue wait time p50 and p95 per class and tenant | Fairness problems show up here first; average wait hides one starved team |
+| Quota use and borrowed capacity per tenant | Explains who is waiting for whom; input for chargeback |
+| Preemptions and checkpoint restarts | Too many means P0 is under-provisioned or jobs do not checkpoint |
+| Cost per tenant and per backtest | Makes bursts a budget conversation instead of an incident |
+
+Keep `tenant_id` and `class` as metric labels. Put `batch_id`, `run_id`, and `backtest_id` in logs and trace attributes, not metric labels, or the metrics backend will hit its cardinality limit. Alert on SLO burn rate, so a freshness miss pages someone while there is still time to recover before the open.
+
+### Graceful degradation
+
+Decide the order of degradation steps before the incident, write it in the runbook, and automate the first steps. As pressure on P0 rises:
+
+1. Pause new P3 backfills and replays. Running ones checkpoint and yield.
+2. Stop P3 borrowing from other quotas; reclaim borrowed capacity for P0 and P1.
+3. Lower per-user concurrency for P2 and P3, and return `429` with queue position to new submissions.
+4. Serve the previous published version of datasets that are late, with a staleness flag in the response metadata, so readers can tell yesterday's data from today's.
+5. Defer `WARN`-level checks that are expensive (cross-vendor comparison, drift statistics) and run them after the deadline.
+6. Shed interactive queries above a cost estimate, with an error that says why and when to retry.
+
+Two things never degrade: `BLOCK` gates and point-in-time semantics. Under pressure, the platform publishes late or serves an older version with a flag. It does not publish data that skipped validation, and it does not answer an as-of query with the current version because the as-of path is slow. A researcher who sees a staleness flag can wait or adjust; nobody notices silently wrong data until it has been used in a backtest.
+
+### Failure modes to address
+
+```
+A team submits a 200-job sweep at 17:00 New York, while US close files are landing:
+  → Sweep queues in P3; P0 ingestion runs on its reserved pool, and P3 cannot take the shared
+    database replicas, Kafka quota, or object-store request budget that P0 also uses
+  → Sweep starts on spot nodes; preempted shards resume from checkpoints
+
+Vendor file arrives 2 hours late, pre-open build is at risk:
+  → Freshness burn-rate alert pages the dataset owner
+  → The late file compresses P0's work into a shorter window, so P0 overflows its reserved pool
+  → Degradation steps 1 to 3 free shared capacity; P0 build runs as soon as the file passes gates
+  → If still late: publish yesterday's features with a staleness flag; production
+    signal owners decide whether to trade on them
+
+One team's notebook runs a full-history scan on the ClickHouse cluster:
+  → Per-user max_memory_usage and max_execution_time kill the query
+  → The team gets an error that points to the lake for full-history reads
+
+Kubernetes control plane slow during a burst (thousands of Pending pods):
+  → Admission queue outside the cluster caps pods per tenant
+  → Scheduler and API server metrics on the platform dashboard, separate from job metrics
+```
+
 ## Practice problems
 
 ### Problem 1: Design a financial data ingestion system
@@ -1021,6 +1600,29 @@ How do you scale it?
 
 Talk through: partitioning strategy, horizontal vs vertical scaling,
 Spark vs single-machine, storage tier optimization
+
+### Problem 4: Shared research data platform, end to end
+*Posting lines it exercises: "own critical systems end-to-end" and "diagnose and resolve complex production issues".*
+
+30 research teams and the production signal pipeline share one ingestion platform,
+one feature store, and one compute cluster. A vendor resends six months of corrected
+fundamentals at 17:00 New York, the same evening three teams submit backtest sweeps.
+Walk through what happens from landing to the next morning's pre-open build.
+
+Draw: Sections 9, 10, and 11 as one diagram
+Discuss: which gates run, what gets quarantined, which snapshots change, which backtests
+are affected, what is queued or preempted, and what the on-call engineer sees
+
+### Problem 5: Reproduce a backtest from last year
+*Posting lines it exercises: "schema design" and "improve testing, CI/CD, observability".*
+
+The investment committee asks why a strategy's Sharpe ratio fell from 1.4 in last
+year's report to 1.1 today. Design what the platform must have stored for you to
+answer within a day, and how you would split the difference between data
+corrections, feature version changes, and code changes.
+
+Discuss: backtest manifests, snapshot retention and tags, as-recorded vs as-computable
+reads, and the weekly reproducibility test
 
 ## Interview Q&A
 
@@ -1131,6 +1733,48 @@ Answer aloud first, then open the answer.
 
    </details>
 
+16. A vendor file fails validation for 30% of its rows. Do you publish the other 70%?
+   <details><summary>Answer</summary>
+
+   No. A rejection rate that high usually means the vendor changed the format or sent a broken file, and the remaining rows may be a biased subset (one exchange, one asset class). Hold the whole batch in quarantine, keep yesterday's version published with a staleness flag, and page the dataset owner. Publish good rows and quarantine bad ones only when the rejected share is below a per-dataset threshold, typically around 1%.
+
+   </details>
+
+17. How do you make ingestion replayable a year later?
+   <details><summary>Answer</summary>
+
+   Keep the raw bytes write-once in object storage with the content hash in the key, and record in a manifest table which parser version, rules version, and reference-data snapshot processed each batch. Kafka carries events about batches, so replay does not depend on its retention. Publishing is idempotent and creates a new snapshot. Replays with new code go to a shadow version, get diffed against the published one, and are promoted after review.
+
+   </details>
+
+18. What does releasing an item from quarantine mean?
+   <details><summary>Answer</summary>
+
+   Fixing the cause (an identifier mapping, a parser bug, a vendor resend) and re-running the batch through every gate. Nobody publishes a quarantined row unchanged, because that skips validation. Each tenant has its own queue, items have an owner and an SLA, and the platform alerts on item age and on sudden jumps in rejection rate.
+
+   </details>
+
+19. Why does a feature store need both `available_at` and `recorded_at`?
+   <details><summary>Answer</summary>
+
+   `available_at` is when the market could first have known a version of a value, such as an earnings release after the close. `recorded_at` is when our system wrote that version. A vendor restatement is new information, so it gets a new `available_at`; a fix of our own bug keeps the original `available_at` and only gets a new `recorded_at`. Research backtests read "as computable": `available_at <= ts` and `recorded_at <=` a cutoff fixed in the manifest, which also works for features backfilled today. Audits read "as recorded": `recorded_at <= ts`, which shows what production actually held. In both, take the latest `valid_date` first, so a late restatement of an older period does not replace a newer one.
+
+   </details>
+
+20. What do you need to store so a backtest from last year reproduces exactly?
+   <details><summary>Answer</summary>
+
+   A manifest written at submission: snapshot IDs (not timestamps) of every dataset and feature version read, the universe and calendar versions, the code commit, the container image digest, the parameters, and the random seed. Tag those snapshots so expiry and compaction keep their files. Rerun a sample of published backtests every week and compare the results to catch non-determinism, such as unordered parallel aggregation.
+
+   </details>
+
+21. 200 research jobs arrive at once on a cluster that also runs production ingestion. What keeps production on time?
+   <details><summary>Answer</summary>
+
+   Production runs on its own node pool with a higher priority class that can preempt bulk work. Research jobs go into an admission queue outside the cluster, with per-team quotas, weighted fair share between teams, and per-user caps, and they run on spot nodes with checkpoints so preemption is cheap. If production is still at risk, the runbook pauses backfills, reclaims borrowed capacity, and serves the previous dataset version with a staleness flag. `BLOCK` gates and point-in-time reads are never relaxed.
+
+   </details>
+
 ## GitHub practice repos
 
 | Repo | Stars | What to do |
@@ -1166,3 +1810,8 @@ Answer aloud first, then open the answer.
 | Worker pool exhausted; new jobs queue indefinitely | Add Airflow pool limits and auto-scaling; use Kubernetes-based workers that scale to zero and spin up on demand |
 | Real-time tick pipeline produces out-of-order bars | Set watermark equal to maximum expected network jitter + exchange delay; accept and merge late arrivals within the watermark window |
 | Data lineage gap: can't trace where a column came from | Use the Airflow OpenLineage provider (`apache-airflow-providers-openlineage`); run dbt through `dbt-ol` (`openlineage-dbt`) for model-level lineage; emit all events to Marquez or DataHub |
+| One tenant's vendor reload floods the shared ingest queue | Per-tenant Kafka quotas and worker concurrency caps; route history reloads to the bulk tier so they cannot delay SLA datasets |
+| Quarantine table grows and nobody triages it | Queue per tenant with a named owner and SLA; alert on item age and on jumps in rejection rate; release only by re-running all gates |
+| Backtest from last year no longer reproduces | Store a manifest of snapshot IDs, code commit, and image digest with every backtest; tag those snapshots so expiry keeps them; rerun a sample weekly |
+| Backfilled feature looks great in backtests, then fails live | The backfill read today's restated inputs; recompute it through the point-in-time input API and record the input snapshots in the feature registry |
+| Research burst delays the pre-open production build | Separate node pool and higher priority class for production; admission queue, fair share, and spot nodes for bulk work; follow the degradation order in Section 11 |
