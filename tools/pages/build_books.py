@@ -236,6 +236,13 @@ def section_index(page: Page, book: Book) -> list[dict]:
     return entries
 
 
+def dir_href(href: str) -> str:
+    """Link to a folder's index.html as the folder itself: "a/index.html" -> "a/"."""
+    if href == "index.html":
+        return "./"
+    return href[: -len("index.html")] if href.endswith("/index.html") else href
+
+
 def esc(s: str) -> str:
     return html.escape(s, quote=True)
 
@@ -260,7 +267,7 @@ def render_book(book: Book, md: MarkdownIt, out_root: Path, home_title: str) -> 
         nav = []
         for p in book.pages:
             href = posixpath.relpath(p.out, posixpath.dirname(page.out) or ".")
-            href = href[: -len("index.html")] or "./" if href.endswith("index.html") else href
+            href = dir_href(href)
             current = ' aria-current="page"' if p is page else ""
             nav.append(f'<li><a href="{esc(href)}" data-page="{esc(p.url)}"{current}>{esc(nav_label(p.title, p))}</a></li>')
 
@@ -274,7 +281,7 @@ def render_book(book: Book, md: MarkdownIt, out_root: Path, home_title: str) -> 
             if not p:
                 return "<span></span>"
             href = posixpath.relpath(p.out, posixpath.dirname(page.out) or ".")
-            href = href[: -len("index.html")] or "./" if href.endswith("index.html") else href
+            href = dir_href(href)
             word = "Previous" if rel == "prev" else "Next"
             return f'<a class="pager-{rel}" rel="{rel}" href="{esc(href)}"><span>{word}</span>{esc(nav_label(p.title, p))}</a>'
 

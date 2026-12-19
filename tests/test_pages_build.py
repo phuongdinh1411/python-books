@@ -36,7 +36,9 @@ class TestPagesBuild(unittest.TestCase):
         code = build_books.main(["--out", str(cls.out)])
         assert code == 0, "build_books reported link errors"
         cfg = json.loads((ROOT / "site" / "sites.json").read_text())
-        cls.slugs = [s["slug"] for s in cfg["sites"] if s.get("build") == "markdown" and s["status"] == "live"]
+        books = [s for s in cfg["sites"] if s.get("build") == "markdown" and s["status"] == "live"]
+        cls.slugs = [s["slug"] for s in books]
+        cls.sources = {s["slug"]: s["source"] for s in books}
         cls.static = {s["slug"] for s in cfg["sites"] if s.get("build") != "markdown" and s["status"] == "live"}
 
     @classmethod
@@ -52,8 +54,9 @@ class TestPagesBuild(unittest.TestCase):
 
     def test_one_page_per_markdown_file(self):
         for slug in self.slugs:
-            src = ROOT / slug
-            n_md = len([p for p in src.rglob("*.md")])
+            src = ROOT / self.sources[slug]
+            n_md = len([p for p in src.rglob("*.md")
+                        if not any(part.startswith(".") for part in p.relative_to(src).parts)])
             n_html = len(list((self.out / slug).rglob("*.html")))
             self.assertEqual(n_md, n_html, slug)
 

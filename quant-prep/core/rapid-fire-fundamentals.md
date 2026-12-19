@@ -438,5 +438,5 @@ After the deck above feels easy, rotate through the hidden-answer Q&A sections o
 |---|---|
 | 1 | [Python internals](../../python-mastery/01-python-internals/README.md#-interview-qa), [concurrency](../../python-mastery/02-concurrency/README.md#-interview-qa) |
 | 2 | [FastAPI](../../python-mastery/05-fastapi-flask/README.md#-interview-qa), [SQLAlchemy](../../python-mastery/06-sqlalchemy/README.md#-interview-qa), [pytest](../../python-mastery/07-pytest/README.md#-interview-qa) |
-| 3 | [SQL](../../data-engineering/01-sql-fundamentals/README.md#-interview-qa), [PostgreSQL](../../data-engineering/02-postgresql-deep-dive/README.md#-interview-qa), [query optimization](../../data-engineering/03-query-optimization/README.md#-interview-qa) |
+| 3 | [SQL](../../data-engineering/01-sql-fundamentals/README.md#interview-qa), [PostgreSQL](../../data-engineering/02-postgresql-deep-dive/README.md#interview-qa), [query optimization](../../data-engineering/03-query-optimization/README.md#interview-qa) |
 | 4 onward | [Profiling](../../python-mastery/03-performance-profiling/README.md#-interview-qa), [typing](../../python-mastery/08-mypy-type-annotations/README.md#-interview-qa), then repeat your logged misses |
