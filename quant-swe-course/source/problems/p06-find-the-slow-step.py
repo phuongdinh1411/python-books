@@ -284,3 +284,9 @@ and dumps a stats file per process, then merge the files with pstats. Alternativ
 py-spy record with the subprocesses option to sample all workers at once. Also time the overhead outside the task, pickling arguments and
 results, because with small tasks that overhead can be where the time goes.
 """))
+
+PROBLEM["recall"] = [
+    "State Amdahl's law in one sentence, and use it: the math is 10% of a 90-minute job and a rewrite makes it free. How long does the job take?",
+    'Your stage timers add to 60 minutes of a 90-minute job. What do you do next?',
+    'Why was batching the fetch a better first move than running the job on eight processes?',
+]

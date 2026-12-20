@@ -447,3 +447,15 @@ widen the window on purpose with a test seam that sleeps or yields between the r
 the lock. Run the test under free-threaded Python too if you ship on it, and keep the shared surface small so most logic can be tested
 on one thread.
 """))
+
+# Questions that build on an earlier lesson: (earlier module, its general idea as a hint, question, model answer).
+MODULE["connect"] = [
+    ('05-algorithms-under-time',
+     'In a 45-minute round you often write a brute-force version before the fast one.',
+     'How can you turn that brute-force version into a test inside the round, and what does it cost in time?',
+     'Write the brute-force version first, since you need it to understand the problem anyway, and keep it. After the fast version works on the examples, run both on a few hundred small random inputs in a loop and assert they agree. Small values make ties and edge cases common. It takes about three minutes and catches the off-by-one errors that hand-picked examples miss.'),
+    ('03-numbers-you-can-trust',
+     'Prices and money stored as integers with a stated scale add up exactly.',
+     'Design one property test for accounting code that uses exact integer arithmetic, and say why it needs no tolerance.',
+     'For any random list of buys and sells in integer ticks, the realized plus unrealized P&L from the accounting code must equal the cash-flow formula exactly, with no tolerance. Because the values are integers, any difference is a bug, not rounding. Another: the sum of per-account positions equals the firm position. Exact arithmetic turns a vague tolerance check into an equality.'),
+]

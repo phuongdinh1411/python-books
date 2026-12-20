@@ -251,6 +251,22 @@ for (const item of ready) {
     if (proseWords(answer) < 30) fail(`${id}: interview answer under 30 words: ${text(q).slice(0, 60)}`);
   }
 
+  // retrieval: the learner explains first, recalls later, and mixes lessons
+  if (!html.includes('data-prompt="teach-back"')) fail(`${id}: teach-back must ask the learner to explain before showing the model`);
+  const recallItems = ((html.match(/<ul data-recall>([\s\S]*?)<\/ul>/) || [])[1] || '').match(/<li>/g) || [];
+  if (recallItems.length < 3) fail(`${id}: needs at least 3 recall prompts, found ${recallItems.length}`);
+  const moduleIdx = modules.findIndex((m) => m.id === id);
+  if (item.kind === 'module' && moduleIdx > 0) {
+    const connect = [...html.matchAll(/<div class="interview-q" data-connect="([^"]+)">([\s\S]*?)<\/details><\/div>/g)];
+    if (connect.length < 2) fail(`${id}: needs 2 questions that build on earlier lessons, found ${connect.length}`);
+    for (const [, src, c] of connect) {
+      const srcIdx = modules.findIndex((m) => m.id === src);
+      if (srcIdx < 0 || srcIdx >= moduleIdx) fail(`${id}: builds on ${src}, which is not an earlier module`);
+      if (!c.includes('class="connect-hint"')) fail(`${id}: question building on ${src} gives no hint of the earlier idea`);
+      if (proseWords(c.split('</summary>')[1] || '') < 30) fail(`${id}: answer building on ${src} is under 30 words`);
+    }
+  }
+
   // practice ladder and self-assessment
   for (const k of ['worked', 'faded', 'independent', 'transfer']) if (!html.includes(`data-practice="${k}"`)) fail(`${id}: missing ${k} practice`);
   if ((html.match(/data-model-answer/g) || []).length < 2) fail(`${id}: independent and transfer need model answers`);

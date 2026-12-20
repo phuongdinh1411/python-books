@@ -451,3 +451,15 @@ latest event time minus five seconds of allowed lateness. Inside the window, ord
 Decide what happens to trades after their window closed: drop and count them, or publish a corrected bar with a version number. Advance
 the watermark on a timer or heartbeat for quiet symbols, and watch the late count, since a jump means a clock or feed problem upstream.
 """))
+
+# Questions that build on an earlier lesson: (earlier module, its general idea as a hint, question, model answer).
+MODULE["connect"] = [
+    ('17-reliable-pipelines',
+     'An outbox writes the message as a row in the same transaction as the data change.',
+     'Connect an outbox table to a Kafka topic. What delivery guarantee does the consumer get, and what must it do about it?',
+     'A relay reads unsent outbox rows in order and produces them to Kafka, marking each sent after Kafka acknowledges it. A crash between the two resends the row, so the topic is at least once. The consumer therefore needs idempotent handling, such as a unique key on the event id in its own store. Change data capture on the outbox table is a common way to run the relay.'),
+    ('12-python-concurrency',
+     'A semaphore limits work in flight; only a bounded queue limits the backlog.',
+     "In a Kafka pipeline, where does the backlog live, what bounds the consumer's memory, and what is the new risk?",
+     "Kafka itself holds the backlog on disk, as lag: the distance between the newest offset and the group's committed offset. The consumer bounds its own memory with how many records it fetches and how many it processes at once. Backpressure is natural, because the consumer only pulls what it can handle; the risk moves to retention, since lag older than the retention period is deleted."),
+]

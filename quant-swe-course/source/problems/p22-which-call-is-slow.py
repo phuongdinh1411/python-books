@@ -280,3 +280,9 @@ of the server, such as a load balancer or a saturated server thread pool. Check 
 at the server's queue or accept backlog. Clock offset between hosts can also shift spans, so compare durations rather than start times across hosts.
 """),
 ]
+
+PROBLEM["recall"] = [
+    'What is the critical path of a request, and why does speeding up a call off that path change nothing?',
+    'A call takes 25 ms on the server and 55 ms from the client. What is the likely cause of the gap?',
+    'Why keep every slow or failed trace instead of a random 1% sample?',
+]

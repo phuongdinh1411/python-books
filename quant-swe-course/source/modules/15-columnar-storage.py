@@ -438,3 +438,15 @@ copies outside the table, such as backups, exports, and derived features, using 
 reproducibility: keeping snapshots for a year lets researchers rerun old results, but it also delays deletion by a year, so a deletion
 policy may need its own expiry step.
 """))
+
+# Questions that build on an earlier lesson: (earlier module, its general idea as a hint, question, model answer).
+MODULE["connect"] = [
+    ('14-databases',
+     'A B-tree index finds a few rows by touching a few pages.',
+     'A query averages volume per sector over five years of Parquet files with no index. Why can it still be fast?',
+     'They read a large fraction of rows but few columns, so they gain from reading only the needed columns and skipping files and row groups with partition pruning and min/max statistics. An index helps when you want a few rows; for averages over five years, sequential reads of compressed columns beat millions of random lookups. Sorting files by a common filter key gives the statistics the power an index would have had.'),
+    ('11-operating-systems',
+     'Disks and storage services handle a limited number of requests a second, and each request has a fixed delay.',
+     'A month-long query opens 170,000 small Parquet files in object storage. Explain why it is slow even though the total bytes are small, and how to fix it.',
+     'Every file costs at least one request with a fixed delay of tens of milliseconds before any data arrives, so reading 170,000 small files is dominated by request count, not bytes. Large files of 128 MB to 1 GB turn the same data into a few long sequential reads. Compaction, which rewrites small files into big ones, is how a lake keeps queries fast.'),
+]

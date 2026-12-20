@@ -423,3 +423,15 @@ should carry the engine version so a mismatch is refused. For checking the fix, 
 difference should be a case of the bug, and anything else is an unintended change. Roll the new version out at a session boundary from a
 snapshot, and version date-dependent configuration with the log so replays use the rules that applied then.
 """))
+
+# Questions that build on an earlier lesson: (earlier module, its general idea as a hint, question, model answer).
+MODULE["connect"] = [
+    ('18-messaging-and-streams',
+     'A Kafka partition is an ordered log that consumers can replay from any offset.',
+     'Could a Kafka partition serve as the sequenced log for a matching engine? Say what works and what you would watch.',
+     'Yes in principle: one partition gives a total order and replay by offset. Use one partition per engine or per instrument group, and make the producer idempotent so retries do not insert duplicates in the log. Watch latency, since Kafka adds milliseconds where exchange sequencers aim for microseconds, and retention, since replay needs the log back to the last snapshot.'),
+    ('08-testing-money-code',
+     'Code becomes repeatable when time and randomness are inputs instead of calls inside it.',
+     'Apply that rule to a matching engine and its hot standby. What breaks if the engine reads its own clock?',
+     'The sequencer stamps every command with its time, and the engine reads time only from the command, never from the machine. Any randomness, such as a tie break, uses a seed from the log. If the engine reads its own clock, a replay or the hot standby expires different orders and the books split, so a failover publishes a state the primary never had.'),
+]

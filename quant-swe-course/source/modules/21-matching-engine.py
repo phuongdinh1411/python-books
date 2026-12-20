@@ -480,3 +480,15 @@ for ties. After each trade, the engine pops every stop whose trigger the last pr
 Those orders can trade at new prices and trigger more stops, which is a cascade. Process triggered orders in a deterministic order until
 none remain, so replay matches, and bound the damage with price bands or stop limits. Test it with a stack of stops under a thin book.
 """))
+
+# Questions that build on an earlier lesson: (earlier module, its general idea as a hint, question, model answer).
+MODULE["connect"] = [
+    ('04-python-cost-model',
+     'A heap can skip cancelled entries when they reach the top, which is lazy deletion.',
+     'Why does a matching engine keep a heap of prices plus a dict of levels, rather than one heap of orders?',
+     'Orders at one price must fill in time order, which a FIFO queue per level gives, and cancels must find an order by id in constant time, which a dict gives. The heap only answers "what is the best price", so it holds each live price once. Cancelled or emptied levels stay in the heap and are discarded when they reach the top, which keeps every operation O(log P) in the number of prices.'),
+    ('08-testing-money-code',
+     'An oracle is a slow, obvious version you trust, run against the fast one on random inputs.',
+     'Describe the oracle for a matching engine, and the invariants you check after every random event.',
+     'A plain list of resting orders that you scan in full for every incoming order, picking the best price and then the earliest time. Run both engines on the same random adds, cancels, and amends, and compare fills and books. After each step, check that the best bid is below the best ask, every resting order appears in exactly one level, level totals equal the sum of their orders, and no quantity is negative.'),
+]

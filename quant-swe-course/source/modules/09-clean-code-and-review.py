@@ -451,3 +451,15 @@ the stage that failed, a reason code from a fixed list, and the values that caus
 structured fields, such as JSON, so it can be filtered and counted, and log it once where the error is handled. Leave out credentials and
 full payloads, and set the level by whether a person must act now.
 """))
+
+# Questions that build on an earlier lesson: (earlier module, its general idea as a hint, question, model answer).
+MODULE["connect"] = [
+    ('03-numbers-you-can-trust',
+     'Floats store most decimals inexactly, so sums of 0.1 drift and equality checks fail.',
+     'You review a pull request that stores quantities as floats and checks <code>position == 0</code> to close positions. How do you rank the comment, and how do you word it?',
+     'It is a blocker, because it gives wrong answers on real data, so it goes first. A strong comment states the failure, shows the evidence, and offers the fix: "Three fills of 0.1 and a sell of 0.3 leave 5.55e-17, so this position never closes; a two-line test shows it. Store quantities as integer units with a stated scale." Style comments wait until after the blockers.'),
+    ('08-testing-money-code',
+     'A test is only useful if it can fail; tests written with the code can share its mistake.',
+     'Beyond "do the tests pass", what should you check in the tests of a pull request?',
+     'Whether each test can fail: does it assert a specific value that came from outside the code, such as a hand calculation or an oracle, or does it compare the code with itself? Check the edge cases the spec names, such as an empty input or a tie, and whether time and randomness are injected. A reviewer can mutate one line mentally and ask which test would catch it.'),
+]

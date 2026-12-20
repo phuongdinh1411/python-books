@@ -424,3 +424,15 @@ summation order changed by parallelism or thread count, BLAS kernels, set iterat
 library versions. Fix the order where it matters, for example by sorting before a reduction or using math.fsum, pin thread counts and
 versions, and add a test that compares against a stored result.
 """))
+
+# Questions that build on an earlier lesson: (earlier module, its general idea as a hint, question, model answer).
+MODULE["connect"] = [
+    ('04-python-cost-model',
+     'Membership in a list scans every item; membership in a set is one hash lookup.',
+     "A profile shows 80% of a job's time on one line, <code>if trade.id in seen_ids</code>, where <code>seen_ids</code> is a list that grows. What do you change, and what is the best speedup you can expect?",
+     "The line is cheap per call but runs once per trade against a growing list, so total work is quadratic. Turn <code>seen_ids</code> into a set, and re-measure, because Amdahl's law says the gain is bounded by that 80%: at best the job runs five times faster. The profile, not a guess, picked the line, and the cost model from module 4 explained it."),
+    ('08-testing-money-code',
+     'Code is easier to test and repeat when time and randomness are passed in as inputs.',
+     'Two runs of a backtest disagree in the last digits. How does injected time and randomness help you find the cause?',
+     "If the clock and the random seed are inputs, you can run both versions with the same values, so any remaining difference must come from the order of operations, such as a parallel sum or a dict iteration order, or from the platform's maths library. Then bisect the pipeline: compare intermediate outputs stage by stage until the first one differs, and look there."),
+]

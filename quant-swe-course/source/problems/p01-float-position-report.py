@@ -284,3 +284,9 @@ stated rounding rule. Everything inside, including storage, P&L, and comparisons
 agree. Converting earlier spreads float values into code that then compares or sums them, which is how the drift comes back. Keep the scale
 next to the value, for example in the instrument's reference data, so the edge knows how many decimals to print.
 """))
+
+PROBLEM["recall"] = [
+    'Why does 0.1 + 0.1 + 0.1 - 0.3 leave a tiny non-zero number, and why does printing fewer decimals not fix the position check?',
+    'How do you store 0.1 BTC so that three buys and one sell of 0.3 net to exactly zero? Name the unit and the scale.',
+    'Where is a tolerance such as abs(x) &lt; 1e-9 acceptable, and where must the comparison be exact?',
+]

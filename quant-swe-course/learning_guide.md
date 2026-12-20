@@ -10,11 +10,35 @@ Ask the recruiter which rounds the loop has, how long each one is, which languag
 
 1. Read "Picture the idea" or "The problem" and answer the first prompt in writing before you scroll. A wrong guess you wrote down teaches more than a right one you only thought.
 2. Work the small case by hand, with paper or a scratch file. Every number in a lesson has its inputs next to it, so you can check each step.
-3. Do the practice in order: follow the solved case, finish the half-solved one, solve one alone, then carry it to a new setting. Open the model answer only after you have an answer of your own.
-4. Answer the quiz and read every explanation, including the ones you got right.
-5. Answer the "Questions an interviewer will ask" out loud, with a two-minute timer, before you open the strong answers. Record yourself once a week and listen back.
-6. Build the project and grade it against the rubric. Mark the lesson complete only when you meet the pass mark.
-7. Three days later, answer the "Recall without looking" prompts from memory. If you miss one, reread that section.
+3. At "Explain It to a Friend", write your own four or five sentences before you open the model explanation. Then compare: mark anything the model says that you left out or got wrong.
+4. Do the practice in order: follow the solved case, finish the half-solved one, solve one alone, then carry it to a new setting. Open the model answer only after you have an answer of your own.
+5. Answer the quiz and read every explanation, including the ones you got right. If you guessed, count it as wrong.
+6. Answer the "Questions an interviewer will ask" out loud, with a two-minute timer, before you open the strong answers. Record yourself once a week and listen back.
+7. Work through "Build on earlier lessons". You are not expected to remember the earlier lesson: each question names it and gives its main idea as a hint. Build your answer from the hint and the lesson you just read, write it down, then compare. Open the earlier lesson through its link only if the hint is not enough.
+8. Build the project and grade it against the rubric. Mark the lesson complete only when you meet the pass mark.
+9. Three days later, answer the "Recall without looking" prompts on paper. If you miss one, reread that section and put the prompt back in the queue for the next week.
+
+## What mastery looks like for one lesson
+
+A lesson is done when all of these are true, not when you have read it:
+
+- You meet the build project's pass mark against its rubric.
+- You score at least four of five on the quiz without guessing.
+- You can give each interview answer in under two minutes, and your recording covers the main points of the strong answer.
+- Three days later you answer every recall prompt from memory, and a week later you still can.
+
+## Weekly rhythm
+
+Plan for about 8 to 12 hours a week. A typical week:
+
+| Day | Work | Time |
+|---|---|---|
+| 1 to 4 | New lessons from the week's row, about one a day. In weeks with five or six lessons, do each problem on the same day as its module, since a problem takes about half as long. | 1.5 to 2 hours |
+| 5 | Review session: recall prompts from three and ten days ago, the open entries in your mistake log, and three pattern drills. | 1 hour |
+| 6 | Practice under time: two coding problems at 45 minutes each, or one design mock at 45 minutes, depending on the week. | 1.5 to 2 hours |
+| 7 | Rest, or catch up. If you are more than one lesson behind, move the "Also" work to the next week rather than skip the review session. | |
+
+The review session matters more than the new lesson. Spaced recall, where you answer a prompt from memory a few days and then a week or two after you learned it, is what keeps a twelve-week course in your head on interview day.
 
 ## A twelve-week plan
 
@@ -34,6 +58,16 @@ Keep the order and change the dates to fit your schedule. Each week pairs concep
 | 10 | 32, 22, 24: shipping software, replay, low-level design | 18 | Two low-level design mocks, 40 minutes each. Set up CI for one project. |
 | 11 | 25, 26: research compute, system design | 19 | Two design mocks: a vendor ingestion platform and a dataset catalog. |
 | 12 | 27: leadership | 17, 20 | Full mock loop: coding, design, incident story. Then redo your three weakest lessons. Optional: 20, 21, 23, problems 13, 15, 16. |
+
+## Checkpoints
+
+Stop at the end of weeks 4, 8, and 11 and run a checkpoint before you start new material. If you miss a checkpoint, spend the next week on the lessons it exposed, and push the plan back a week.
+
+| After week | Checkpoint | Pass mark |
+|---|---|---|
+| 4 | Timed coding mock: two medium problems in 90 minutes, with tests, plus five recall prompts drawn at random from modules 1 to 12. | Both problems pass your tests, and you answer at least four of the five prompts. |
+| 8 | Data platform mock: 45 minutes on "design a nightly vendor ingestion pipeline with a catalog API", plus one incident walkthrough of problem 10 or 20 from memory. | You state numbers before boxes, name the crash windows and the idempotency key, and give an SLO. |
+| 11 | Full design mock with a friend or a recording: one of the module 26 worked prompts, without notes. | You finish requirements and numbers in ten minutes, and you can say what breaks first at ten times the load. |
 
 ## How you know you are ready
 

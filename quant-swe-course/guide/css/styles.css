@@ -299,3 +299,5 @@ button.secondary { background: var(--color-surface); color: var(--color-brand-st
   html { scroll-behavior: auto; }
   .course-sidebar { transition: none; }
 }
+
+.connect-hint { margin: 0 0 var(--space-2); padding: var(--space-2) var(--space-3); background: var(--color-surface-muted); border-radius: var(--radius-1); color: var(--color-muted); }

@@ -534,3 +534,15 @@ each client's connection, and every call on it, sticks to one replica. With a fe
 layer 7 balancer that balances per request, such as Envoy, or client-side balancing over connections to every replica, and set a
 maximum connection age so clients reconnect and spread out after a scale-up.
 """))
+
+# Questions that build on an earlier lesson: (earlier module, its general idea as a hint, question, model answer).
+MODULE["connect"] = [
+    ('12-python-concurrency',
+     'A bounded queue makes a fast producer wait for a slow consumer: backpressure.',
+     'A reader pulls messages from a TCP socket into a bounded queue. When the queue is full, how does the slowdown reach the sender, and what changes if the feed is UDP?',
+     "TCP has flow control: the receiver advertises how much buffer space it has, and the sender stops when it fills. If your reader stops calling recv because its bounded queue is full, the kernel buffer fills, the window shrinks to zero, and the sender's writes block. So bounding the queue pushes back all the way to the producer. UDP has no such mechanism, so a slow UDP reader drops packets instead."),
+    ('11-operating-systems',
+     'Every open socket uses a file descriptor, and a process has a limit on how many it can hold.',
+     'A service opens a new HTTPS connection for every request. What two costs does that create, and what fixes both?',
+     'Each open connection holds a socket descriptor, so a burst of slow requests can hit the descriptor limit and fail with "Too many open files", and each closed one lingers in TIME_WAIT, holding a local port. Each new connection also pays a TCP and TLS handshake of one or more round trips. A connection pool fixes both: it reuses a few long-lived sockets, which saves descriptors and round trips.'),
+]

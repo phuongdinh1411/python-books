@@ -275,3 +275,9 @@ code runs somewhat slower in that build, any shared object the threads update be
 use must support free threading. So measure on that build before switching. On the default build, the dependable fixes are still processes
 for Python CPU work or moving the loop into native code such as NumPy.
 """))
+
+PROBLEM["recall"] = [
+    'Why did eight threads make a pure-Python pricing job slightly slower instead of faster?',
+    'Which kinds of work do threads speed up on the standard CPython build, and which need processes?',
+    'What does a process pool cost that a thread pool does not, and how do you keep that cost small?',
+]

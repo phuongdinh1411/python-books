@@ -456,3 +456,15 @@ the load raises OutOfBoundsDatetime or, in some tools, wraps to a wrong date. pa
 join with a nanosecond column can still fail. Choose one unit for the dataset, map the sentinel to NULL or to a documented maximum, and
 add a load test with that exact row so a library upgrade cannot change the behavior silently.
 """))
+
+# Questions that build on an earlier lesson: (earlier module, its general idea as a hint, question, model answer).
+MODULE["connect"] = [
+    ('01-quant-firm-pipeline',
+     "In a delay-1 simulation, positions for a day use data up to the previous day's close.",
+     'Restate the delay-1 rule using the time a value became available, and say what that version handles that "use yesterday\'s data" does not.',
+     "A value may be used for a decision only if it was available to the firm at or before the decision time: <code>available_at &lt;= decision_time</code>. For a Wednesday position set before the open, the Tuesday close became available Tuesday evening, so it qualifies, and Wednesday's close does not exist yet. Stating it as availability, not event date, also handles revisions and late files."),
+    ('07-vectorized-research-code',
+     '<code>merge_asof</code> joins each row to the nearest earlier, later, or closest row by time.',
+     'Which <code>merge_asof</code> settings make a join point-in-time, and which timestamp must the right table be keyed on?',
+     '<code>direction="backward"</code>, which only attaches the most recent row at or before each left timestamp, and <code>allow_exact_matches</code> set to suit whether a quote at the same instant was known. The right table must be keyed by the time the value became available, not its event time, and sorted by it, or the backward join still sees revised or late data.'),
+]

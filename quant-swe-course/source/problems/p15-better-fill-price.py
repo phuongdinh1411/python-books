@@ -281,3 +281,9 @@ it was willing to pay up to its limit, and the engine fills it at the better pri
 liquidity with priority and gives takers the best price available. In a simulator, fill an aggressive order at each resting level's
 price, and fill a passive order only at its own limit.
 """))
+
+PROBLEM["recall"] = [
+    'At what price does an incoming buy trade against a resting sell, and why can that be better than your limit?',
+    'Two sells rest at the same price. Which one fills first, and what rule decides it?',
+    'Why should a cost model keep every fill of a large order instead of only the average price?',
+]

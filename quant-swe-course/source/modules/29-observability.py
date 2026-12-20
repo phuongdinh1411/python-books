@@ -404,3 +404,15 @@ daily digest. Review every page weekly and delete or fix alerts that were not ac
 consistent, and route each dataset's alerts to its owning team so nobody is paged for data they cannot fix.
 """),
 ]
+
+# Questions that build on an earlier lesson: (earlier module, its general idea as a hint, question, model answer).
+MODULE["connect"] = [
+    ('23-low-latency-basics',
+     'Averages hide slow requests, and percentiles from different servers cannot be averaged.',
+     'How should each instance record latency so a dashboard can show a correct fleet-wide p99?',
+     "As histograms with fixed buckets on every instance, which can be summed across instances and over time, then the percentile computed from the merged histogram. Averaging each instance's p99 gives a number that means nothing, and storing raw samples costs too much. Pick buckets that cover the SLO threshold finely, so the alert compares against an exact bucket edge."),
+    ('17-reliable-pipelines',
+     'A pipeline should be watched by what its data looks like, as well as by whether its jobs ran.',
+     'Name three data signals that would have caught a stale price file before a researcher did.',
+     "Freshness: the newest business date in the published table is today. Volume: today's row count is within a few percent of the recent average. Change: the share of prices that differ from yesterday's is above a floor, since identical prices across a market mean a stale copy. Each signal compares data with an expectation, and each can page before publication."),
+]

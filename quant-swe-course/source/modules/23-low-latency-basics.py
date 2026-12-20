@@ -432,3 +432,15 @@ or a lock stalls, and it shows up in the tail. Use lazy %s arguments so disabled
 fields to a bounded in-memory buffer and let another thread or process format and write them in batches. Count anything dropped, keep
 audit records on a path that cannot drop, and measure the before and after with a latency histogram, not an average.
 """))
+
+# Questions that build on an earlier lesson: (earlier module, its general idea as a hint, question, model answer).
+MODULE["connect"] = [
+    ('12-python-concurrency',
+     'Under the GIL, only one thread runs Python code at a time, and threads hand the lock back and forth.',
+     'Why do low-latency Python services often run the hot path on one thread, and what do they move off it?',
+     'One thread with no locks has no lock waits, no GIL hand-offs, and no context switches in the hot path, which keeps the tail short and predictable. Logging, metrics, disk writes, and anything that may block move to other threads or processes through a bounded queue. Garbage collection pauses are another tail source, so allocate up front and consider <code>gc.freeze()</code> after start-up.'),
+    ('13-networking',
+     "Nagle's algorithm can hold small TCP writes for tens of milliseconds.",
+     "How would a latency histogram show that Nagle's algorithm is delaying some orders, and how do you prove the fix?",
+     'The median stays at microseconds, because most writes leave at once, while p99 or p99.9 jumps to around 40 ms, the delayed-acknowledgement timer. A bimodal histogram with a second peak at a round number of milliseconds points at a timer, not slow code. Setting <code>TCP_NODELAY</code> removes the second peak, and the histogram before and after is your evidence.'),
+]

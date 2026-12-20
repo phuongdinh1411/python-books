@@ -398,3 +398,15 @@ platform to learn what they wait for and what they distrust. Second month: finis
 manager, such as a job that misses its deadline. Third month: propose a larger improvement based on what several users reported, with
 options, costs, and what we would stop doing. I would also join on-call early, because it shows where the system fails.
 """))
+
+# Questions that build on an earlier lesson: (earlier module, its general idea as a hint, question, model answer).
+MODULE["connect"] = [
+    ('17-reliable-pipelines',
+     'Write, audit, publish checks new data before any reader can see it.',
+     'Stale prices shipped because a job reported success without checking the data. How does a publication gate appear in your incident story for the leadership round?',
+     'As an action that came out of the review. For example: stale prices shipped because the job reported success without checking freshness; the action was a publication gate that audits row counts and the latest date before readers see the data, plus a page when the gate fails. The story names the decision you made, the number that changed afterwards, and how you checked it held.'),
+    ('09-clean-code-and-review',
+     'Rank review comments by impact: anything that gives wrong answers first, style last.',
+     'In a design review you lead, a colleague raises five concerns, and one says the design could publish a release before all its files are copied. How do you run the discussion?',
+     'Treat the comments by impact, not by order. The copy-before-publish concern threatens a correctness invariant, readers seeing a release with missing files, so it is blocking: agree on it first, and do not ship until it is resolved, for example by publishing only after a manifest of copied files is verified. Then decide the remaining four together, and record each as blocking, follow-up, or declined with a reason, so the colleague sees how their input was used.'),
+]

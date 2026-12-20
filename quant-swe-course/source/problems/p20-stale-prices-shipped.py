@@ -283,3 +283,9 @@ find every job and person that read the bad version, notify them directly with t
 version, and rerun or flag the derived outputs. Say plainly what is known and what is still being checked. Afterwards, add the missing
 check to the pipeline and record the incident with the date range, so future backtests can exclude it.
 """))
+
+PROBLEM["recall"] = [
+    'What is the first action once you confirm the prices are stale, and why does it come before finding the cause?',
+    'Write the three parts of a useful status message from memory.',
+    "Why did the job report success while it shipped yesterday's prices, and which gate would have stopped it?",
+]

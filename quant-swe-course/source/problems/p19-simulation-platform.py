@@ -290,3 +290,9 @@ average. Demand is bursty, with sweeps submitted at once, so plan for a peak of 
 let queues absorb peaks and use cheaper capacity for them. Then check the assumptions: whether results are cached, whether jobs need memory
 that limits packing, and what wait time researchers will accept.
 """))
+
+PROBLEM["recall"] = [
+    "Use Little's law: 4.2 simulations a second, each using 120 core-seconds. How many cores are busy at peak?",
+    'Why is each simulation pinned to a snapshot id when it is submitted?',
+    'How does the platform make sure a slow, replaced attempt cannot overwrite the published result?',
+]

@@ -524,3 +524,15 @@ volume, so the job is limited by operations, not bytes. Confirm with <code>iosta
 <code>r_await</code> rising. Then read in bigger blocks, sort the work by the storage layout so reads become sequential, add
 read-ahead, or provision more IOPS if the access pattern cannot change.
 """))
+
+# Questions that build on an earlier lesson: (earlier module, its general idea as a hint, question, model answer).
+MODULE["connect"] = [
+    ('10-debugging-and-profiling',
+     'tracemalloc tracks memory that Python itself allocates.',
+     "tracemalloc shows Python memory flat at 300 MB while the process's RSS keeps rising. What can RSS count that tracemalloc does not see?",
+     "RSS counts every resident page in the process: native buffers from NumPy, Arrow, or a database driver, memory the allocator has not returned to the OS after fragmentation, thread stacks, and pages of memory-mapped files that were touched. tracemalloc sees only Python's own allocations. So look at native libraries and at mapped files, and remember the OOM killer acts on the total."),
+    ('06-python-internals',
+     'CPython frees objects by reference counting; every object stores its own count.',
+     'Sixteen forked workers only read a 2 GB table of Python objects loaded by the parent, yet memory grows toward 32 GB. Explain how reference counting causes this, and how to avoid it.',
+     'Each time a worker reads a Python object, the interpreter changes its reference count, which is stored inside the object. That write touches the page, and the kernel copies the page for that worker. So sixteen workers that only read a 2 GB table of Python objects slowly copy most of it. Store shared data as raw buffers, such as a NumPy array in shared memory, which reading does not modify.'),
+]

@@ -277,3 +277,9 @@ is copied N times, once with each number. The join is on key plus number, so eve
 hot key's work is split N ways. Only the hot keys need this; others keep suffix 0.
 """),
 ]
+
+PROBLEM["recall"] = [
+    'Median task 40 seconds, maximum 58 minutes. What does that spread tell you, and why do more cores not help?',
+    "Why does raising shuffle partitions from 200 to 2,000 leave a hot key's task just as large?",
+    'When do you broadcast the small side of a join, and when do you salt the hot key instead?',
+]

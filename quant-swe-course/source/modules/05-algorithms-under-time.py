@@ -505,3 +505,15 @@ compression, which is close to O(1) per operation. A BFS over an adjacency list 
 links are only true over a date range because tickers get reused, so group per date; and one bad link can merge two companies, so
 report groups that contain two different ISINs and send them for review.
 """))
+
+# Questions that build on an earlier lesson: (earlier module, its general idea as a hint, question, model answer).
+MODULE["connect"] = [
+    ('04-python-cost-model',
+     'A deque adds and removes at both ends in constant time.',
+     'A coding round asks for the maximum of each window of k prices. Design the O(n) pass with a deque. What must stay true about the deque after each step?',
+     'A deque of indexes, so you can pop from both ends in constant time. The invariant is that prices at the stored indexes decrease from left to right: before pushing a new index, pop every index on the right whose price is not larger, and pop the left index when it falls out of the window. The front is then the maximum, and each index enters and leaves once, so the whole pass is O(n).'),
+    ('04-python-cost-model',
+     'A size-k heap finds the top k of n items in O(n log k).',
+     'In a timed round, when would you sort everything instead of using a heap to get the top 10 of a list?',
+     'When n is small enough that O(n log n) fits easily, and you need every item in order, or when the simpler code lowers the risk of a bug. A sort of 100,000 items in Python takes milliseconds, so in a 45-minute round the clearer solution often wins. Say the trade-off aloud and offer the heap if the interviewer asks about a stream.'),
+]

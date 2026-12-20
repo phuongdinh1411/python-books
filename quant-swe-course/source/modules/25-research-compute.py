@@ -427,3 +427,15 @@ of rework on a 6-hour job. Handle the notice by writing a final checkpoint and r
 rely on idempotent publication so a duplicate attempt cannot publish twice. Spread across instance types and zones, and monitor
 interruption rate and rework.
 """))
+
+# Questions that build on an earlier lesson: (earlier module, its general idea as a hint, question, model answer).
+MODULE["connect"] = [
+    ('19-distributed-systems',
+     'A fencing token is a number that rises with each new owner, and storage rejects writes with an older number.',
+     'What plays the role of the fencing token in a job scheduler, and who must check it?',
+     "The attempt number. Each time the scheduler gives a job to a worker, it increments the job's attempt number and hands it out with the lease. When a worker publishes a result, the store accepts it only if the attempt number is still the job's current one. The check must live in the store, because a paused worker cannot know it was replaced."),
+    ('15-columnar-storage',
+     'A research job can pin a table snapshot so it reads one consistent set of files.',
+     'Why must a shared compute platform pin a snapshot for every simulation when it is submitted?',
+     'A simulation that runs for hours while the nightly load commits new data would otherwise read some days from the old version and some from the new, and its result could not be reproduced. Pinning the snapshot id at submit time fixes the inputs, lets a retry read the same data, and lets the platform cache and share inputs between jobs that pin the same snapshot.'),
+]

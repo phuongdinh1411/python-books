@@ -420,3 +420,15 @@ core. Their lazy plans push column selection and safe filters into the file read
 data, for code that other libraries consume as pandas objects, and where the existing tests pin pandas behavior. Before switching, I
 would run both versions on the same input and compare the outputs, because null handling and type rules differ between the libraries.
 """))
+
+# Questions that build on an earlier lesson: (earlier module, its general idea as a hint, question, model answer).
+MODULE["connect"] = [
+    ('06-python-internals',
+     'Assignment never copies; two names can point at the same object.',
+     'pandas warns with SettingWithCopyWarning when you assign into a filtered frame. Explain the warning with names and objects, and say what copy-on-write changes.',
+     'A filtered frame may be a view on the original data or a copy, and assigning into it may or may not change the original, so pandas warns. With copy-on-write, the default in pandas 3, every derived frame behaves as a copy: writing to it never changes the parent, and data is only copied when you write. Make the intent explicit with <code>.copy()</code> or by assigning through <code>.loc</code> on the original.'),
+    ('02-returns-pnl-positions',
+     'Simple returns compound over time, so they do not add: -50% then +50% leaves 75%.',
+     'Compute a 20-day return per stock on a long pandas table without adding simple returns. Give two ways.',
+     "Sort by stock and date, then group by stock and either compound the daily returns, <code>(1 + r).rolling(20).apply(np.prod, raw=True) - 1</code>, or, faster, take <code>close / close.shift(20) - 1</code> within each group. Log returns add over time, so a rolling sum of log returns, then <code>np.expm1</code>, also works. In every version the window must stay inside one stock's rows."),
+]

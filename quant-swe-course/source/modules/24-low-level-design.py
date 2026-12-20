@@ -541,3 +541,15 @@ removes from the dict and the stale heap entry is skipped when popped. Inject th
 test ordering, ties, cancel before and after due time, and a job that raises. Then cover the threaded version: a condition variable woken
 when an earlier job arrives, a worker pool so slow jobs do not delay others, and recurring jobs scheduled from planned time.
 """))
+
+# Questions that build on an earlier lesson: (earlier module, its general idea as a hint, question, model answer).
+MODULE["connect"] = [
+    ('22-sequenced-log-replay',
+     'An engine that reads time from its input log replays exactly; one that reads the clock does not.',
+     'How does that idea shape the interface of a token bucket rate limiter?',
+     'The bucket takes a clock as a constructor argument, or takes <code>now</code> as a parameter to <code>allow</code>, instead of calling <code>time.monotonic()</code> inside. A test can then move time by exact amounts and check the refill boundary, and a replay can feed recorded times and get the same decisions. Use a monotonic clock in production, because wall-clock jumps would refill or starve the bucket.'),
+    ('12-python-concurrency',
+     'Check-then-act code, such as "if missing, load and store", races between threads.',
+     'Where can a check-then-act race hide in an LRU cache class, and how do you close it?',
+     "In <code>get</code> followed by <code>put</code> from the caller, and inside <code>put</code>, which checks the size, evicts, and inserts in several steps. Two threads can both miss, both load, and both insert, or evict the same entry twice. Hold one lock around each method's whole update, and for loads use single-flight per key so only one thread computes a missing value."),
+]

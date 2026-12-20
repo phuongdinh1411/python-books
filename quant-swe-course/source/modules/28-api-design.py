@@ -407,6 +407,13 @@ callers from notebooks use tokens tied to their login.
 Knowing the caller pays off three ways. You can enforce rules, such as only the data team may publish a snapshot. You can rate limit per caller.
 And you can answer "who still uses v1?" from your logs before you remove it. Log the caller identity with every request, and never log the token
 itself.
+
+At a quant firm, the rule you enforce most often is a data entitlement. Vendor contracts often limit a dataset to named teams, regions, or
+uses, and a breach can cost the firm the licence. So the catalog API checks the caller's entitlements on every read, including the endpoint
+that returns a storage location, and the storage layer checks again, because a leaked path should not be enough to read the files. Keep the
+entitlement list in one service, cache it for minutes rather than hours, and write every grant and every denied read to an audit log that
+the data owner can query. Secrets such as vendor passwords live in a secret store and reach the loader at run time, never in the code,
+the image, or the job's logs.
 """),
 ]
 
@@ -438,4 +445,16 @@ Use a cursor on a stable, unique sort key, such as <code>(created_at, id)</code>
 last key seen, so inserts elsewhere do not shift it and every page costs the same. Document that rows inserted behind the cursor are not returned, and give
 clients an "updated since" filter if they need to catch late rows on their next run.
 """),
+]
+
+# Questions that build on an earlier lesson: (earlier module, its general idea as a hint, question, model answer).
+MODULE["connect"] = [
+    ('17-reliable-pipelines',
+     'An idempotency key gives one logical operation one identity, so a repeat changes nothing.',
+     'A client retries <code>POST /orders</code> after a timeout. Where must the server store the idempotency key, and in which transaction?',
+     "In the service's own database, in a table with a unique constraint on the key, written in the same transaction as the effect, such as creating the order. Store a hash of the request body and the response too, so a retry with the same key returns the stored response and a retry with a different body is rejected. Storing the key in a cache outside the transaction leaves a crash window."),
+    ('18-messaging-and-streams',
+     'Message schemas evolve under compatibility rules, enforced by a schema registry.',
+     'Which of those compatibility rules carry over to a JSON API, and what replaces the registry as the enforcer?',
+     'The same rules hold: add optional fields freely, never change the meaning or unit of an existing field, and never reuse a removed name or number. What changes is enforcement: a schema registry blocks a bad Kafka schema, while a JSON API needs a contract check in CI, such as diffing the OpenAPI spec or running consumer-driven contract tests, because nothing else stops the deploy.'),
 ]

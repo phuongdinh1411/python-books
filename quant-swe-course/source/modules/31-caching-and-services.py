@@ -414,3 +414,15 @@ work when the owner is down. Use direct calls when the caller needs a fresh answ
 consistency, so I would state the lag readers can expect and monitor it.
 """),
 ]
+
+# Questions that build on an earlier lesson: (earlier module, its general idea as a hint, question, model answer).
+MODULE["connect"] = [
+    ('19-distributed-systems',
+     'Replicas copy data from a leader and can lag behind it.',
+     'Explain why a cache is a replica, and what consistency a TTL-based cache gives its readers.',
+     'A cache holds a copy of data owned elsewhere, updated asynchronously, so it is a replica with no replication protocol. A TTL gives bounded staleness: a value can be at most TTL seconds old after the source changes, even when an invalidation is lost. Readers that need their own write back, such as a user who just renamed a dataset, need to bypass or refresh the cache after writing.'),
+    ('12-python-concurrency',
+     'Check-then-act code, such as <code>if key not in cache: cache[key] = load(key)</code>, races.',
+     'A hot cache key expires, and 2,000 requests across 20 service instances miss it in the same second. Use the race to explain the stampede, and say how many database queries each guard allows.',
+     'Each request checks the key, finds it missing, and loads it, and nothing stops the others doing the same in between, so all 2,000 query the database: the check-then-act race at fleet scale. In-process single-flight lets one request per key load while the others wait, which cuts it to one query per instance, 20 in total. To get it down to one, use a short lock in the cache itself, refresh before expiry in the background, or serve the stale value while one caller refreshes it.'),
+]

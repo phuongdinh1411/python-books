@@ -285,3 +285,9 @@ opening files, and reading footers, and small files compress worse and give each
 format also reads more metadata. Partition only on columns that most queries filter on, aim for files of a few hundred megabytes, sort
 within files for the other filters, and run compaction to merge small files.
 """))
+
+PROBLEM["recall"] = [
+    'Estimate the bytes a one-day, four-column query reads with date folders and a columnar format, from a 1.6 GB day with 30 columns.',
+    'Why does partitioning by date and symbol make queries slower for 8,000 symbols?',
+    "What does sorting each day's files by symbol do for a one-symbol query over three years?",
+]

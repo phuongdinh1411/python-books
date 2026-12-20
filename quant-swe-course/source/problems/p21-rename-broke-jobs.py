@@ -199,14 +199,14 @@ new server tries to read it as a string, which fails or yields garbage. The fix 
             "explain": "Only evidence of zero use tells you removal breaks nobody. Time in production and documentation do not tell you whether a job you have never seen still reads the field.",
         },
         {
-            "q": "A gRPC field number 4 was deleted. What should the .proto file say about it?",
+            "q": "Last quarter a teammate deleted field 4, <code>as_of</code>, from a .proto message. Now they add <code>venue = 4</code>. What goes wrong, and what prevents it?",
             "options": [
-                "Mark 4 as reserved so no future field can reuse the number.",
-                "Leave the gap, since the compiler fills unused numbers in order.",
-                "Reuse 4 for the next new field so that messages stay compact.",
+                "Old clients still send 4 as a date, which is read as venue; marking 4 reserved stops reuse.",
+                "Nothing goes wrong, since the compiler renumbers fields so that old and new clients agree.",
+                "The new field is ignored until every client upgrades, so it should be added as field 40.",
             ],
             "correct": 0,
-            "explain": "Old clients still send field 4, so a new field with that number would read their bytes as the wrong type. reserved makes the compiler reject reuse. The compiler does not fill gaps.",
+            "explain": "On the wire a field is only its number, so old clients that still send 4 as a date get their bytes read as venue, or fail to parse. Writing <code>reserved 4; reserved \"as_of\";</code> makes the compiler reject reuse. The compiler never renumbers fields, and a new field works for new clients at once, at any unused number.",
         },
     ],
     "build": {
@@ -276,4 +276,10 @@ A version per change multiplies the APIs you run, test, and document, and old ve
 changes additive with deprecation and measured removal, and reserve a new major version for redesigns too big to do field by field, with a published
 end date for the old one.
 """),
+]
+
+PROBLEM["recall"] = [
+    'Why did 14 passing tests fail to catch a field rename that broke eleven jobs?',
+    'Name a change that breaks clients without any of them raising an error.',
+    'Describe the steps to remove a field safely, and the evidence you need before the last step.',
 ]

@@ -284,3 +284,9 @@ covers five days, which may be right for P&L and wrong for a daily volatility es
 trading calendar first, so missing days become NaN and the return after the gap is NaN too. Never forward-fill prices before computing
 returns, since that invents zero returns. Group by stock in both cases so one stock's last price never meets the next stock's first.
 """))
+
+PROBLEM["recall"] = [
+    'On a long table sorted by stock and date, which rows does an ungrouped <code>pct_change</code> get wrong, and why does <code>df.head()</code> hide them?',
+    'Which features group by stock and which group by date? Give one example of each.',
+    'Why must the table be sorted by date within each stock before a grouped <code>pct_change</code>?',
+]

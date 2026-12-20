@@ -625,3 +625,84 @@ update. For "the sector when we traded", yes, or keep a sector history with vali
 row rewrites the past. For heavy reporting, build a denormalized read table or view that copies the sector, and refresh it from the
 normalized tables, so the copy can always be rebuilt.
 """))
+
+MODULE["deeper"].append(("Three SQL shapes a live coding round asks for", r"""
+Many data platform loops include a SQL exercise, and three shapes come up again and again. Each has one line where people go wrong.
+
+A left join keeps every row on the left, but a filter on the right table in <code>WHERE</code> throws away the rows the join padded with
+<code>NULL</code>, so the left join quietly becomes an inner join. Put conditions on the right table in the <code>ON</code> clause.
+
+The top N rows per group, such as each symbol's two largest trades, needs a window function. Add a tie-breaker to the
+<code>ORDER BY</code>, or two runs on the same data can return different rows. <code>ROW_NUMBER</code> keeps exactly N per group, while
+<code>RANK</code> keeps every tied row and can return more.
+
+Runs of consecutive days, such as every stretch where a vendor sent no close, are called gaps and islands. Number the matching rows in
+order and subtract that number from the day: inside one unbroken run, both rise by one each step, so the difference stays the same and
+works as a group key. With real dates, use a trading-day number from the calendar table instead of the date itself, or weekends split
+every run.
+
+```python
+import sqlite3
+
+db = sqlite3.connect(":memory:")
+db.executescript('''
+CREATE TABLE instruments (id INT, symbol TEXT);
+INSERT INTO instruments VALUES (1, 'AAA'), (2, 'BBB'), (3, 'CCC');
+CREATE TABLE fills (instrument_id INT, qty INT, venue TEXT);
+INSERT INTO fills VALUES (1, 100, 'XNAS'), (1, 50, 'ARCX'), (2, 70, 'ARCX');
+CREATE TABLE trades (symbol TEXT, trade_id INT, notional INT);
+INSERT INTO trades VALUES ('AAA', 1, 500), ('AAA', 2, 900), ('AAA', 3, 700),
+                          ('BBB', 4, 300), ('BBB', 5, 300), ('BBB', 6, 100);
+CREATE TABLE missing_closes (symbol TEXT, day_no INT);   -- trading-day numbers
+INSERT INTO missing_closes VALUES ('AAA', 2), ('AAA', 3), ('AAA', 5), ('AAA', 6), ('AAA', 7);
+''')
+
+# 1. Every instrument with its XNAS volume, zero if none.
+wrong = db.execute('''SELECT i.symbol, COALESCE(SUM(f.qty), 0) FROM instruments i
+    LEFT JOIN fills f ON f.instrument_id = i.id
+    WHERE f.venue = 'XNAS' GROUP BY i.symbol ORDER BY 1''').fetchall()
+right = db.execute('''SELECT i.symbol, COALESCE(SUM(f.qty), 0) FROM instruments i
+    LEFT JOIN fills f ON f.instrument_id = i.id AND f.venue = 'XNAS'
+    GROUP BY i.symbol ORDER BY 1''').fetchall()
+assert wrong == [('AAA', 100)]                                  # BBB and CCC vanished
+assert right == [('AAA', 100), ('BBB', 0), ('CCC', 0)]
+
+# 2. Each symbol's two largest trades, ties broken by trade id.
+top2 = db.execute('''SELECT symbol, trade_id FROM (
+    SELECT t.*, ROW_NUMBER() OVER (PARTITION BY symbol
+                                   ORDER BY notional DESC, trade_id) AS rn
+    FROM trades t) WHERE rn <= 2 ORDER BY symbol, rn''').fetchall()
+assert top2 == [('AAA', 2), ('AAA', 3), ('BBB', 4), ('BBB', 5)]
+
+# 3. Each run of missing closes: first day, last day, length.
+runs = db.execute('''SELECT symbol, MIN(day_no), MAX(day_no), COUNT(*) FROM (
+    SELECT symbol, day_no,
+           day_no - ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY day_no) AS grp
+    FROM missing_closes)
+    GROUP BY symbol, grp ORDER BY 2''').fetchall()
+assert runs == [('AAA', 2, 3, 2), ('AAA', 5, 7, 3)]
+```
+
+In the round, say the uniqueness of each table out loud before you join, state how you break ties, and run the query in your head on a
+three-row example. Those three habits catch most wrong answers before the interviewer does.
+"""))
+
+MODULE["interview"].append(("Find every stretch of three or more trading days where a vendor sent no close for a symbol.", r"""
+Start from the rows that are missing, numbered by trading day from the calendar table, so weekends and holidays do not break a run.
+Within each symbol, compute <code>day_no - ROW_NUMBER() OVER (PARTITION BY symbol ORDER BY day_no)</code>. Inside one unbroken run
+both numbers rise by one, so the difference is constant and groups the run. Group by symbol and that difference, take MIN and MAX of
+the day and COUNT, and keep groups with a count of at least three. I would test it on a symbol with two runs and a single missing day
+between them, and say what happens if the vendor sent a close of zero instead of no row.
+"""))
+
+# Questions that build on an earlier lesson: (earlier module, its general idea as a hint, question, model answer).
+MODULE["connect"] = [
+    ('04-python-cost-model',
+     'Hash tables find exact keys fast; sorted structures also answer ranges and order.',
+     'Why is a database index usually a B-tree and not a hash table? Use the query "latest 100 trades for my desk" in your answer.',
+     'A B-tree keeps keys sorted, so it serves ranges, prefixes of composite keys, and ORDER BY with LIMIT, such as "latest 100 trades for my desk". A hash index finds only exact keys. Its nodes hold hundreds of keys each, so a tree over 100 million keys is 3 or 4 pages deep, which suits disk pages. PostgreSQL has hash indexes, but B-trees are the default because ranges are so common.'),
+    ('12-python-concurrency',
+     '<code>counter += 1</code> across threads loses updates, because read, add, and write are separate steps.',
+     'Write the same lost-update bug in SQL for a positions table, then give two fixes.',
+     'A read-modify-write in application code: <code>SELECT qty</code>, add in Python, then <code>UPDATE ... SET qty = :new</code>. Two transactions can read the same value and one update is lost. Fix it with an atomic update, <code>UPDATE positions SET qty = qty + :delta</code>, or with a lock, <code>SELECT ... FOR UPDATE</code>, or with optimistic locking on a version column that rejects a stale write.'),
+]

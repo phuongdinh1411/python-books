@@ -277,3 +277,9 @@ milliseconds, and a slow subscriber makes the sender buffer for it. For a feed s
 packet once and keeps every subscriber equally current. So exchanges keep UDP and add sequence numbers, A and B lines, and a retransmit or
 snapshot service for gaps. TCP is used for the recovery channel, where reliability matters more than delay.
 """))
+
+PROBLEM["recall"] = [
+    'The handler expects 103 and receives 104. What does it do, and when does it mark the book stale?',
+    'Why does an exchange number every market data message?',
+    'How many messages pile up during a 5 ms wait at 200,000 messages a second, and where do they wait?',
+]

@@ -177,7 +177,7 @@ design as the fills load: a stable identity for one logical operation, enforced 
     },
     "quizzes": [
         {
-            "q": "A load commits every 1,000 rows and fails at row 6,500. A full retry runs. With no unique key, what does the table hold?",
+            "q": "A 10,000-row load commits every 1,000 rows and fails at row 6,500. A full retry runs. With no unique key, what does the table hold?",
             "options": [
                 "16,000 rows, since the 6,000 committed rows load a second time.",
                 "10,000 rows, since the failed transaction rolls back all its work.",
@@ -449,3 +449,15 @@ and sibling tasks alone. That is safe only if every task is idempotent per date:
 publishes after an audit. Downstream consumers should see the previous good version until the rerun publishes. Record the rerun in the
 run history, and if the deadline is at risk, tell the users which outputs will be late.
 """))
+
+# Questions that build on an earlier lesson: (earlier module, its general idea as a hint, question, model answer).
+MODULE["connect"] = [
+    ('14-databases',
+     '<code>INSERT ... ON CONFLICT DO NOTHING</code> skips a row whose key already exists.',
+     'When is DO NOTHING the wrong conflict rule for a load that must be safe to retry, and what would you do instead?',
+     'When a resend with the same key carries different content, such as a corrected price. DO NOTHING keeps the first version silently and hides the correction. Either route conflicts with different content to a review table and alert, or, if the vendor contract says resends are corrections, use <code>ON CONFLICT DO UPDATE</code> with a version or timestamp check and keep the old row in history.'),
+    ('15-columnar-storage',
+     'A lake table such as Iceberg changes by committing a new snapshot, which readers switch to all at once.',
+     'Use snapshots to carry out write, audit, publish for a nightly partition. What do readers see if the audit fails?',
+     'Write the new partition as files that no reader sees yet, run the audits on those files, and only then commit a snapshot that points readers at them. If the audits fail, you never commit, and readers keep the old snapshot. If the commit happens, every reader switches at once. Pinned snapshots also let a long research job keep reading the old version during the switch.'),
+]

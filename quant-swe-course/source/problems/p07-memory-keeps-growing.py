@@ -285,3 +285,9 @@ threaded service can fragment and grow RSS without any Python leak; tracemalloc 
 or a different allocator such as jemalloc, and compare. Also check what differs in the data: production may see more distinct keys, so a
 cache that never fills on a laptop keeps growing. Compare tracemalloc snapshots and RSS on the same input before blaming either.
 """))
+
+PROBLEM["recall"] = [
+    'Why does <code>lru_cache(maxsize=None)</code> on a function that takes a request timestamp grow forever and never hit?',
+    'Estimate the growth rate of a cache that adds 140 bytes per request at 2,000 requests a second.',
+    'Python allocation snapshots stay flat while the process grows. Where do you look next?',
+]

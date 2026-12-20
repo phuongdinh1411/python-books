@@ -431,3 +431,15 @@ then stream changes after it. A consumer merges changes into the lake table by p
 Handle deletes, schema changes, and monitor lag in seconds as the freshness SLI.
 """),
 ]
+
+# Questions that build on an earlier lesson: (earlier module, its general idea as a hint, question, model answer).
+MODULE["connect"] = [
+    ('15-columnar-storage',
+     'Many small files make queries slow; files of hundreds of megabytes read well.',
+     'A Spark job writes one day of trades, about 40 GB of Parquet. How do you choose the number of output files?',
+     'Aim for files of roughly 128 MB to 1 GB. If a day is 40 GB of compressed Parquet, that is about 40 to 300 files, so repartition or coalesce to that number before writing, by the column readers filter on. Writing with 2,000 shuffle partitions and partitioning by symbol as well would create thousands of tiny files a day, which slows every later read.'),
+    ('04-python-cost-model',
+     'A dict finds a key in constant time with no scan.',
+     'Explain a broadcast join as a dict lookup, and say when it stops being safe.',
+     'Spark sends the small table to every executor, which builds a hash table from it, and then each row of the big table looks up its key locally, with no shuffle. It stops being safe when the small side is too big for executor memory, so keep it to tens or a few hundred megabytes, and check the size after filters, since a growing dimension table can cross the limit one day.'),
+]

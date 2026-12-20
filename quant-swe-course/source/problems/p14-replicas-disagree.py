@@ -276,3 +276,9 @@ iterating a set or dict whose order differs between processes, floating-point re
 from local files, and different code versions. Find the first divergent event by comparing state hashes after every N events, then remove
 the input: put times, seeds, and config versions into the log, sort before iterating, and refuse to replay with a different version.
 """))
+
+PROBLEM["recall"] = [
+    'Why did the old leader keep accepting writes after its lease had expired?',
+    "Where must the check that rejects a stale leader's writes live, and what number does it compare?",
+    'Why is a shorter lease not a full fix for split brain?',
+]

@@ -179,11 +179,11 @@ scan over all 400,000 fills on that date, then a filter keeping 2,000 for A17. A
             "explain": "The index is sorted by desk and then time, so the database jumps to FX and reads in order until it has 100. It does not cache results or compress the table; it changes how the rows are found.",
         },
         {
-            "q": "What does EXPLAIN ANALYZE show that a stopwatch does not?",
+            "q": "A stopwatch says the desk query takes 2.4 s. Why run EXPLAIN ANALYZE before you change anything?",
             "options": [
-                "Each step taken and the rows it read, such as a full scan or a sort.",
-                "The CPU and memory of the server, so you can tell whether it needs more hardware.",
-                "The queries other users ran at the same time, so you can see who slowed you down.",
+                "It shows each step and the rows it read, so a full scan or a big sort points at the fix.",
+                "It shows the server's CPU and memory, so you can tell whether to buy more hardware.",
+                "It lists the queries other users ran at that moment, so you can see who slowed you.",
             ],
             "correct": 0,
             "explain": "The plan reveals the work behind the time, which tells you what to change. Server metrics come from monitoring, and EXPLAIN shows only your query's plan, not other sessions.",
@@ -301,3 +301,9 @@ sequential scan reads pages in order, so past a few percent of the rows the scan
 stale and the planner overestimates the matches. Compare the estimated and actual row counts in EXPLAIN ANALYZE; if they differ a lot, run
 ANALYZE or raise the statistics target on that column before forcing anything.
 """))
+
+PROBLEM["recall"] = [
+    "A query's time grows in step with the table. What is the database most likely doing, and how do you confirm it?",
+    'Why does an index on <code>(desk, trade_time DESC)</code> keep "latest 100 for my desk" fast at any size? Why does the column order matter?',
+    'What does the new index cost on the write side?',
+]

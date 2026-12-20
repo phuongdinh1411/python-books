@@ -286,3 +286,9 @@ to meet the recovery time target. Measure the longest normal heartbeat gap and s
 seconds when heartbeats arrive every 100 ms. Whatever the value, assume it will sometimes be wrong, so the takeover must fence the old
 primary with a higher epoch. Then a primary that is slow but still alive cannot keep accepting orders.
 """))
+
+PROBLEM["recall"] = [
+    'Why does copying the book every 100 ms lose confirmed orders, and why does copying every 10 ms still lose some?',
+    'In the corrected design, at what moment may the client be told an order was accepted?',
+    'Name two inputs an engine must take from the log instead of its own machine, so that the backup reaches the same book.',
+]

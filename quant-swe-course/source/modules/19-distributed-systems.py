@@ -450,3 +450,15 @@ the message's stamp plus one. So if one event could have caused another, its sta
 node the same total order. They cannot tell you that two events were concurrent, since a smaller stamp does not imply cause. For that you
 need vector clocks, and for stamps close to real time, hybrid logical clocks.
 """))
+
+# Questions that build on an earlier lesson: (earlier module, its general idea as a hint, question, model answer).
+MODULE["connect"] = [
+    ('14-databases',
+     'PostgreSQL writes each commit to its write-ahead log, which replicas copy.',
+     'Which replication setting makes a confirmed write survive a leader crash, and what does it cost?',
+     'Synchronous replication: the leader confirms only after at least one replica has written the commit to its log, for example PostgreSQL with <code>synchronous_commit = on</code> and a synchronous standby. A failover to that replica keeps every confirmed write. The cost is a network round trip on every commit, and the leader stops accepting writes if the synchronous replica is down, unless you list several.'),
+    ('18-messaging-and-streams',
+     'A consumer group moves a partition to another consumer when one stops sending heartbeats.',
+     'Why is that move a guess, and what can go wrong when a paused consumer comes back? Name the defences.',
+     'The group cannot tell a dead consumer from a slow or paused one, so it guesses from a timeout. A consumer paused by garbage collection can come back still processing a partition that now belongs to another consumer, and both write. The defences are the ones in this lesson: fencing, here the group generation number, and idempotent writes downstream so a duplicate does no harm.'),
+]

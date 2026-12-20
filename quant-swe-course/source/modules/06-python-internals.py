@@ -53,7 +53,7 @@ MODULE = {
          ["Both a and b now print [100, 101, 102].",
           "a is b returns True, because they are one object."]),
         ("The model has exceptions you must know by name.",
-         ["Small ints from -5 to 256 are shared by every name.",
+         ["CPython shares one object for each small int, such as 100.",
           "Default argument values are created once, when def runs."]),
     ],
     "teach_back": (
@@ -71,8 +71,9 @@ second name to the same object. Whether that matters depends on mutability. Ints
 every name sees.
 
 <code>is</code> asks whether two names point at the same object, and <code>==</code> asks whether two objects hold equal values. Use
-<code>is</code> for <code>None</code> and almost nothing else. Python caches small ints from -5 to 256, so <code>a is b</code> can be True for
-100 and False for 1,000 on the same machine, and code that relies on it breaks without warning.
+<code>is</code> for <code>None</code> and almost nothing else. CPython caches small ints, from -5 to 256 up to 3.14 and up to 1,024 in 3.15, so <code>a is b</code> can be
+True for 100 and False for 100,000 on the same machine, and the answer for 1,000 changed between versions. Code that relies on it breaks
+without warning.
 """),
         ("How memory gets freed", """
 CPython frees most objects through reference counting. Each new reference adds one, each dropped reference subtracts one, and at zero the
@@ -214,14 +215,14 @@ returning a new object, for example <code>{...defaults, limit: defaults.limit + 
             "explain": "Default values are evaluated once and stored on the function, in add.__defaults__. Python does not cache return values unless you add functools.cache, and parameters are local names whose default object is shared by every call.",
         },
         {
-            "q": "<code>a = 1000; b = 1000</code> gives <code>a is b</code> as False in one run, while 100 gives True. Why?",
+            "q": "<code>a = int(\"100\"); b = int(\"100\")</code> gives <code>a is b</code> as True, while the same lines with 100000 give False. Why?",
             "options": [
-                "CPython shares int objects from -5 to 256, so only small ints are the same object.",
+                "CPython keeps one shared object for each small int, so only small values reuse an object.",
                 "Python stores ints above 255 as floats, so is compares two different types.",
                 "is compares values rounded to three digits, so 1000 and 1000 lose precision.",
             ],
             "correct": 0,
-            "explain": "Small ints are cached as an implementation detail, so equal small ints are often the same object, while larger ones may not be. Ints are never stored as floats, and is compares identity, not values. Use == to compare numbers.",
+            "explain": "Small ints are cached as an implementation detail, from -5 to 256 up to CPython 3.14 and up to 1,024 in 3.15, so equal small ints are the same object, while larger ones built at run time are not. Constants written twice in one compiled block can also share an object, which is why the stem builds the values with int(). Ints are never stored as floats, and is compares identity, not values. Use == to compare numbers.",
         },
         {
             "q": "A book object points at its orders and each order points back at the book. You delete every name for the book. When is the memory freed?",
@@ -432,10 +433,10 @@ connection closed in <code>__del__</code> works in tests and leaks in production
 ]
 
 MODULE["interview"] = [
-    ("What is the difference between is and ==, and why does 256 is 256 behave differently from 1000 is 1000?", r"""
+    ("What is the difference between is and ==, and why can 256 is 256 behave differently from 100000 is 100000?", r"""
 <code>==</code> calls <code>__eq__</code> and compares values. <code>is</code> compares object identity. CPython keeps one shared
-object for each small int from -5 to 256, so two names holding 256 point at the same object. Larger ints are created on demand and
-may or may not be shared, depending on how the code was compiled. So <code>is</code> on numbers or strings is a bug waiting for an
+object for each small int, from -5 to 256 up to 3.14 and up to 1,024 in 3.15, so two names holding 256 point at the same object. Larger
+ints are created on demand and may or may not be shared, depending on how the code was compiled and which version runs it. So <code>is</code> on numbers or strings is a bug waiting for an
 input that changes the answer. Use it for <code>None</code> and for sentinel objects you created.
 """),
     ("A list of callbacks created in a loop all act on the last item. Explain and fix.", r"""
@@ -501,3 +502,15 @@ on success, catches only the listed exception types, sleeps with exponential bac
 functools.wraps so the name, docstring, and __wrapped__ survive for logs and tests. Then add the judgment: retry only idempotent calls,
 add jitter so many clients do not retry in step, and cap the total time so a caller is not blocked for minutes.
 """))
+
+# Questions that build on an earlier lesson: (earlier module, its general idea as a hint, question, model answer).
+MODULE["connect"] = [
+    ('04-python-cost-model',
+     'A Python list of a million small ints takes about 36 MB; a NumPy int64 array takes about 8 MB.',
+     'Using names, objects, and references, explain where the 36 MB goes and why the NumPy array is so much smaller.',
+     'The list holds a million 8-byte references, about 8 MB, and each reference points at a separate int object of about 28 bytes, about 28 MB more, because every Python value is a full object with a reference count and a type pointer. A NumPy int64 array stores the raw 8-byte values with no objects, so it needs about 8 MB. Only the cached small ints are shared.'),
+    ('04-python-cost-model',
+     'A list is a mutable container: <code>append</code> changes the same list in place.',
+     "In a coding round you write <code>def window_max(prices, k, out=[])</code> and append each window's maximum to <code>out</code>. The first example passes and the second returns extra values at the front. Explain why.",
+     'The default list is created once, when <code>def</code> runs, and every call that omits <code>out</code> appends to that same list. The first call leaves its maxima in it, so the second call starts with them already there. Use <code>out=None</code> and create a new list inside the function, or return a fresh list built inside the call. The bug hides in a single test and appears as soon as two calls share a process.'),
+]

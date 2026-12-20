@@ -271,3 +271,9 @@ from its scheduled send time, so a stall counts against every request that shoul
 constant-arrival-rate executor do this. Run several rates up to and past expected peak, record full histograms, and report p99 and p99.9 at
 each rate, since the knee of that curve tells you how much headroom is left.
 """))
+
+PROBLEM["recall"] = [
+    'Compute the mean latency of 9,950 orders at 12 µs and 50 at 2,500 µs, and say why it describes no real order.',
+    'Why does p99 hide this stall, and which percentile shows it?',
+    'What is coordinated omission, and how did the weekly load test fall into it?',
+]

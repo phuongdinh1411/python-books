@@ -291,3 +291,9 @@ assigning it finds that same list through attribute lookup, and self.tags.append
 creates an instance attribute and hides the shared one, which makes the bug look intermittent. Create mutable state in __init__, or use
 dataclasses.field(default_factory=list), which the dataclass decorator requires for exactly this reason.
 """))
+
+PROBLEM["recall"] = [
+    'When is a default argument value created, and why does that make <code>tags=[]</code> shared across calls?',
+    'Write the None pattern from memory, and say why <code>tags.clear()</code> at the top of the function is not a fix.',
+    'What does <code>[[0] * 3] * 3</code> build, and how do you build three independent rows?',
+]

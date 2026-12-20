@@ -170,7 +170,6 @@ def render_module(meta: dict, track: dict, m: dict) -> str:
         for t, (lead, bullets) in zip(grid_titles, m["grid"])
     )
     core = "".join(f"<h3>{h}</h3>{paras(body)}" for h, body in m["core"] + m.get("deeper", []))
-    recall = "".join(f"<li>{r}</li>" for r in m["recall"])
     return f"""<header class="module-header">
   <p class="module-eyebrow">{esc(track["title"])}</p>
   <h1 id="main-heading">{esc(meta["title"])}</h1>
@@ -186,7 +185,7 @@ def render_module(meta: dict, track: dict, m: dict) -> str:
 <section class="first-principles-path" id="s-scratch">
   <h2>Figure it out from scratch</h2>
   <div class="first-principles-grid">{cards}</div>
-  <div class="teach-back"><h3>Explain It to a Friend</h3><p>{m["teach_back"]}</p></div>
+  {teach_back_html("module", m["teach_back"])}
 </section>
 <section class="core-ideas" id="s-core">
   <h2>Core ideas</h2>
@@ -209,8 +208,8 @@ def render_module(meta: dict, track: dict, m: dict) -> str:
   <h2>How to reason about this</h2>
   {moves_html(m["moves"])}
   {interview_html(m.get("interview", []))}
-  <h3>Recall without looking</h3>
-  <ul>{recall}</ul>
+  {recall_html(m["recall"])}
+  {connect_html(m.get("connect", []))}
   <h3>Show you understand</h3>
   {paras(m["show"])}
 </section>
@@ -249,12 +248,60 @@ def deeper_html(sections: list[tuple[str, str]]) -> str:
     return f'<div class="going-deeper" data-deeper>{body}</div>'
 
 
-def prompt_html(kind: str, p: dict) -> str:
+def prompt_html(kind: str, p: dict, button: str = "Compare with an expert answer") -> str:
     return (
         f'<div class="prompt" data-prompt="{kind}"><label>{p["prompt"]}<textarea rows="4"></textarea></label>'
-        f'<p class="prompt-hint" hidden></p><button class="secondary" type="button" data-check-prompt>Compare with an expert answer</button>'
+        f'<p class="prompt-hint" hidden></p><button class="secondary" type="button" data-check-prompt>{button}</button>'
         f'<div data-problem-feedback hidden>{paras(p["feedback"])}</div></div>'
     )
+
+
+TEACH_BACK_PROMPT = {
+    "module": ("Close the lesson and explain this idea to a friend who has not read it, in four or five sentences of your own. "
+               "Use one number from the cards above, and say where the idea stops working."),
+    "problem": ("Explain to a friend what went wrong in this problem and how you would fix it, in four or five sentences of your own. "
+                "Use one number from the scenario, and name the case your fix does not cover."),
+}
+
+
+def teach_back_html(kind: str, text: str) -> str:
+    """The learner explains first; the model explanation opens only after they write."""
+    prompt = {"prompt": TEACH_BACK_PROMPT[kind], "feedback": text}
+    return (f'<div class="teach-back"><h3>Explain It to a Friend</h3>'
+            f'{prompt_html("teach-back", prompt, "Compare with a model explanation")}</div>')
+
+
+def recall_html(items: list[str]) -> str:
+    if not items:
+        return ""
+    lis = "".join(f"<li>{r}</li>" for r in items)
+    return ("<h3>Recall without looking</h3>"
+            "<p>Come back to these three days after the lesson. Answer each one on paper before you look anything up, then check "
+            "your answer against the lesson and log every miss in your mistake log.</p>"
+            f"<ul data-recall>{lis}</ul>")
+
+
+def connect_html(items: list[tuple[str, str, str, str]]) -> str:
+    """Questions that build on an earlier lesson. The learner is not asked to remember it:
+    the earlier lesson's title and general idea are given as a hint, and the learner
+    builds the answer from that hint plus this lesson."""
+    if not items:
+        return ""
+    qs = []
+    for src, hint, q, a in items:
+        if src not in module_index:
+            raise SystemExit(f"connect item points at unknown module {src}")
+        qs.append(
+            f'<div class="interview-q" data-connect="{src}">'
+            f'<p class="connect-hint"><strong>Builds on <a href="./?module={src}">{esc(module_index[src]["title"])}</a>:</strong> {hint}</p>'
+            f'<p class="interview-stem">{q}</p>'
+            f'<details><summary>Compare with a model answer</summary>{paras(a)}</details></div>'
+        )
+    return ("<h3>Build on earlier lessons</h3>"
+            "<p>Each question combines this lesson with an earlier one. You do not need to remember the earlier lesson: the hint "
+            "gives its main idea, and the link opens it if you want more. Work the answer out from the hint and what you just "
+            "learned, write it down, then compare.</p>"
+            + "".join(qs))
 
 
 def render_problem(meta: dict, track: dict, p: dict) -> str:
@@ -285,7 +332,7 @@ def render_problem(meta: dict, track: dict, p: dict) -> str:
 <section class="expert-name" id="s-name">
   <h2>The name for it</h2>
   {paras(p["expert_name"])}
-  <div class="teach-back"><h3>Explain It to a Friend</h3><p>{p["teach_back"]}</p></div>
+  {teach_back_html("problem", p["teach_back"])}
   {deeper_html(p.get("deeper", []))}
 </section>
 <section class="lesson-diagram" id="s-picture" data-lesson-diagram>
@@ -305,6 +352,7 @@ def render_problem(meta: dict, track: dict, p: dict) -> str:
   {moves_html(p["moves"])}
   {paras(p["trap"])}
   {interview_html(p.get("interview", []))}
+  {recall_html(p.get("recall", []))}
 </section>
 <section class="practice-levels" id="s-practice">
   <h2>Practice in levels</h2>

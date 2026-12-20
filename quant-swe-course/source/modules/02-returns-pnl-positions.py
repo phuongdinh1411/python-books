@@ -446,3 +446,15 @@ return after it, so the size of the inflow does not matter. To describe what the
 for example Modified Dietz, which weights each dollar by how long it was invested. In this case the money-weighted loss is smaller,
 because most of the capital arrived after the loss. Say which one you report and why, because they can differ by several points.
 """))
+
+# Questions that build on an earlier lesson: (earlier module, its general idea as a hint, question, model answer).
+MODULE["connect"] = [
+    ('01-quant-firm-pipeline',
+     'A vendor file that loads twice makes every summed field count twice.',
+     'One buy fill of 100 shares at $52 is stored twice. Work out what happens to the position, its average cost, and the check against the broker.',
+     'The position grows by an extra 100 shares and the average cost moves toward $52, because the duplicate counts as a real purchase. Every mark-to-market P&L after that is wrong by 100 times the price move, and the cash-flow check disagrees with the broker by $5,200. The repair is the same as in module 1: a unique key on venue plus execution id, so the second copy never lands.'),
+    ('01-quant-firm-pipeline',
+     'A Sharpe ratio is the mean daily return over its standard deviation, scaled to a year.',
+     'A research report adds daily returns across ten days, and a risk report adds daily P&L in dollars across the same days. Which one is wrong, and why does a Sharpe ratio not have that problem?',
+     "Adding dollar P&L across days is correct, because dollars add. Adding simple returns over time is wrong for large moves, because returns compound: -50% then +50% leaves 75%. Module 1's Sharpe ratio uses the mean and standard deviation of daily returns, then scales by the square root of 252, so it never adds returns across time to get a total."),
+]

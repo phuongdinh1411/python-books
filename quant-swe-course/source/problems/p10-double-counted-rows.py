@@ -294,3 +294,9 @@ the first to commit and then fails with a unique violation, or does nothing if y
 loader such as "select, and insert if missing" does not give this guarantee, because both loaders can run the select before either inserts.
 Handle the conflict as a normal outcome and count it, so retries stay quiet but a surge of duplicates is visible.
 """))
+
+PROBLEM["recall"] = [
+    'List the durable steps of the original loader and say what a crash after each one leaves behind.',
+    'Which key identifies an execution, and why do an auto-increment id and a line number both fail?',
+    "Why is deleting the day's rows before each load a worse fix than a unique key plus one transaction?",
+]

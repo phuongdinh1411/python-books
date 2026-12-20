@@ -429,3 +429,15 @@ arithmetic, such as Python's Fraction or integer multiplication followed by redu
 convert to float only when applying it to a column of prices. A float such as 2/3 is rounded on entry, so a chain of factors can drift,
 and 100.0 × (2/3) × (3/2) already gives 99.99999999999999. Exact factors also make the adjustment reversible, which reconciliation needs.
 """))
+
+# Questions that build on an earlier lesson: (earlier module, its general idea as a hint, question, model answer).
+MODULE["connect"] = [
+    ('02-returns-pnl-positions',
+     'Average cost is the total paid divided by the shares you still hold.',
+     'You buy 100 at $50.00 and 200 at $50.01, so the average cost is $50.00666... Decide how to store it, and where to round.',
+     'Keep the cost basis as an exact total in integer cents, 1,500,200 cents for 300 shares, and derive the average only when you need it. If you must store an average, store it at a stated finer scale, such as 10^-6 dollars, and round once with a named rule. Rounding the average to cents at every fill drifts, and the realized P&L then stops matching the cash-flow check.'),
+    ('01-quant-firm-pipeline',
+     'A Sharpe ratio is a statistic researchers compare; P&L is money the firm reconciles with its broker.',
+     'Why is it fine to compute a Sharpe ratio in floats, while the P&L it is built from should not be?',
+     'The Sharpe ratio is a research statistic: an error in the fifteenth digit cannot change a decision, so float speed wins. P&L is reconciled to the cent with a broker and summed across millions of fills, where float drift and conversion errors such as 1.15 becoming 114 cents show up as breaks. Compute P&L in integer units, then convert to float at the edge where statistics begin.'),
+]

@@ -417,3 +417,15 @@ to 2,000 clients is about 100 GB a second. So clients subscribe only to the symb
 latest value per symbol every 100 ms. With 500 symbols per client that is about 250 KB a second each and 500 MB a second in total, spread
 over several gateways. Clients that need every tick read the sequenced stream instead.
 """))
+
+# Questions that build on an earlier lesson: (earlier module, its general idea as a hint, question, model answer).
+MODULE["connect"] = [
+    ('15-columnar-storage',
+     'Reading one day of three columns from columnar files is about 75 MB, against far more for a row store.',
+     'How do you use estimates like that in the first ten minutes of a design round? Work one example.',
+     'Turn the requirements into bytes and requests a second at peak, then compare with what one machine, one disk, and one network link can do. If one query reads 75 MB and 100 run at once, that is 7.5 GB, which says columnar files with pruning and a cache, not a row store. The numbers pick the components, and you can defend each box with them.'),
+    ('19-distributed-systems',
+     'During a network split, a system must choose between answering and staying consistent.',
+     'State that trade-off for a dataset catalog, operation by operation, as you would in a design round.',
+     'Name the operation and what it may return. Reads of published, immutable snapshot metadata can be served from any replica, because a slightly old list is harmless. Publishing a new version needs one leader and a majority, so during a split the minority side refuses to publish rather than create two different "latest" versions. Saying which operations choose availability and which choose consistency is stronger than naming CAP.'),
+]

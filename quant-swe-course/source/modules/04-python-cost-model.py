@@ -210,7 +210,7 @@ carries over the heap and names the update cost as the new problem.
                 "About 80 MB against 8 MB, because a list over-allocates ten slots for every item stored.",
             ],
             "correct": 0,
-            "explain": "A list holds 8-byte pointers to int objects of about 28 bytes each, so roughly 36 MB. Ints from -5 to 256 are shared, but larger ones each get an object. A list over-allocates by a small fraction, not tenfold. The NumPy array stores 8 bytes per value with no objects.",
+            "explain": "A list holds 8-byte pointers to int objects of about 28 bytes each, so roughly 36 MB. CPython shares objects only for small ints, so most values each get their own object. A list over-allocates by a small fraction, not tenfold. The NumPy array stores 8 bytes per value with no objects.",
         },
         {
             "q": "Why does Python randomize string hashes each time a process starts?",
@@ -422,3 +422,15 @@ the first update, which should raise or return None instead of a future price; a
 it counts; duplicate timestamps, where the last one should win; and a very old last update, where you may want a staleness limit. For
 many queries already sorted by time, a two-pointer merge in O(n + m) beats repeated binary search.
 """))
+
+# Questions that build on an earlier lesson: (earlier module, its general idea as a hint, question, model answer).
+MODULE["connect"] = [
+    ('03-numbers-you-can-trust',
+     'Prices can be stored as whole numbers of ticks instead of floats.',
+     'You keep a dict of resting volume keyed by price. Compare integer tick keys with float keys: what can go wrong with floats?',
+     'Integer keys hash and compare exactly, so the same price always finds the same entry. Float keys can split one price into two entries, because 0.1 + 0.2 and 0.3 are different floats, and a lookup with a computed price misses. Integer ticks also make price levels in a sorted list or heap compare cleanly, which order books depend on.'),
+    ('02-returns-pnl-positions',
+     'First-in, first-out accounting closes the oldest open lot first when you sell.',
+     'Your FIFO lot tracker must remove the oldest lot on every sale. Which container fits, and why is a list a poor choice?',
+     "A deque: <code>popleft()</code> removes the oldest lot in constant time, and new buys go on the right with <code>append</code>. A list's <code>pop(0)</code> shifts every remaining lot, so a book with many open lots slows down on every sale. If sales can match lots out of order, for example by tax lot id, you also need a dict from lot id to lot."),
+]

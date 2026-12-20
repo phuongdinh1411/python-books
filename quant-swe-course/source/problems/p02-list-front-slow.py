@@ -172,11 +172,11 @@ so the batch moves about 10,000 × 500,000 = 5 × 10^9 pointers. Appending to th
             "explain": "maxlen makes the deque a fixed-size window that evicts from the opposite end on each append. It never raises for being full, and it never grows past maxlen.",
         },
         {
-            "q": "Which list operation stays fast however long the list gets?",
+            "q": "A log of a million ticks is kept in a list. Which line still runs in about the same time when the list grows to ten million?",
             "options": [
-                "Appending at the end, since nothing has to shift to make room.",
-                "Inserting at the front, since Python reserves spare room there.",
-                "Checking membership, since Python keeps lists sorted for searching.",
+                "<code>ticks.append(t)</code>, since nothing has to shift to make room at the end.",
+                "<code>ticks.insert(0, t)</code>, since Python keeps spare room at the front of a list.",
+                "<code>t in ticks</code>, since Python keeps lists sorted so it can search them fast.",
             ],
             "correct": 0,
             "explain": "append is amortized constant time. Python reserves spare room only at the end, so inserting at the front shifts everything, and lists are not kept sorted, so membership scans.",
@@ -288,3 +288,9 @@ dequeue pops from the left and skips ids no longer in the dict. That is lazy del
 cancels are frequent, the deque fills with dead ids, so compact it when they outnumber live ones. An OrderedDict also works, since it
 removes any key in O(1) and pops the oldest with popitem(last=False).
 """))
+
+PROBLEM["recall"] = [
+    'How many moves does one <code>pop(0)</code> make on a list of a million ticks, and why?',
+    'What does <code>deque(maxlen=n)</code> do when you append to a full deque, and what does it cost?',
+    'Name one access pattern where a deque is the wrong container, and say what you would use instead.',
+]

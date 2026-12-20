@@ -461,3 +461,15 @@ Use the spawn or forkserver start method through multiprocessing.get_context, wh
 on Linux. Create pools before starting threads if you must fork, and load per-worker state in an initializer instead of relying on
 inherited globals.
 """))
+
+# Questions that build on an earlier lesson: (earlier module, its general idea as a hint, question, model answer).
+MODULE["connect"] = [
+    ('11-operating-systems',
+     'Kubernetes sends SIGTERM, waits a grace period of 30 seconds by default, then sends SIGKILL.',
+     'Design the shutdown of an async pipeline with a bounded queue so that a pod restart loses no message.',
+     'Install a SIGTERM handler that tells the producer to stop reading new messages. Let consumers drain the bounded queue, with one stop marker per consumer, and commit or acknowledge each message only after its write succeeds. Bound the drain with a timeout under 30 seconds, and anything not finished stays unacknowledged, so the broker redelivers it to the next instance. Idempotent writes make that redelivery safe.'),
+    ('10-debugging-and-profiling',
+     'Measure where the time goes before you change anything.',
+     'A slow job could use threads or processes. Which two measurements per stage decide which one helps?',
+     'Time the stages separately, and for each one compare wall time with CPU time. If wall time is much larger, the stage waits on I/O, and threads or asyncio overlap it. If CPU time is close to wall time and the code is Python, the GIL limits threads, so processes or native code help. A sampling profiler such as py-spy also shows whether threads are waiting for the GIL.'),
+]

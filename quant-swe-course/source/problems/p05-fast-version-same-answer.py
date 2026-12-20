@@ -290,3 +290,9 @@ the long sorted runs real data has, and those are where fast versions take short
 draw sizes and values from distributions seen in production, and include inputs captured from real runs. Then add the failing production
 case as a fixed regression test. Hypothesis helps, because it tries boundary values first and shrinks a failure to a small example.
 """))
+
+PROBLEM["recall"] = [
+    'What makes a slow, obvious function a good test oracle, and what keeps it from being one?',
+    'Why do small random values, such as 0 to 10, find off-by-one bugs faster than large ones?',
+    'When can a fast version and its oracle agree on every input and both still be wrong?',
+]

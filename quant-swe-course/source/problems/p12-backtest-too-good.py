@@ -281,3 +281,9 @@ quarter it describes. A quarter ending 31 March may be reported in late April an
 backtest results weeks before anyone knew them. Use a point-in-time store with the first-available time and later revisions, join with
 available_at <= decision_time, and apply your market's session rules to after-close announcements.
 """))
+
+PROBLEM["recall"] = [
+    'Which date must a backtest join earnings on, and why is the quarter end the wrong one?',
+    'Describe the test that catches lookahead in any feature, including ones you have not seen yet.',
+    'Why is a fixed 45-day shift after quarter end not an honest substitute for publication times?',
+]

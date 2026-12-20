@@ -414,3 +414,15 @@ and the schema must still be compatible because changes are expand and contract.
 requests, write the review, and add the missing check, for example a canary metric that would have caught this error.
 """),
 ]
+
+# Questions that build on an earlier lesson: (earlier module, its general idea as a hint, question, model answer).
+MODULE["connect"] = [
+    ('14-databases',
+     'Some schema changes lock a live table or break code that still uses the old shape.',
+     'Sequence a column rename across several deploys so a rolling deploy, with old and new code running together, never breaks.',
+     'Expand, migrate, contract. First add the new column and deploy code that writes both and reads the old one. Backfill the new column in batches. Deploy code that reads the new one. Once no running version reads the old column, stop writing it, and in a later deploy drop it. At every step, the old and new versions running together both work.'),
+    ('08-testing-money-code',
+     'A test is only useful if it can fail, and tests written with the code can share its mistake.',
+     'An AI coding agent wrote a function and its tests, and all tests pass. How do you decide whether the tests are worth keeping?',
+     "Read the tests before the code, and ask where each expected value came from: a hand calculation, a spec example, or an oracle, not the code's own output. Break one line of the code on purpose and confirm a test fails. Add one property or oracle test the agent did not write. The agent's tests then become evidence rather than a mirror of its assumptions."),
+]

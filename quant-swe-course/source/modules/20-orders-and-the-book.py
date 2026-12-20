@@ -464,3 +464,15 @@ filled. The venue then sends a cancel reject, which must be accepted as normal f
 though a cancel was requested, so fills are applied in every state where the venue may still trade the order. Model the states and allowed
 transitions explicitly, log any event that arrives in an unexpected state, and reconcile with the venue's drop copy at the end of the day.
 """))
+
+# Questions that build on an earlier lesson: (earlier module, its general idea as a hint, question, model answer).
+MODULE["connect"] = [
+    ('03-numbers-you-can-trust',
+     'Exchanges accept prices only on a tick grid, such as whole cents.',
+     'A strategy computes a float limit price of 100.0000000001. What happens at the exchange, and where and how should the price be fixed?',
+     'An exchange rejects a limit price that is not a whole number of ticks, so a strategy that computes a float price such as 100.0000000001 has its orders rejected or rounded somewhere unexpected. Convert to integer ticks at the edge, with a stated rounding rule that is safe for the side: round a buy down and a sell up. Validate the grid in the order gateway before the order leaves.'),
+    ('16-time-and-correctness',
+     'A record can carry several timestamps: when it happened, when you received it, and more.',
+     "A book built from a market data feed stores both the exchange's event time and your receive time. What is each one for in a backtest?",
+     'The event time, stamped by the exchange, orders what happened and lines up with trades and other venues. The receive time, stamped by your handler, says when you knew it, which is what a backtest of your own strategy may use. The gap between them is your feed latency, and it grows at busy moments, so a simulator that uses exchange time alone acts on data before it arrived.'),
+]
