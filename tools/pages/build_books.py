@@ -93,6 +93,7 @@ class Book:
     title: str
     source: str                # repo-relative folder
     order: list[str]
+    sections: list[dict] = field(default_factory=list)  # [{"title": ..., "prefix": ...}]
     pages: list[Page] = field(default_factory=list)
 
     def page_for(self, repo_path: str) -> Page | None:
@@ -253,6 +254,14 @@ def nav_label(title: str, page: "Page | None" = None) -> str:
     return re.sub(r"^(Chapter|Pillar) (\d+): ", r"\2. ", title)
 
 
+def section_for(page: Page, book: Book) -> str:
+    """Sidebar group of a page: the title of the first section whose prefix matches."""
+    for s in book.sections:
+        if page.rel_src.startswith(s["prefix"]):
+            return s["title"]
+    return ""
+
+
 def render_book(book: Book, md: MarkdownIt, out_root: Path, home_title: str) -> list[dict]:
     template = (HERE / "template.html").read_text(encoding="utf-8")
     site = out_root / book.slug
@@ -264,8 +273,12 @@ def render_book(book: Book, md: MarkdownIt, out_root: Path, home_title: str) -> 
         body = md.renderer.render(page.tokens, md.options, {})
         body = body.replace("<table>", '<div class="table-wrap"><table>').replace("</table>", "</table></div>")
 
-        nav = []
+        nav, group = [], ""
         for p in book.pages:
+            label = section_for(p, book)
+            if label and label != group:
+                nav.append(f'<li class="outline-group" role="presentation">{esc(label)}</li>')
+            group = label
             href = posixpath.relpath(p.out, posixpath.dirname(page.out) or ".")
             href = dir_href(href)
             current = ' aria-current="page"' if p is page else ""
@@ -329,7 +342,7 @@ def main(argv: list[str] | None = None) -> int:
 
     config = json.loads((ROOT / "site" / "sites.json").read_text(encoding="utf-8"))
     live = [s for s in config["sites"] if s.get("status") == "live"]
-    books = {s["slug"]: Book(s["slug"], s["title"], s["source"], s.get("order", []))
+    books = {s["slug"]: Book(s["slug"], s["title"], s["source"], s.get("order", []), s.get("sections", []))
              for s in live if s.get("build") == "markdown"}
     md = make_md()
     for book in books.values():

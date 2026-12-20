@@ -65,6 +65,14 @@
         "green-book/chapter-07-algorithms-and-numerical-methods.md",
         "core/quantt-index.md",
         "core/SOURCES.md"
+      ],
+      "sections": [
+        {"title": "Reference", "prefix": "core/quantt-index.md"},
+        {"title": "Reference", "prefix": "core/SOURCES.md"},
+        {"title": "Core", "prefix": "core/"},
+        {"title": "TraderMath", "prefix": "tradermath/"},
+        {"title": "AlgoMonster", "prefix": "algomonster-quant-course/"},
+        {"title": "Green Book", "prefix": "green-book/"}
       ]
     },
     {
