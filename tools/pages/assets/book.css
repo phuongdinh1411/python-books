@@ -72,7 +72,8 @@ a:hover { color: var(--color-brand-strong); }
   background: var(--color-surface); border-bottom: 1px solid var(--color-border);
 }
 .topbar a { text-decoration: none; }
-.brand { color: var(--color-muted); font-size: 0.95rem; white-space: nowrap; }
+.brand { color: var(--color-muted); font-size: 0.95rem; white-space: nowrap; flex-shrink: 0; }
+.brand-back { display: none; }
 .crumb-sep { color: var(--color-border); }
 .book-title { font-weight: 700; color: var(--color-brand-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .progress { margin-left: auto; font-size: 0.85rem; color: var(--color-accent-text); font-weight: 600; white-space: nowrap; }
@@ -224,7 +225,14 @@ a:hover { color: var(--color-brand-strong); }
 @media (max-width: 959px) {
   .layout { display: block; }
   .nav-toggle { display: inline-flex; align-items: center; justify-content: center; }
-  .brand, .crumb-sep { display: none; }
+  /* Keep a way back to the catalog: swap the text for a back arrow. */
+  .crumb-sep, .brand-text { display: none; }
+  .brand-back {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: var(--target-min); min-height: 40px;
+    border: 1px solid var(--color-border); border-radius: var(--radius-1);
+    color: var(--color-text); font-size: 1.15rem;
+  }
   .topbar { padding: 0 var(--space-4); }
   .sidebar {
     position: fixed; top: 0; left: 0; bottom: 0; z-index: 25;
