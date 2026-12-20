@@ -1,6 +1,6 @@
 # Quant Software Engineer course
 
-A self-study course on the software fundamentals a quant firm relies on and interviews for, from exact numbers and data structures to concurrency, databases, distributed systems, matching engines, and system design. It targets senior and lead software engineering interviews at research-driven firms such as WorldQuant, in particular the [Senior Software Engineer posting](https://job-boards.greenhouse.io/worldquant/jobs/4672066006) for its data platform team in Vietnam, and the first months of that job. `JOB_MATCH.md` maps each line of that posting to the lessons that cover it. Finance appears only where a topic needs it.
+A self-study course on the software fundamentals a quant firm relies on and interviews for, from exact numbers and data structures to concurrency, databases, distributed systems, matching engines, and system design. It targets senior and lead software engineering interviews at research-driven firms such as WorldQuant, in particular the [Senior Software Engineer posting](https://job-boards.greenhouse.io/worldquant/jobs/4672066006) for its data platform team in Vietnam, and the first months of that job. Finance appears only where a topic needs it.
 
 The course has two ways in:
 
@@ -27,7 +27,7 @@ Progress is saved in your browser's local storage.
 
 ## Edit and rebuild
 
-Lesson content lives in Python files under `source/`, one file per module or problem. `build.py` turns them into `guide/content/*.html`, the JavaScript data files, the SVG diagrams, `PROBLEM_LADDER.md`, and `THINKING_PATTERNS.md`.
+Lesson content lives in Python files under `source/`, one file per module or problem. `build.py` turns them into `guide/content/*.html`, the JavaScript data files, the SVG diagrams, and `guide/tools/check-data.mjs` (the problem ladder and pattern playbook that the static checks read).
 
 ```bash
 python3 build.py          # regenerate everything from source/
@@ -41,12 +41,6 @@ quant-swe-course/
   PROFILE.md               course settings the checks read
   README.md                this file
   learning_guide.md        how to study the course, week by week
-  JOB_MATCH.md             the target posting, line by line, against the lessons
-  COURSE_REVIEW.md         subject-expert and learning-expert review
-  DESIGN_SYSTEM.md         tokens, components, accessibility rules
-  UI_UX_REVIEW.md          product-design review of the guide
-  PROBLEM_LADDER.md        generated: every problem's fields
-  THINKING_PATTERNS.md     generated: the ten patterns and the drills
   build.py                 builds the guide from source/
   source/                  course map, modules, problems, patterns, labs
   guide/                   the static course app and its tests

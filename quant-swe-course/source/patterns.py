@@ -1,6 +1,6 @@
 """Thinking-pattern playbook: the reasoning moves quant engineers reuse.
 
-Source of truth for THINKING_PATTERNS.md and guide/content/patterns.html.
+Source of truth for guide/content/patterns.html and the pattern checks in guide/tools/check-data.mjs.
 Every module listed under a pattern must tag that pattern with data-move.
 """
 

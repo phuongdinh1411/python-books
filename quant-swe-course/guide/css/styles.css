@@ -1,6 +1,6 @@
 /* Quant Software Engineer course: design tokens and components.
    Tokens are semantic aliases so the palette can change without touching
-   components. See DESIGN_SYSTEM.md. */
+   components. */
 :root {
   --palette-ink-900: #13212e;
   --palette-ink-600: #4a5a6a;

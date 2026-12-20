@@ -4,7 +4,7 @@ Posting: <https://job-boards.greenhouse.io/worldquant/jobs/4672066006> (Hanoi or
 
 The role is on a data platform team. You would "design, build, and operate large-scale data and ETL systems that power the firm's research and investment workflows", with high autonomy: owning systems end to end, making architectural calls, explaining trade-offs to stakeholders, and mentoring through code review. The posting does not mention trading systems or low latency. It asks for depth in one language (Python is the natural choice, and it is the first "nice to have"), system design, ETL with batch and streaming, relational and columnar databases, API design, incident response, and openness to AI coding agents.
 
-This course covers the data engineering half. The [Quant SWE course](../quant-swe-course/README.md) in this repository covers the language, algorithms, API, observability, and leadership half, and its [JOB_MATCH.md](../quant-swe-course/JOB_MATCH.md) maps the same posting to its modules. Use both.
+This course covers the data engineering half. The [Quant SWE course](../quant-swe-course/README.md) in this repository covers the language, algorithms, API, observability, and leadership half. Use both.
 
 ## Requirement by requirement
 

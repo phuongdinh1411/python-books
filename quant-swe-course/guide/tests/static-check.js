@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { course } from '../js/manifest.js';
 import { labDefinitions } from '../js/labs.js';
 import { glossary } from '../js/glossary.js';
+import { problemLadder, thinkingPatterns } from '../tools/check-data.mjs';
 
 const guide = join(dirname(fileURLToPath(import.meta.url)), '..');
 const root = join(guide, '..');
@@ -73,11 +74,9 @@ if (!/course_mode:\s*hybrid/.test(profile.src || '')) fail('PROFILE course_mode 
 for (const key of ['real_goal', 'current_level', 'math_comfort', 'domain_contexts', 'time_budget', 'depth', 'safety_boundaries']) {
   if (!new RegExp(`${key}:`).test(profile.src || '')) fail(`PROFILE problem_first.diagnostic lacks ${key}`);
 }
-for (const doc of ['README.md', 'learning_guide.md', 'COURSE_REVIEW.md', 'DESIGN_SYSTEM.md', 'UI_UX_REVIEW.md', 'PROBLEM_LADDER.md', 'THINKING_PATTERNS.md']) {
+for (const doc of ['README.md', 'learning_guide.md']) {
   if (!existsSync(join(root, doc))) fail(`${doc} is missing`);
 }
-const review = existsSync(join(root, 'COURSE_REVIEW.md')) ? read(join(root, 'COURSE_REVIEW.md')) : '';
-if (!/Subject Matter Expert/i.test(review) || !/Learning Expert/i.test(review)) fail('COURSE_REVIEW.md needs both review lenses');
 
 const ready = [...modules.map((m) => ({ ...m, kind: 'module' })), ...problems.map((p) => ({ ...p, kind: 'problem' }))].filter((i) => i.status === 'ready');
 const planned = modules.length + problems.length - ready.length;
@@ -226,9 +225,8 @@ for (const item of ready) {
     if (!feedback.length || feedback.some((m) => !m[1])) fail(`${id}: problem feedback must start hidden`);
     if (!/[?]$/.test(item.title) && !/^(how|should|when|why|what|which|can|is|do|does|a )/i.test(item.title)) fail(`${id}: title must be a real question`);
     const before = html.split('<section class="expert-name"')[0];
-    const ladder = existsSync(join(root, 'PROBLEM_LADDER.md')) ? read(join(root, 'PROBLEM_LADDER.md')) : '';
-    const block = ladder.split(`## ${id}:`)[1]?.split('\n## ')[0] || '';
-    if (!block) fail(`${id}: not in PROBLEM_LADDER.md`);
+    const block = problemLadder.split(`## ${id}:`)[1]?.split('\n## ')[0] || '';
+    if (!block) fail(`${id}: not in the problem ladder (run build.py)`);
     for (const f of ['learner_need', 'starting_intuition', 'prerequisite_check', 'hidden_concepts', 'artifact', 'safety_level', 'extends_from', 'changed_assumption']) {
       if (!block.includes(`${f}:`)) fail(`${id}: ladder row lacks ${f}`);
     }
@@ -284,8 +282,7 @@ for (const item of ready) {
 }
 
 // ---------- patterns ----------
-const patternsMd = existsSync(join(root, 'THINKING_PATTERNS.md')) ? read(join(root, 'THINKING_PATTERNS.md')) : '';
-const patternBlocks = patternsMd.split('\n## ').slice(1).filter((b) => b.includes('- id:'));
+const patternBlocks = thinkingPatterns.split('\n## ').slice(1).filter((b) => b.includes('- id:'));
 if (patternBlocks.length !== profile.patternCount || patternBlocks.length < 6 || patternBlocks.length > 14) fail(`pattern count ${patternBlocks.length} does not match PROFILE`);
 const patternIds = patternBlocks.map((b) => b.match(/- id: (\S+)/)[1]);
 const cues = new Set();

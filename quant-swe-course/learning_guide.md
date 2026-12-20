@@ -1,6 +1,6 @@
 # Learning guide
 
-How to work through the course for the WorldQuant Senior Software Engineer posting in Hanoi and Ho Chi Minh City, a data platform role. `JOB_MATCH.md` maps every line of the posting to the lessons that cover it.
+How to work through the course for the WorldQuant Senior Software Engineer posting in Hanoi and Ho Chi Minh City, a data platform role.
 
 ## Before you start
 
