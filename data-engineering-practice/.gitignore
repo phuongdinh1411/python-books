@@ -1,0 +1,19 @@
+*.idea*
+*.DS_Store*
+*postgres-data*
+# Python / tooling
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# exercise output (can be hundreds of MB)
+Exercises/*/downloads/
+*.part
+
+# profiling artefacts (memray)
+*.bin
+memray-*.html
+
+# downloaded data at the project root
+/downloads/

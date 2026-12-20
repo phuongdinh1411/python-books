@@ -1,0 +1,64 @@
+# Root project for all data-engineering-practice exercises.
+# Standalone: its own .venv and uv.lock in this directory. Exercises don't
+# have their own project files: add dependencies here (`uv add <pkg>`).
+#
+# Each exercise's Docker image installs from requirements*.txt generated
+# from this lock (see "Docker requirements" below).
+
+[project]
+name = "data-engineering-practice"
+version = "0.1.0"
+description = "Solutions to the data-engineering-practice exercises"
+readme = "README.md"
+requires-python = ">=3.15"   # same as .python-version and the Docker images (python:3.15-slim)
+dependencies = [
+  "requests>=2.32.3", # >=2.32 fixes CVE-2023-32681 / CVE-2024-35195; urllib3 2.x
+  "aiohttp>=3.11",
+  "pandas>=3.1.2",
+  "beautifulsoup4>=4.15.0",
+  "lxml>=6.2.1",
+  "html5lib>=1.1",
+  "boto3>=1.45.0",
+]
+
+[dependency-groups]
+test = ["pytest>=8"]
+dev = [
+  { include-group = "test" },
+  "memray>=1.15", # memory profiling (local only, not in Docker)
+  "pandas-stubs>=3.1.2.261202",
+]
+
+# ---- type checking (basedpyright / pyright, e.g. Zed or VS Code) -------------
+# Open this directory (data-engineering-practice/) as the editor project.
+# Every exercise has its own main.py, so each one is a separate execution
+# environment: `import main` inside Exercise-N resolves to Exercise-N/main.py.
+# Add one line per exercise as you work on it.
+[tool.basedpyright]
+venvPath = "."   # this project's own .venv (created by `uv sync`)
+venv = ".venv"
+pythonVersion = "3.15"
+typeCheckingMode = "standard"
+executionEnvironments = [
+  { root = "Exercises/Exercise-1", extraPaths = ["Exercises/Exercise-1/tests"] },
+  { root = "Exercises/Exercise-2", extraPaths = ["Exercises/Exercise-2/tests"] },
+  { root = "Exercises/Exercise-3", extraPaths = ["Exercises/Exercise-3/tests"] },
+  { root = "Exercises/Exercise-4", extraPaths = ["Exercises/Exercise-4/tests"] },
+  { root = "Exercises/Exercise-5", extraPaths = ["Exercises/Exercise-5/tests"] },
+  { root = "Exercises/Exercise-6", extraPaths = ["Exercises/Exercise-6/tests"] },
+  { root = "Exercises/Exercise-7", extraPaths = ["Exercises/Exercise-7/tests"] },
+  { root = "Exercises/Exercise-8", extraPaths = ["Exercises/Exercise-8/tests"] },
+  { root = "Exercises/Exercise-9", extraPaths = ["Exercises/Exercise-9/tests"] },
+  { root = "Exercises/Exercise-10", extraPaths = ["Exercises/Exercise-10/tests"] },
+  { root = "Exercises/Exercise-11", extraPaths = ["Exercises/Exercise-11/tests"] },
+  { root = "Exercises/Exercise-12", extraPaths = ["Exercises/Exercise-12/tests"] },
+  { root = "Exercises/Exercise-13", extraPaths = ["Exercises/Exercise-13/tests"] },
+  { root = "Exercises/Exercise-14", extraPaths = ["Exercises/Exercise-14/tests"] },
+  { root = "Exercises/Exercise-15", extraPaths = ["Exercises/Exercise-15/tests"] },
+  { root = "Exercises/Exercise-16", extraPaths = ["Exercises/Exercise-16/tests"] },
+]
+
+# ---- Docker requirements (re-run after changing dependencies) ----------------
+#   cd Exercises/Exercise-1
+#   uv export --frozen --no-dev --no-emit-project -o requirements.txt
+#   uv export --frozen --only-group test --no-emit-project -o requirements-dev.txt

@@ -1,0 +1,30 @@
+services:
+  test:
+    build:
+      context: .
+      target: dev
+    image: "exercise-1:dev"
+    volumes:
+      - .:/app
+    command: python -m pytest
+
+  run:
+    build:
+      context: .
+      target: runtime
+    image: "exercise-1"
+    volumes:
+      - .:/app
+    command: python main.py
+    # time between SIGTERM and SIGKILL on `docker compose stop`
+    stop_grace_period: 30s
+
+  run-async:
+    build:
+      context: .
+      target: runtime
+    image: "exercise-1"
+    volumes:
+      - .:/app
+    command: python main_async.py
+    stop_grace_period: 30s
