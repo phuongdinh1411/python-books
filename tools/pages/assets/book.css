@@ -122,6 +122,22 @@ a:hover { color: var(--color-brand-strong); }
   border: 2px solid var(--color-border); border-radius: 50%;
 }
 .outline a.is-done::before { border-color: var(--color-success); background: var(--color-success); }
+.outline-section, .outline li:has(> .outline-section-link) { margin-top: var(--space-2); border-top: 1px solid var(--color-border); padding-top: var(--space-2); }
+.outline-section summary, .outline a.outline-section-link {
+  display: flex; align-items: center; gap: var(--space-2); min-height: 40px;
+  padding: var(--space-1) var(--space-3) var(--space-1) 28px; border-radius: var(--radius-1);
+  font-size: 1rem; font-weight: 700; color: var(--color-text); cursor: pointer; list-style: none; position: relative;
+}
+.outline-section summary::-webkit-details-marker { display: none; }
+.outline-section summary::before {
+  content: ""; position: absolute; left: 10px; top: 50%; width: 7px; height: 7px; margin-top: -5px;
+  border-right: 2px solid var(--color-muted); border-bottom: 2px solid var(--color-muted);
+  transform: rotate(-45deg); transition: transform 0.15s;
+}
+.outline-section details[open] > summary::before { transform: rotate(45deg); margin-top: -6px; }
+.outline-section summary:hover { background: var(--color-surface-muted); }
+.outline-count { margin-left: auto; font-size: 0.75rem; font-weight: 600; color: var(--color-muted); }
+.outline-sub { list-style: none; margin: 0 0 var(--space-2) var(--space-3); padding: 0; }
 .outline-group {
   margin: var(--space-4) 0 var(--space-1); padding: var(--space-2) var(--space-3) 0;
   border-top: 1px solid var(--color-border);

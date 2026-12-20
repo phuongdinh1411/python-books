@@ -254,12 +254,52 @@ def nav_label(title: str, page: "Page | None" = None) -> str:
     return re.sub(r"^(Chapter|Pillar) (\d+): ", r"\2. ", title)
 
 
-def section_for(page: Page, book: Book) -> str:
-    """Sidebar group of a page: the title of the first section whose prefix matches."""
+def section_for(page: Page, book: Book) -> dict | None:
+    """Sidebar group of a page: the first section whose prefix matches."""
     for s in book.sections:
         if page.rel_src.startswith(s["prefix"]):
-            return s["title"]
-    return ""
+            return s
+    return None
+
+
+def nav_html(page: Page, book: Book) -> str:
+    """The sidebar outline. Consecutive pages of one section form a group: a heading, or with
+    "collapse": true a <details> block that is open only while the current page is inside it."""
+    def item(p: Page, label: str, cls: str = "") -> str:
+        href = dir_href(posixpath.relpath(p.out, posixpath.dirname(page.out) or "."))
+        current = ' aria-current="page"' if p is page else ""
+        cls = f' class="{cls}"' if cls else ""
+        return f'<li><a{cls} href="{esc(href)}" data-page="{esc(p.url)}"{current}>{esc(label)}</a></li>'
+
+    def label_in(p: Page, s: dict | None) -> str:
+        if s and s.get("collapse") and p.rel_src == s["prefix"] + "README.md":
+            return "Overview"                       # the group's own README
+        return nav_label(p.title, p)
+
+    runs: list[tuple[dict | None, list[Page]]] = []
+    for p in book.pages:
+        s = section_for(p, book)
+        if runs and (runs[-1][0] or {}).get("title") == (s or {}).get("title"):
+            runs[-1][1].append(p)
+        else:
+            runs.append((s, [p]))
+
+    out = []
+    for s, pages in runs:
+        if s is None:
+            out += [item(p, label_in(p, s)) for p in pages]
+        elif s.get("collapse") and len(pages) == 1:
+            out.append(item(pages[0], s["title"], "outline-section-link"))
+        elif s.get("collapse"):
+            is_open = " open" if page in pages else ""
+            items = "".join(item(p, label_in(p, s)) for p in pages)
+            out.append(f'<li class="outline-section"><details{is_open}><summary>{esc(s["title"])}'
+                       f'<span class="outline-count">{len(pages)}</span></summary>'
+                       f'<ol class="outline-sub">{items}</ol></details></li>')
+        else:
+            out.append(f'<li class="outline-group" role="presentation">{esc(s["title"])}</li>')
+            out += [item(p, label_in(p, s)) for p in pages]
+    return "".join(out)
 
 
 def render_book(book: Book, md: MarkdownIt, out_root: Path, home_title: str) -> list[dict]:
@@ -273,16 +313,7 @@ def render_book(book: Book, md: MarkdownIt, out_root: Path, home_title: str) -> 
         body = md.renderer.render(page.tokens, md.options, {})
         body = body.replace("<table>", '<div class="table-wrap"><table>').replace("</table>", "</table></div>")
 
-        nav, group = [], ""
-        for p in book.pages:
-            label = section_for(p, book)
-            if label and label != group:
-                nav.append(f'<li class="outline-group" role="presentation">{esc(label)}</li>')
-            group = label
-            href = posixpath.relpath(p.out, posixpath.dirname(page.out) or ".")
-            href = dir_href(href)
-            current = ' aria-current="page"' if p is page else ""
-            nav.append(f'<li><a href="{esc(href)}" data-page="{esc(p.url)}"{current}>{esc(nav_label(p.title, p))}</a></li>')
+        nav = [nav_html(page, book)]
 
         h2s = [(t, a) for lvl, t, a in page.headings if lvl == 2]
         toc = ""

@@ -70,9 +70,9 @@
         {"title": "Reference", "prefix": "core/quantt-index.md"},
         {"title": "Reference", "prefix": "core/SOURCES.md"},
         {"title": "Core", "prefix": "core/"},
-        {"title": "TraderMath", "prefix": "tradermath/"},
-        {"title": "AlgoMonster", "prefix": "algomonster-quant-course/"},
-        {"title": "Green Book", "prefix": "green-book/"}
+        {"title": "TraderMath", "prefix": "tradermath/", "collapse": true},
+        {"title": "AlgoMonster", "prefix": "algomonster-quant-course/", "collapse": true},
+        {"title": "Green Book", "prefix": "green-book/", "collapse": true}
       ]
     },
     {
