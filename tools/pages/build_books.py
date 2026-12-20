@@ -251,7 +251,7 @@ def esc(s: str) -> str:
 def nav_label(title: str, page: "Page | None" = None) -> str:
     if page is not None and page.rel_src == "README.md":
         return "Overview"
-    return re.sub(r"^(Chapter|Pillar) (\d+): ", r"\2. ", title)
+    return re.sub(r"^(Chapter|Pillar|Module) (\d+): ", r"\2. ", title)
 
 
 def section_for(page: Page, book: Book) -> dict | None:

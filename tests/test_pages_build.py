@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 import sys
 sys.path.insert(0, str(ROOT / "tools" / "pages"))
 import build_books  # noqa: E402
+import gen_algomonster_docs  # noqa: E402
 
 
 class LinkCollector(html.parser.HTMLParser):
@@ -94,6 +95,22 @@ class TestPagesBuild(unittest.TestCase):
         self.assertIn('<pre class="highlight" data-lang="python">', page)
         de = (self.out / "data-engineering" / "index.html").read_text()
         self.assertIn('<div class="table-wrap"><table>', de)
+
+
+class TestAlgoMonsterModulePages(unittest.TestCase):
+    def test_module_pages_match_the_docstrings(self):
+        stale = [p.relative_to(ROOT).as_posix() for p, text in gen_algomonster_docs.outputs().items()
+                 if not p.exists() or p.read_text(encoding="utf-8") != text]
+        self.assertEqual(stale, [], "run: python3 tools/pages/gen_algomonster_docs.py")
+
+    def test_every_lesson_and_problem_is_on_a_module_page(self):
+        modules = gen_algomonster_docs.read_course_map()
+        self.assertEqual(len(modules), 10)
+        listed = {it.path for m in modules for it in m.items}
+        course = gen_algomonster_docs.COURSE
+        on_disk = {p.relative_to(course).as_posix() for p in course.glob("m*/[lp][0-9]*.py")}
+        self.assertEqual(sorted(listed - on_disk), [], "course map names a missing file")
+        self.assertEqual(len(listed), 114)
 
 
 if __name__ == "__main__":

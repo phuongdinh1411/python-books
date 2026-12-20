@@ -2,7 +2,7 @@ import random
 
 import pytest
 
-from p02_limit_order_book_2 import Order, OrderBook, Side, Trade
+from order_book_step_by_step import Order, OrderBook, Side, Trade
 
 
 # ---------- helpers ----------

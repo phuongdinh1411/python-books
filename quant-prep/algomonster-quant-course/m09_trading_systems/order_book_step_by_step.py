@@ -1,3 +1,16 @@
+"""A limit order book built step by step, as an object API rather than a stdin solver.
+
+A companion to Problem 9.2 (`p02_limit_order_book.py`): the same price-time
+priority matching, written as `OrderBook.add_order(Order) -> list[Trade]` with
+partial fills, cancel, spread and depth, input validation and market orders.
+
+Data structures: a dict of `PriceLevel`s per side, each holding an
+`OrderedDict` of orders (FIFO, O(1) cancel) and its running volume (fast
+depth), plus a max-heap of bid prices and a min-heap of ask prices with lazy
+deletion for the best price. `test_order_book.py` checks invariants and runs a
+randomized comparison against a reference book. Run this file for a demo.
+"""
+
 import heapq
 from collections import OrderedDict
 from dataclasses import dataclass

@@ -1,7 +1,7 @@
 # Interview-prep checks. Run from the repository root: `make test-prep`.
 PY ?= .venv/bin/python
 
-.PHONY: pages test-pages test-prep test-prep-docs test-prep-labs test-prep-inventory test-algomonster test-tradermath
+.PHONY: algomonster-docs pages test-pages test-prep test-prep-docs test-prep-labs test-prep-inventory test-algomonster test-tradermath
 
 test-prep: test-prep-inventory test-prep-docs test-prep-labs test-algomonster test-tradermath
 
@@ -19,6 +19,9 @@ test-algomonster:
 
 test-tradermath:      ## tradermath is its own uv project
 	cd quant-prep/tradermath && uv run pytest -q
+
+algomonster-docs:     ## regenerate the AlgoMonster module pages from the .py docstrings
+	$(PY) tools/pages/gen_algomonster_docs.py
 
 pages:                ## build the GitHub Pages site into _site/ (preview: python3 -m http.server -d _site 8000)
 	PYTHON=$(PY) bash tools/pages/assemble.sh _site
