@@ -1,16 +1,15 @@
-# Part 2 — API Design
+# Part 2: API design
 
-> **Duration:** 2 days | **Priority:** 🔴 Critical
-> *"REST / gRPC, clean and well-documented interfaces"* — WorldQuant Senior SWE JD
+Effort: 2 days. The job description asks for "REST / gRPC, clean and well-documented interfaces".
 
 ## In 60 seconds
 
-- **REST:** resources as nouns, HTTP methods as verbs, precise status codes. An `Idempotency-Key` makes POST safe to retry.
-- **Versioning:** additive changes need no new version; removing or renaming fields or changing meaning does.
-- **Pagination:** keyset/cursor (`WHERE (created_at, id) < (:c, :id) ORDER BY … LIMIT n`) instead of OFFSET.
-- **Rate limiting:** token bucket per *verified* identity, 429 with `Retry-After`, shared state in Redis updated atomically (Lua).
-- **gRPC** for internal service-to-service calls (typed contracts, streaming, deadlines); **REST** for public and browser APIs.
-- **Webhooks:** sign with HMAC over a timestamp + body, retry only retryable failures with backoff, and have receivers dedupe on a stable delivery id.
+- REST models resources as nouns, uses HTTP methods as verbs, and returns precise status codes. An `Idempotency-Key` header makes a POST safe to retry.
+- Additive changes need no new version. Removing or renaming a field, or changing what it means, does.
+- Paginate with a keyset cursor (`WHERE (created_at, id) < (:c, :id) ORDER BY … LIMIT n`), not OFFSET.
+- Rate limit with a token bucket per verified identity, answer 429 with `Retry-After`, and keep the shared state in Redis, updated atomically by a Lua script.
+- Use gRPC between internal services (typed contracts, streaming, deadlines) and REST for public and browser APIs.
+- Sign webhooks with an HMAC over the timestamp and body, retry only failures that can succeed later, and have receivers deduplicate on a stable delivery ID.
 
 **Do not confuse**
 
@@ -21,226 +20,222 @@
 | Offset vs cursor pagination | Cost grows with page depth and rows shift vs index seek, stable under inserts. |
 | PUT vs PATCH | Replace the whole resource (idempotent) vs partial update (not necessarily idempotent). |
 
-**Priority:** Must — Sections 1, 3, 4 · Should — 5, 6 · Later — 2, 7
+Read sections 1, 3 and 4 first, then 5 and 6. Sections 2 and 7 can wait.
 
-> **Say this in the interview:** "Public APIs get cursor pagination, idempotency keys on POST, and a token-bucket limit per authenticated client that returns 429 with Retry-After."
+> Say this in the interview: "Public APIs get cursor pagination, idempotency keys on POST, and a token-bucket limit per authenticated client that returns 429 with Retry-After."
 
----
+## Learning objectives
 
-## 🎯 Learning Objectives
+- Design REST APIs that are versioned, paginated, idempotent and documented.
+- Decide when gRPC is a better fit than REST, and write a gRPC service.
+- Implement token-bucket and sliding-window rate limiting.
+- Design a webhook system with retries and signature verification.
+- Handle pagination over large tables and changes that must stay backward compatible.
 
-- Design REST APIs that are versioned, paginated, idempotent, and documented
-- Know when gRPC beats REST and how to use it
-- Implement token bucket and sliding window rate limiting
-- Design a webhook system with retries and signature verification
-- Handle the hardest API problems: pagination at scale, backward compatibility
+## 1. REST design
 
----
+### Resources, not actions
 
-## Section 1 — REST Design
-
-### Resource-Oriented Design
+REST (Representational State Transfer) models the domain as resources, which are nouns, and uses HTTP methods for the actions.
 
 ```
-REST = Representational State Transfer
-Core idea: model your domain as resources (nouns), not actions (verbs)
-
-BAD (RPC-style):
+RPC style (avoid in a REST API):
   POST /getUser
   POST /createOrder
   POST /cancelOrder
 
-GOOD (resource-style):
+Resource style:
   GET    /users/{id}
   POST   /orders
   DELETE /orders/{id}
   PATCH  /orders/{id}      # partial update
   PUT    /orders/{id}      # full replacement
+  POST   /orders/{id}/cancel   # an action that is not CRUD is fine as a sub-resource
 
 Resource naming:
   /users              → collection
-  /users/{id}         → single resource
-  /users/{id}/orders  → sub-collection (orders belonging to a user)
-  /orders?user_id=42  → filtering via query params (alternative to nesting)
+  /users/{id}         → one resource
+  /users/{id}/orders  → sub-collection (orders that belong to a user)
+  /orders?user_id=42  → filtering with query parameters, instead of nesting
 
-Avoid deep nesting (> 2 levels):
-  BAD:  /users/{uid}/orders/{oid}/items/{iid}/comments
-  GOOD: /comments?item_id={iid}
+Avoid nesting deeper than two levels:
+  Too deep: /users/{uid}/orders/{oid}/items/{iid}/comments
+  Better:   /comments?item_id={iid}
 ```
 
-### Status Codes — Use Them Correctly
+### Status codes
 
 ```
-2xx Success:
-  200 OK           → GET, PUT, PATCH success
-  201 Created      → POST success (include Location: /resource/{id} header)
-  202 Accepted     → async operation started (return job_id)
-  204 No Content   → DELETE success (no body)
+2xx success:
+  200 OK           → GET, PUT, PATCH succeeded
+  201 Created      → POST created a resource (send Location: /resource/{id})
+  202 Accepted     → async operation started (return a job id to poll)
+  204 No Content   → success with no body (often DELETE)
 
-3xx Redirect:
-  301 Moved Permanently → resource has a new permanent URL
-  304 Not Modified      → client cache is still valid (ETag / Last-Modified)
+3xx redirection:
+  301 Moved Permanently → the resource has a new permanent URL
+  304 Not Modified      → the client's cached copy is still valid (ETag / Last-Modified)
 
-4xx Client Error:
-  400 Bad Request   → malformed request, validation failure
-  401 Unauthorized  → not authenticated (send/renew credentials)
-  403 Forbidden     → authenticated but not allowed (permissions)
-  404 Not Found     → resource doesn't exist
-  409 Conflict      → state conflict (duplicate, optimistic lock failure)
-  410 Gone          → permanently deleted (don't retry)
-  422 Unprocessable → syntactically valid but semantically wrong
-  429 Too Many Requests → rate limited (include Retry-After header)
+4xx client error:
+  400 Bad Request   → malformed request
+  401 Unauthorized  → not authenticated; send WWW-Authenticate with it
+  403 Forbidden     → authenticated but not allowed
+  404 Not Found     → no such resource (or one the caller must not know about)
+  409 Conflict      → state conflict (duplicate, optimistic-lock failure)
+  410 Gone          → deleted on purpose and will not come back
+  422 Unprocessable Content → well-formed but fails validation
+  429 Too Many Requests → rate limited (send Retry-After)
 
-5xx Server Error:
-  500 Internal Server Error → bug or unexpected failure
-  502 Bad Gateway           → upstream service returned invalid response
-  503 Service Unavailable   → overloaded or in maintenance (include Retry-After)
-  504 Gateway Timeout       → upstream service timed out
+5xx server error:
+  500 Internal Server Error → a bug or unexpected failure
+  502 Bad Gateway           → an upstream returned an invalid response
+  503 Service Unavailable   → overloaded or in maintenance (send Retry-After)
+  504 Gateway Timeout       → an upstream did not answer in time
 
 Interview traps:
-  401 vs 403: 401 = "who are you?", 403 = "I know who you are, still no"
-  404 vs 410: 410 = never try again (permanent), 404 = may come back
-  400 vs 422: 422 is more specific to semantic validation failures
+  401 vs 403: 401 = "who are you?", 403 = "I know who you are, and no"
+  404 vs 410: 410 says do not try again; 404 says nothing about the future
+  400 vs 422: many APIs (FastAPI among them) use 422 for validation errors
+              and keep 400 for requests they cannot parse
 ```
 
-### Request/Response Design
+### Request and response format
+
+Pick one envelope and use it everywhere.
 
 ```python
-# GOOD: consistent, predictable API response format
-
-# Success (single resource)
+# Success (one resource)
 {
     "data": {
         "id": "ord_abc123",
         "status": "completed",
-        "total": 150.00,
-        "created_at": "2024-01-15T09:30:00Z"  # always UTC ISO 8601
+        "total": "150.00",                     # money as a decimal string, not a float
+        "created_at": "2024-01-15T09:30:00Z"  # always UTC, ISO 8601
     }
 }
 
-# Success (collection with pagination)
+# Success (collection with cursor pagination)
 {
     "data": [...],
     "meta": {
-        "total": 1500,
-        "page": 2,
-        "per_page": 50,
         "has_next": true,
-        "next_cursor": "eyJpZCI6MTAwfQ=="  # base64 cursor
+        "next_cursor": "eyJpZCI6MTAwfQ"        # opaque to the client
     }
 }
+# A "total" count needs COUNT(*) over the whole filter, which gets expensive
+# on large tables. Return it only when clients need it, or return an estimate.
 
-# Error (always include machine-readable code)
+# Error (always include a machine-readable code)
 {
     "error": {
-        "code": "VALIDATION_ERROR",          # machine-readable
-        "message": "title is required",       # human-readable
-        "details": [                          # field-level errors
+        "code": "VALIDATION_ERROR",          # for programs
+        "message": "title is required",       # for people
+        "details": [                          # one entry per field
             {"field": "title", "message": "must not be empty"},
             {"field": "priority", "message": "must be between 1 and 5"}
         ],
-        "request_id": "req_7f9b2c3d"         # for debugging
+        "request_id": "req_7f9b2c3d"         # to find the request in logs
     }
 }
 ```
 
----
+RFC 9457 ("Problem Details for HTTP APIs", `application/problem+json`) standardizes an error body with `type`, `title`, `status` and `detail`. It is a good default for a new API.
 
-## Section 2 — API Versioning
+## 2. API versioning
 
-### Why Versioning Is Hard
+### Which changes break clients
+
+Changes that keep backward compatibility (no new version needed):
+
+- adding an optional field to a response, as long as clients ignore fields they do not know;
+- adding an optional query parameter or a new endpoint;
+- accepting input that used to be rejected.
+
+Breaking changes (need a new version):
+
+- removing or renaming a field, or changing its type (string to integer);
+- making an optional field required;
+- changing the behavior, status codes or error format of an existing endpoint;
+- removing an endpoint;
+- adding a value to an enum that clients switch on, which breaks strict clients. Document that clients must handle unknown values.
+
+### Versioning strategies
 
 ```
-Backward-compatible changes (safe, no version bump needed):
-  ✅ Add a new optional field to responses
-  ✅ Add a new optional query parameter
-  ✅ Add a new endpoint
-  ✅ Relax validation (accept previously-rejected input)
-
-Breaking changes (require version bump):
-  ❌ Remove or rename a field
-  ❌ Change a field's type (string → integer)
-  ❌ Make a previously-optional field required
-  ❌ Change behavior of an existing endpoint
-  ❌ Remove an endpoint
-```
-
-### Versioning Strategies
-
-```
-Strategy 1: URL path versioning (most common, recommended)
+Strategy 1: URL path versioning (most common)
   GET /v1/orders/{id}
   GET /v2/orders/{id}
-  Pros: visible, cacheable, easy to test, easy to route in API gateway
-  Cons: clients must update URL when migrating
+  Pros: visible, cacheable, easy to test and to route in a gateway
+  Cons: clients must change URLs to migrate
 
-Strategy 2: Header versioning
+Strategy 2: header (media type) versioning
   GET /orders/{id}
   Accept: application/vnd.example.v2+json
   Pros: clean URLs
-  Cons: not visible in browser, harder to cache, annoying to test
+  Cons: invisible in a browser, caches need Vary: Accept, awkward to test
 
-Strategy 3: Query param versioning
+Strategy 3: query parameter versioning
   GET /orders/{id}?version=2
-  Pros: easy to test in browser
-  Cons: pollutes query params, caching issues
+  Pros: easy to test in a browser
+  Cons: mixes versioning with filtering, easy to forget
 
-Recommendation: use URL versioning (/v1/, /v2/)
-                run v1 and v2 simultaneously during migration
-                deprecate v1 with a sunset header: Sunset: Sat, 31 Dec 2024 23:59:59 GMT
+Recommendation:
+  URL versioning (/v1/, /v2/), with v1 and v2 running side by side during migration.
+  Announce the end of v1 with the Deprecation and Sunset headers:
+    Deprecation: @1735603200
+    Sunset: Tue, 31 Dec 2024 23:59:59 GMT
 
-API Gateway routing:
+Gateway routing:
   /v1/* → v1-service:8080
   /v2/* → v2-service:8080
-  Can run simultaneously, migrate clients gradually
+  Both run at once while clients migrate.
 ```
 
----
+## 3. Pagination at scale
 
-## Section 3 — Pagination at Scale
-
-### Offset Pagination (Simple but Broken at Scale)
+### Offset pagination: simple, slow on deep pages
 
 ```sql
 -- GET /orders?page=5&per_page=50
 SELECT * FROM orders
 ORDER BY created_at DESC
-LIMIT 50 OFFSET 200;  -- skip 200 rows, take next 50
+LIMIT 50 OFFSET 200;  -- skip 200 rows, take the next 50
 
 -- Problems:
--- 1. OFFSET still walks and discards the skipped rows — cost grows with offset
---    Page 10,000 × 50 items: OFFSET 500,000 → reads 500K rows, throws them away
--- 2. Page drift: an insert while the user paginates shifts rows,
+-- 1. OFFSET still reads and discards the skipped rows, so cost grows with the offset.
+--    Page 10,000 × 50 rows: OFFSET 500,000 reads 500K rows and throws them away
+-- 2. Page drift: a row inserted while the user pages through shifts the rest,
 --    so page N+1 may repeat or skip items
--- 3. Poor fit for real-time data (positions shift constantly)
+-- 3. Poor fit for data that changes constantly
 
--- When it's OK: small datasets, admin UIs, "jump to page N" requirements
+-- Fine for: small tables, admin screens, a "jump to page N" requirement
 ```
 
-### Cursor Pagination (Correct, Scalable)
+### Cursor pagination
 
 ```python
-# sketch — `db.fetch` stands for your driver (psycopg-style named params here)
-# GET /orders → returns next_cursor
-# GET /orders?cursor=eyJpZCI6MTAwfQ== → next page
+# sketch: `db.fetch` stands for your driver (psycopg-style named parameters here)
+# GET /orders                         → first page and next_cursor
+# GET /orders?cursor=eyJpZCI6MTAwfQ   → next page
 
-# Server-side:
 import base64
 import json
 
 def encode_cursor(last_id: int, last_ts: str) -> str:
-    return base64.b64encode(
-        json.dumps({"id": last_id, "ts": last_ts}).encode()
-    ).decode()
+    raw = json.dumps({"id": last_id, "ts": last_ts}).encode()
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()   # safe in a URL
 
 def decode_cursor(cursor: str) -> dict:
-    return json.loads(base64.b64decode(cursor.encode()).decode())
+    padded = cursor + "=" * (-len(cursor) % 4)
+    try:
+        return json.loads(base64.urlsafe_b64decode(padded))
+    except ValueError as e:                # bad base64 or bad JSON
+        raise InvalidCursor() from e       # → 400, not 500
 
-# Query using cursor (no OFFSET!):
 async def get_orders(cursor: str | None, limit: int = 50) -> dict:
     if cursor:
         pos = decode_cursor(cursor)
-        # Use composite key to handle ties on created_at
+        # The composite key (created_at, id) breaks ties on created_at
         rows = await db.fetch("""
             SELECT * FROM orders
             WHERE (created_at, id) < (%(ts)s::timestamptz, %(id)s)
@@ -254,7 +249,7 @@ async def get_orders(cursor: str | None, limit: int = 50) -> dict:
             LIMIT %(limit)s
         """, {"limit": limit + 1})
 
-    has_next = len(rows) > limit
+    has_next = len(rows) > limit      # fetched one extra row to find out
     items = rows[:limit]
     next_cursor = None
     if has_next:
@@ -262,137 +257,130 @@ async def get_orders(cursor: str | None, limit: int = 50) -> dict:
         next_cursor = encode_cursor(last["id"], last["created_at"].isoformat())
 
     return {"data": items, "meta": {"next_cursor": next_cursor, "has_next": has_next}}
-
-# Advantages:
-# - Cost does not grow with page depth: an index seek (O(log N)) then reads
-#   `limit` rows. Requires a matching composite index on (created_at, id).
-# - Stable: new items don't shift existing pages
-# - Works with real-time data
-
-# Disadvantages:
-# - No "jump to page N" (sequential only)
-# - Cursor is opaque (users can't construct it)
 ```
 
-### Keyset Pagination (Same Idea, Explicit Keys)
+Advantages:
 
-Cursor pagination above *is* keyset pagination with the key hidden in an opaque token. Exposing the keys directly is handy for ordered exports.
+- The cost does not grow with page depth. The query seeks into the index (O(log N)) and reads `limit` rows. It needs a matching composite index on `(created_at, id)`.
+- New rows do not shift pages the client has already seen.
+
+Disadvantages:
+
+- There is no "jump to page N"; clients page forward one page at a time.
+- "Opaque" only means clients should not build cursors themselves. Base64 is not encryption, and anyone can decode and edit a cursor. Validate it like any other input, or sign it with an HMAC if it carries anything the client must not change, such as a tenant ID or filters.
+
+### Keyset pagination with explicit keys
+
+The cursor above is keyset pagination with the key wrapped in a token. Exposing the keys directly is handy for ordered exports.
 
 ```sql
--- For financial time-series: paginate by (instrument_id, date)
+-- Financial time series: page by (symbol, valid_date)
 -- GET /prices?after_symbol=AAPL&after_date=2024-01-15
 
 SELECT *
 FROM prices
-WHERE (symbol, valid_date) > ('AAPL', '2024-01-15')  -- keyset
+WHERE (symbol, valid_date) > ('AAPL', '2024-01-15')  -- keyset condition
 ORDER BY symbol ASC, valid_date ASC
 LIMIT 100;
 
--- Uses composite index on (symbol, valid_date) → O(log N) seek, then an index range scan of 100 rows
--- Perfect for: ordered financial data, time-series exports
+-- With an index on (symbol, valid_date): an O(log N) seek, then a range scan of 100 rows
+-- Good for ordered financial data and time-series exports
 ```
 
----
+## 4. Rate limiting
 
-## Section 4 — Rate Limiting
-
-### Token Bucket Algorithm
+### Token bucket
 
 ```python
 import time
-from threading import Lock
 from dataclasses import dataclass
+from threading import Lock
 
 @dataclass
 class TokenBucket:
     """
     Tokens refill at `rate` per second up to `capacity`.
-    Each request consumes `cost` tokens.
-    If not enough tokens: reject (or wait).
-
-    Burst: if no requests for 10s, bucket fills to capacity → allows burst
+    Each request spends `cost` tokens; without enough tokens it is rejected.
+    After 10 s with no requests the bucket is full again, so a burst of
+    `capacity` requests can pass at once.
     """
     rate: float      # tokens per second
-    capacity: float  # max tokens (burst limit)
+    capacity: float  # maximum tokens (the burst size)
 
     def __post_init__(self):
         self._tokens = self.capacity
         self._last_refill = time.monotonic()
         self._lock = Lock()
 
-    def consume(self, cost: float = 1.0) -> bool:
-        """Returns True if request is allowed, False if rate limited."""
-        with self._lock:
-            now = time.monotonic()
-            elapsed = now - self._last_refill
-            self._tokens = min(
-                self.capacity,
-                self._tokens + elapsed * self.rate
-            )
-            self._last_refill = now
+    def _refill(self) -> None:
+        now = time.monotonic()
+        self._tokens = min(self.capacity, self._tokens + (now - self._last_refill) * self.rate)
+        self._last_refill = now
 
+    def consume(self, cost: float = 1.0) -> bool:
+        """True if the request is allowed, False if it is rate limited."""
+        with self._lock:
+            self._refill()
             if self._tokens >= cost:
                 self._tokens -= cost
                 return True
             return False
 
-    def wait_time(self) -> float:
-        """How long to wait before next token is available."""
+    def wait_time(self, cost: float = 1.0) -> float:
+        """Seconds until `cost` tokens are available (a value for Retry-After)."""
         with self._lock:
-            if self._tokens >= 1:
-                return 0.0
-            return (1 - self._tokens) / self.rate
+            self._refill()
+            return max(0.0, (cost - self._tokens) / self.rate)
+```
 
+With several API servers the bucket must live in shared storage. The Lua script runs atomically inside Redis, so two servers cannot both spend the last token. It reads the clock from Redis itself: if each API server passed its own `time.time()`, clock differences between servers would add or remove tokens.
 
-# Redis-backed distributed token bucket (across multiple API servers)
+```python
 import redis.asyncio as aioredis
 
 BUCKET_SCRIPT = """
 local key      = KEYS[1]
 local rate     = tonumber(ARGV[1])   -- tokens per second
-local capacity = tonumber(ARGV[2])   -- max tokens
-local now      = tonumber(ARGV[3])   -- current unix timestamp (float)
-local cost     = tonumber(ARGV[4])   -- tokens this request costs
+local capacity = tonumber(ARGV[2])   -- maximum tokens
+local cost     = tonumber(ARGV[3])   -- tokens this request costs
 
-local data     = redis.call('HMGET', key, 'tokens', 'last_refill')
-local tokens   = tonumber(data[1]) or capacity
-local last     = tonumber(data[2]) or now
+local t   = redis.call('TIME')       -- {seconds, microseconds} from the Redis server
+local now = tonumber(t[1]) + tonumber(t[2]) / 1e6
 
--- Refill
-local elapsed = math.max(0, now - last)
-tokens = math.min(capacity, tokens + elapsed * rate)
+local data   = redis.call('HMGET', key, 'tokens', 'last_refill')
+local tokens = tonumber(data[1]) or capacity
+local last   = tonumber(data[2]) or now
 
--- Consume
+tokens = math.min(capacity, tokens + math.max(0, now - last) * rate)
+
+local allowed = 0
 if tokens >= cost then
     tokens = tokens - cost
-    redis.call('HMSET', key, 'tokens', tokens, 'last_refill', now)
-    redis.call('EXPIRE', key, 3600)
-    return 1   -- allowed
-else
-    redis.call('HMSET', key, 'tokens', tokens, 'last_refill', now)
-    redis.call('EXPIRE', key, 3600)
-    return 0   -- rejected
+    allowed = 1
 end
+redis.call('HSET', key, 'tokens', tokens, 'last_refill', now)
+-- A full bucket needs no state, so expire the key once it would have refilled
+redis.call('EXPIRE', key, math.ceil(capacity / rate) + 1)
+return allowed
 """
 
-async def is_allowed(redis: aioredis.Redis, user_id: str,
+async def is_allowed(redis: aioredis.Redis, bucket: str,
                      rate: float = 10, capacity: float = 100) -> bool:
-    key = f"ratelimit:{user_id}"
-    result = await redis.eval(
-        BUCKET_SCRIPT, 1, key,
-        rate, capacity, time.time(), 1
-    )
-    return bool(result)
+    script = redis.register_script(BUCKET_SCRIPT)   # cache this; it runs by SHA (EVALSHA)
+    return bool(await script(keys=[f"ratelimit:{bucket}"], args=[rate, capacity, 1]))
 ```
 
-### Sliding Window (No Burst, More Precise)
+### Sliding-window log
+
+A sliding-window log counts requests in the last `window_seconds` exactly, so it has no boundary problem like a fixed window ("100 per minute" letting 200 through around 12:00:59 and 12:01:00). It still allows all `limit` requests in one instant; to smooth bursts, use a leaky bucket.
 
 ```python
 import random
+import time
 
-# Sliding-window log using a Redis sorted set (score = timestamp).
-# Note: rejected requests are also recorded, so a client that keeps hammering
-# stays blocked; memory is O(limit) per key.
+# Sliding-window log in a Redis sorted set (score = timestamp).
+# Rejected requests are recorded too, so a client that keeps hammering
+# stays blocked. Memory is O(requests in the window) per key.
 async def sliding_window_check(
     redis: aioredis.Redis,
     key: str,
@@ -404,23 +392,21 @@ async def sliding_window_check(
     request_id = f"{now}-{random.random()}"
 
     async with redis.pipeline(transaction=True) as pipe:
-        pipe.zremrangebyscore(key, 0, window_start)   # remove old entries
-        pipe.zadd(key, {request_id: now})             # add this request
-        pipe.zcard(key)                               # count in window
+        pipe.zremrangebyscore(key, 0, window_start)   # drop entries older than the window
+        pipe.zadd(key, {request_id: now})             # record this request
+        pipe.zcard(key)                               # count the window
         pipe.expire(key, window_seconds + 1)
         results = await pipe.execute()
 
-    count = results[2]
-    return count <= limit
+    return results[2] <= limit
 
-# Leaky bucket: constant output rate, excess queued or dropped
-# Difference from token bucket: no burst — requests are smoothed
+# Leaky bucket: requests leave at a constant rate; the excess waits in a queue or is dropped.
+# Unlike a token bucket it allows no bursts.
 ```
 
-### FastAPI Rate Limit Middleware
+### Rate-limit middleware in FastAPI
 
 ```python
-import time
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 
@@ -428,63 +414,51 @@ app = FastAPI()
 
 @app.middleware("http")
 async def rate_limit_middleware(request: Request, call_next):
-    # Bucket by a VERIFIED identity. If you bucket by a raw X-API-Key header,
-    # an attacker sends a new random key per request and never hits the limit.
+    # Bucket by a VERIFIED identity. If you bucket by the raw X-API-Key header,
+    # an attacker sends a new random key with each request and never hits the limit.
     api_key = request.headers.get("X-API-Key")
     client_id = await lookup_client_id(api_key) if api_key else None   # None if unknown
     bucket = f"key:{client_id}" if client_id else f"ip:{request.client.host}"
 
     if not await is_allowed(request.app.state.redis, bucket, rate=10, capacity=100):
-        # Middleware runs outside FastAPI's exception handlers:
-        # raising HTTPException here becomes a 500. Return the response directly.
+        # Middleware runs outside FastAPI's exception handlers, so raising
+        # HTTPException here would become a 500. Return the response directly.
         return JSONResponse(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             content={"detail": "Rate limit exceeded"},
-            headers={"Retry-After": "1", "X-RateLimit-Limit": "100",
-                     "X-RateLimit-Remaining": "0"},
+            headers={"Retry-After": "1"},
         )
     return await call_next(request)
 ```
 
-If the client IP comes from behind a load balancer, `request.client.host` is the proxy's IP unless you configure trusted-proxy handling (`--forwarded-allow-ips`).
+Behind a load balancer, `request.client.host` is the proxy's address unless the server trusts the proxy's `X-Forwarded-For` (Uvicorn's `--proxy-headers` with `--forwarded-allow-ips`). Trust it only from your own proxies, or every client can claim any IP.
 
----
+## 5. REST and gRPC
 
-## Section 5 — REST vs gRPC
+### When gRPC is the better fit
 
-### When gRPC Wins
+Advantages of gRPC:
 
-```
-gRPC advantages:
-  ✅ Protobuf: binary encoding, typically several times smaller than JSON and
-     cheaper to parse (exact ratio depends on the message — measure)
-  ✅ Strongly typed: schema is the contract — breaking changes caught at compile time
-  ✅ Streaming: unary, server-streaming, client-streaming, bidirectional
-  ✅ HTTP/2 multiplexing: many RPCs over one connection
-  ✅ Code generation: clients in 10+ languages from one .proto file
+- Protobuf's binary encoding is usually several times smaller than JSON and cheaper to parse. The exact ratio depends on the message, so measure it.
+- The `.proto` file is the contract, and clients in a dozen languages are generated from it. Generated code catches type errors at compile time. It does not catch wire-breaking changes such as reusing a field number; run a checker like `buf breaking` in CI for that.
+- It supports four call types: unary, server streaming, client streaming and bidirectional streaming.
+- Deadlines and cancellation travel with the call to every downstream service.
+- Many calls share one HTTP/2 connection.
 
-gRPC disadvantages:
-  ❌ Not human-readable (binary) — harder to debug with curl/browser
-  ❌ Requires HTTP/2 (harder to use with some load balancers, proxies)
-  ❌ Steeper learning curve than REST
+Disadvantages:
 
-Choose gRPC for:
-  - Internal microservice-to-microservice communication
-  - High-throughput services where JSON overhead matters
-  - Streaming data (real-time price feeds, log streaming)
-  - Polyglot systems (many languages need the same API)
+- The binary format is hard to read with curl or a browser (use `grpcurl`).
+- It needs HTTP/2 end to end. Browsers cannot call it directly; gRPC-Web goes through a proxy.
+- One long-lived HTTP/2 connection defeats a layer-4 load balancer: every call goes to the same backend. Balance per request with an L7 proxy (Envoy) or on the client side.
 
-Choose REST for:
-  - Public APIs (browser, mobile, 3rd party)
-  - Simple CRUD where HTTP semantics are a good fit
-  - When debuggability and human readability matter
-  - Teams unfamiliar with protobuf
-```
+Choose gRPC for calls between internal services, high-throughput paths where JSON costs show up in profiles, streaming (price feeds, logs), and systems written in several languages that share one API.
+
+Choose REST for public APIs used by browsers, mobile apps and third parties, simple CRUD that maps well onto HTTP, and cases where easy debugging and HTTP caching matter.
 
 ### gRPC in Python
 
 ```protobuf
-// 1. Define the contract in a .proto file — signals.proto
+// 1. The contract: signals.proto
 syntax = "proto3";
 
 service SignalService {
@@ -504,20 +478,31 @@ message SignalResponse {
     repeated double values = 2;
     string computed_at = 3;
 }
+
+message PriceStreamRequest {
+    string symbol = 1;
+}
+
+message PriceUpdate {
+    string symbol = 1;
+    double price = 2;
+}
 ```
 
 ```bash
-# 2. Generate Python code
+# 2. Generate the Python modules signals_pb2.py and signals_pb2_grpc.py
 python -m grpc_tools.protoc -I. --python_out=. --grpc_python_out=. signals.proto
 ```
 
 ```python
-# sketch — 3. Server implementation (top-level await: run inside an async main)
+# sketch: compute_signal and subscribe_to_prices stand for your own code
+# 3. Server
+import asyncio
 from datetime import datetime, timezone
+
 import grpc
 import signals_pb2
 import signals_pb2_grpc
-from concurrent import futures
 
 class SignalServicer(signals_pb2_grpc.SignalServiceServicer):
     async def GetSignal(self, request, context):
@@ -529,51 +514,57 @@ class SignalServicer(signals_pb2_grpc.SignalServiceServicer):
         )
 
     async def StreamPrices(self, request, context):
-        """Server-side streaming: send prices as they arrive."""
+        """Server streaming: send each price as it arrives."""
+        # If the client disconnects or its deadline passes, grpc.aio cancels
+        # this coroutine, so the loop ends with CancelledError.
         async for price in subscribe_to_prices(request.symbol):
             yield signals_pb2.PriceUpdate(symbol=request.symbol, price=price)
-            if context.cancelled():  # client disconnected
-                break
 
-server = grpc.aio.server()
-signals_pb2_grpc.add_SignalServiceServicer_to_server(SignalServicer(), server)
-server.add_insecure_port("[::]:50051")
-await server.start()
+    # BatchCompute is not implemented, so callers get status UNIMPLEMENTED.
+
+async def serve() -> None:
+    server = grpc.aio.server()
+    signals_pb2_grpc.add_SignalServiceServicer_to_server(SignalServicer(), server)
+    server.add_insecure_port("[::]:50051")   # use add_secure_port with TLS credentials in production
+    await server.start()
+    await server.wait_for_termination()
 
 # 4. Client
-async with grpc.aio.insecure_channel("localhost:50051") as channel:
-    stub = signals_pb2_grpc.SignalServiceStub(channel)
-    response = await stub.GetSignal(signals_pb2.SignalRequest(
-        symbol="AAPL", from_date="2024-01-01", to_date="2024-12-31"
-    ))
-    print(response.values[:5])
+async def main() -> None:
+    async with grpc.aio.insecure_channel("localhost:50051") as channel:
+        stub = signals_pb2_grpc.SignalServiceStub(channel)
+        response = await stub.GetSignal(
+            signals_pb2.SignalRequest(symbol="AAPL", from_date="2024-01-01", to_date="2024-12-31"),
+            timeout=2.0,   # the deadline; always set one
+        )
+        print(response.values[:5])
 
-# Streaming client
-async for update in stub.StreamPrices(signals_pb2.PriceStreamRequest(symbol="AAPL")):
-    print(update.price)
+        # Streaming call: still inside the `async with`, so the channel is open
+        async for update in stub.StreamPrices(signals_pb2.PriceStreamRequest(symbol="AAPL")):
+            print(update.price)
+
+if __name__ == "__main__":
+    asyncio.run(serve())
 ```
 
----
+## 6. Webhooks
 
-## Section 6 — Webhooks
+### Designing a webhook system
 
-### Design a Webhook System
+Your service notifies a client's server when something happens (an order completed, a signal computed, a job finished). You call them, so they do not have to poll you.
 
-```
-Problem: your service needs to notify external clients when events happen
-         (order completed, signal computed, job finished)
-         Push model: you call them, not they call you
+The pieces are:
 
-Components:
-  1. Webhook registration: client registers URL + events they want
-  2. Event publishing: your service fires events internally
-  3. Webhook dispatcher: picks up events, calls client URLs
-  4. Retry + dead-letter: handles delivery failures
-  5. Signature verification: proves the webhook came from you
-```
+1. Registration: the client registers a URL and the events it wants.
+2. Publishing: your service records events internally, for example in an outbox table written in the same transaction as the change.
+3. A dispatcher that picks up events and calls the client URLs.
+4. Retries with backoff, and a dead-letter store for deliveries that keep failing.
+5. A signature that lets the receiver prove the request came from you.
+
+The URL is user input that your servers will fetch, which makes it an SSRF risk. Validate it and send deliveries through an egress proxy, as described in [Part 3](../03-secure-communication/README.md#api7-server-side-request-forgery-ssrf).
 
 ```python
-# Webhook dispatcher with retries + signature
+# Webhook dispatcher with retries and a signature
 import hashlib
 import hmac
 import json
@@ -591,12 +582,20 @@ def _retryable(exc: BaseException) -> bool:
     return isinstance(exc, httpx.TransportError)
 
 
+def sign(secret: str, timestamp: str, payload: bytes) -> str:
+    """HMAC-SHA256 over "<timestamp>.<body>", the scheme Stripe uses."""
+    message = timestamp.encode() + b"." + payload
+    return hmac.new(secret.encode(), message, hashlib.sha256).hexdigest()
+
+
 class WebhookDispatcher:
+    def __init__(self, client: httpx.AsyncClient):
+        self._client = client     # one shared client, so connections are pooled
 
     async def deliver(self, webhook: Webhook, event: dict) -> None:
-        # One logical delivery = one stable ID, reused by every retry, so the
-        # receiver can deduplicate. (Generating it inside the retried function
-        # would give each attempt a new ID and defeat deduplication.)
+        # One logical delivery has one stable ID, reused by every retry, so the
+        # receiver can deduplicate. An ID generated inside the retried function
+        # would change on each attempt.
         delivery_id = event["event_id"]
         await self._send(webhook, event, delivery_id)
 
@@ -604,103 +603,88 @@ class WebhookDispatcher:
         retry=retry_if_exception(_retryable),
         stop=stop_after_attempt(5),
         wait=wait_exponential(min=1, max=60),
-        reraise=True,                # surface the final error → dead-letter it
+        reraise=True,                # the final error reaches the caller, which dead-letters it
     )
     async def _send(self, webhook: Webhook, event: dict, delivery_id: str) -> None:
-        """Deliver event to webhook URL with HMAC signature."""
         payload = json.dumps(event, sort_keys=True).encode()
-        timestamp = str(int(time.time()))
+        timestamp = str(int(time.time()))      # fresh per attempt, and signed with the body
+        response = await self._client.post(
+            webhook.url,
+            content=payload,
+            timeout=10.0,
+            follow_redirects=False,
+            headers={
+                "Content-Type": "application/json",
+                "X-Webhook-Signature": f"sha256={sign(webhook.secret, timestamp, payload)}",
+                "X-Webhook-Timestamp": timestamp,
+                "X-Webhook-Event": event["type"],
+                "X-Delivery-ID": delivery_id,
+            },
+        )
+        response.raise_for_status()   # 429/5xx are retried; other 4xx fail at once
 
-        # HMAC-SHA256 signature (like Stripe/GitHub webhooks)
-        # Prevents attackers from forging fake webhooks to your clients
-        signature = hmac.new(
-            webhook.secret.encode(),
-            f"{timestamp}.{payload.decode()}".encode(),
-            hashlib.sha256,
-        ).hexdigest()
 
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            response = await client.post(
-                webhook.url,
-                content=payload,
-                headers={
-                    "Content-Type": "application/json",
-                    "X-Webhook-Signature": f"sha256={signature}",
-                    "X-Webhook-Timestamp": timestamp,
-                    "X-Webhook-Event": event["type"],
-                    "X-Delivery-ID": delivery_id,
-                },
-            )
-            response.raise_for_status()   # 429/5xx → retried; other 4xx → fail fast
-
-# Client-side signature verification (how your users verify your webhooks)
+# Receiver side: how your users check that a webhook came from you
 def verify_webhook(payload: bytes, signature: str, timestamp: str, secret: str) -> bool:
-    # Reject stale webhooks (> 5 min old) to prevent replay attacks
-    if abs(time.time() - int(timestamp)) > 300:
+    try:
+        sent_at = int(timestamp)
+    except ValueError:
         return False
-    expected = hmac.new(
-        secret.encode(),
-        f"{timestamp}.{payload.decode()}".encode(),
-        hashlib.sha256,
-    ).hexdigest()
-    # Use hmac.compare_digest (constant time) to prevent timing attacks
-    return hmac.compare_digest(f"sha256={expected}", signature)
-    # The timestamp window limits replay, but duplicates inside the window still
-    # arrive (retries!). Receivers must also dedupe on X-Delivery-ID.
+    # Reject webhooks older than 5 minutes to limit replays
+    if abs(time.time() - sent_at) > 300:
+        return False
+    expected = f"sha256={sign(secret, timestamp, payload)}"
+    # compare_digest takes the same time wherever the strings differ (no timing leak)
+    return hmac.compare_digest(expected, signature)
+    # The time window limits replays, but duplicates inside it still arrive
+    # (retries do exactly that). Receivers must also deduplicate on X-Delivery-ID.
 ```
 
----
+Verify the signature over the raw request body, before any JSON parsing. Parsing and re-serializing can change bytes and break the signature.
 
-## Section 7 — API Gateway
+## 7. API gateway
 
-```
-Responsibilities of an API Gateway:
-  ✅ Routing: /v1/* → service-v1, /v2/* → service-v2
-  ✅ Auth: validate JWT before forwarding to services
-  ✅ Rate limiting: enforce per-client limits at the edge
-  ✅ Request/response transformation: strip internal headers, add correlation IDs
-  ✅ SSL termination: handle TLS so internal services don't need to
-  ✅ Load balancing: distribute across service instances
-  ✅ Observability: log every request, emit latency metrics
+An API gateway handles the concerns every request shares:
 
-What NOT to put in an API Gateway:
-  ❌ Business logic (belongs in services)
-  ❌ Heavy computation (gateway should be thin and fast)
-  ❌ Database queries (stateless — it's a router, not a service)
+- routing (`/v1/*` to service-v1, `/v2/*` to service-v2);
+- authentication, such as validating a JWT before the request reaches a service;
+- per-client rate limits at the edge;
+- request and response changes such as stripping internal headers and adding a correlation ID;
+- TLS termination, load balancing across instances, and request logs and latency metrics.
 
-Tools: Kong, AWS API Gateway, nginx, Envoy, Traefik
+Keep business logic, heavy computation and database queries out of the gateway. It should stay a thin, fast router; once it holds domain logic, every team's release depends on it.
 
-Interview question: "What's the difference between an API gateway and a reverse proxy?"
-  → Both route traffic, but API gateway adds: auth, rate limiting, request transformation
-  → nginx is a reverse proxy; Kong (built on nginx) is an API gateway
-```
+Common choices are Kong, AWS API Gateway, nginx, Envoy and Traefik.
 
----
+A common interview question asks how an API gateway differs from a reverse proxy. Both route traffic. A gateway adds API concerns on top: authentication, rate limiting, request transformation and API keys. nginx is a reverse proxy; Kong, which is built on nginx, is an API gateway.
 
-## 🏋️ Exercises
+## Exercises
 
-### Exercise 1 — Design a Financial Signals API
-Design a REST API for serving computed alpha signals:
-- Versioning strategy (v1 → v2 migration)
-- Pagination (cursor-based, millions of records)
-- Rate limiting (different tiers: researcher vs algo trader)
-- Error response format
+### Exercise 1: design a financial signals API
 
-### Exercise 2 — Implement Token Bucket Rate Limiter
-Implement in Python + Redis (use the Lua script from Section 4).
-Test: 100 requests/sec, bucket allows 10/sec with burst of 20.
-Verify: first 20 requests pass (burst), next 80 are rate-limited.
+Design a REST API that serves computed alpha signals. Cover:
 
-### Exercise 3 — gRPC vs REST Decision
-For each service pair, decide: REST or gRPC, and explain why:
-1. Public API for external hedge fund partners consuming signals
-2. Internal service: order management → risk calculation (high freq)
-3. ML model serving: Python service → real-time scoring endpoint
-4. Admin dashboard → user management service
+- the versioning strategy and how v1 clients move to v2;
+- cursor pagination over millions of records;
+- rate limits for different tiers (researcher and algorithmic trader);
+- the error response format.
 
----
+### Exercise 2: implement the token-bucket limiter
 
-## ✅ Interview Q&A
+Implement it in Python and Redis, using the Lua script from section 4, with a rate of 10 tokens per second and a capacity of 20.
+
+Check that a burst of 100 requests sent at once lets exactly 20 through. Then check that a steady 100 requests per second for 5 seconds lets through about 20 + 10 × 5 = 70.
+
+### Exercise 3: gRPC or REST
+
+Decide for each pair and explain why:
+
+1. A public API for external hedge-fund partners who consume signals.
+2. An internal call from order management to risk calculation, at high frequency.
+3. A Python service calling a real-time model-scoring endpoint.
+4. An admin dashboard calling the user-management service.
+
+## Interview questions
 
 Answer aloud first, then open the answer.
 
@@ -714,7 +698,7 @@ Answer aloud first, then open the answer.
 2. What is the difference between 401 and 403?
    <details><summary>Answer</summary>
 
-   401 means not authenticated: credentials are missing, invalid, or expired, and the client should authenticate. 403 means authenticated but not permitted. For resources the caller should not know exist, return 404 instead.
+   401 means not authenticated: credentials are missing, invalid, or expired, and the client should authenticate (the response carries `WWW-Authenticate`). 403 means authenticated but not permitted. For resources the caller should not know exist, return 404 instead.
 
    </details>
 
@@ -728,7 +712,7 @@ Answer aloud first, then open the answer.
 4. How does a token bucket differ from a leaky bucket?
    <details><summary>Answer</summary>
 
-   A token bucket refills tokens at rate r up to capacity b, and each request spends one: bursts up to b are allowed while the average stays at r. A leaky bucket queues requests and lets them out at a constant rate (or drops the excess): output is smooth, with no bursts.
+   A token bucket refills tokens at rate r up to capacity b, and each request spends one: bursts up to b are allowed while the average stays at r. A leaky bucket queues requests and lets them out at a constant rate (or drops the excess), so the output is smooth, with no bursts.
 
    </details>
 
@@ -749,7 +733,7 @@ Answer aloud first, then open the answer.
 7. What is the purpose of an HMAC signature on a webhook?
    <details><summary>Answer</summary>
 
-   It proves the payload came from someone holding the shared secret and was not modified. Sign a timestamp together with the body, reject old timestamps to limit replay, and compare signatures in constant time. It does not stop duplicate deliveries; dedupe on the delivery id.
+   It proves the payload came from someone holding the shared secret and was not modified. Sign a timestamp together with the body, reject old timestamps to limit replay, and compare signatures in constant time. It does not stop duplicate deliveries; deduplicate on the delivery ID.
 
    </details>
 
@@ -768,17 +752,16 @@ Answer aloud first, then open the answer.
    </details>
 
 10. What should and should NOT go into an API gateway?
-   <details><summary>Answer</summary>
+    <details><summary>Answer</summary>
 
-   Should: edge concerns such as TLS termination, token validation, coarse rate limiting, routing, request-size limits, CORS, logging and metrics. Should not: business logic, per-domain data transformations, or fine-grained authorization that needs domain data. Those belong in the services; a fat gateway becomes a bottleneck and a coupling point.
+    Should: edge concerns such as TLS termination, token validation, coarse rate limiting, routing, request-size limits, CORS, logging and metrics. Should not: business logic, per-domain data transformations, or fine-grained authorization that needs domain data. Those belong in the services; a gateway full of logic becomes a bottleneck and couples every team to it.
 
-   </details>
+    </details>
 
----
+## Further reading
 
-## 🔗 Key Links
-
-- https://www.iana.org/assignments/http-status-codes/ — HTTP status codes
-- https://grpc.io/docs/languages/python/basics/ — gRPC Python guide
-- https://stripe.com/docs/webhooks — Stripe webhook reference (gold standard design)
-- https://swagger.io/specification/ — OpenAPI specification
+- [IANA HTTP status code registry](https://www.iana.org/assignments/http-status-codes/)
+- [RFC 9457: Problem Details for HTTP APIs](https://www.rfc-editor.org/rfc/rfc9457)
+- [gRPC Python basics](https://grpc.io/docs/languages/python/basics/)
+- [Stripe: webhook signatures](https://docs.stripe.com/webhooks#verify-events), a widely copied design.
+- [OpenAPI specification](https://swagger.io/specification/)

@@ -8,7 +8,7 @@
 ## In 60 seconds
 
 - **Layers:** router → service → repository → async SQLAlchemy session. Each request receives its DB session and current user through `Depends`.
-- **Auth:** Argon2 password hashing, short-lived JWT access tokens, longer-lived refresh tokens. Real rotation needs server-side token state (see [Secure Communication](../../network-security/03-secure-communication/README.md#access--refresh-token-pattern)).
+- **Auth:** Argon2 password hashing, short-lived JWT access tokens, longer-lived refresh tokens. Real rotation needs server-side token state (see [Secure Communication](../../network-security/03-secure-communication/README.md#access-and-refresh-tokens)).
 - **Tests:** async test DB, dependency overrides, and a transaction rolled back per test.
 - **Operations:** structured JSON logs, Prometheus metrics, `/health` with a DB ping, Alembic migrations, Docker, and CI.
 - **Interview use:** be ready to walk through one request end to end, and to say what you would change for multiple instances (shared rate-limit store, token revocation, migrations during deploys).
@@ -994,7 +994,7 @@ async def refresh_token(payload: dict, db: DbSession, _: RateLimited) -> TokenRe
     )
 ```
 
-> **Limitation (know this for interviews):** this endpoint *re-issues* a refresh token but does not *rotate* it. The old refresh token stays valid until it expires, and logout cannot revoke it. Real rotation needs server-side state: store one current `jti` per token family, swap it atomically on refresh, and revoke the family when an old token is reused. See [Secure Communication — Access + Refresh Token Pattern](../../network-security/03-secure-communication/README.md#access--refresh-token-pattern) and add it as a stretch goal.
+> **Limitation (know this for interviews):** this endpoint *re-issues* a refresh token but does not *rotate* it. The old refresh token stays valid until it expires, and logout cannot revoke it. Real rotation needs server-side state: store one current `jti` per token family, swap it atomically on refresh, and revoke the family when an old token is reused. See [Secure communication: access and refresh tokens](../../network-security/03-secure-communication/README.md#access-and-refresh-tokens) and add it as a stretch goal.
 
 ### `src/task_manager/routers/tasks.py`
 

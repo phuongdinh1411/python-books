@@ -62,6 +62,16 @@
         "tradermath/chapters/10-lead-swe-quant-platform/README.md",
         "tradermath/practice/README.md",
         "algomonster-quant-course/README.md",
+        "algomonster-quant-course/m01_read_hot_code/README.md",
+        "algomonster-quant-course/m02_write_safe_cpp/README.md",
+        "algomonster-quant-course/m03_data_structures/README.md",
+        "algomonster-quant-course/m04_threads/README.md",
+        "algomonster-quant-course/m05_machine/README.md",
+        "algomonster-quant-course/m06_os/README.md",
+        "algomonster-quant-course/m07_network/README.md",
+        "algomonster-quant-course/m08_debug_latency/README.md",
+        "algomonster-quant-course/m09_trading_systems/README.md",
+        "algomonster-quant-course/m10_numbers_time/README.md",
         "green-book/chapter-07-algorithms-and-numerical-methods.md",
         "core/quantt-index.md",
         "core/SOURCES.md"
@@ -101,6 +111,21 @@
         "12-production-operations/README.md",
         "mysql-vs-postgresql/README.md",
         "GITHUB_RESOURCES.md"
+      ]
+    },
+    {
+      "slug": "network-security",
+      "source": "network-security",
+      "build": "markdown",
+      "title": "Network Protocols and Secure Communication",
+      "description": "How requests cross the network and how to protect them: TCP, UDP, HTTP/2 and HTTP/3, DNS, WebSocket and SSE; REST and gRPC design, pagination, rate limiting and webhooks; TLS, mTLS, JWT, OAuth 2.0, the OWASP API Top 10 and secrets.",
+      "meta": "3 parts with exercises and interview questions",
+      "status": "live",
+      "order": [
+        "README.md",
+        "01-protocols/README.md",
+        "02-api-design/README.md",
+        "03-secure-communication/README.md"
       ]
     },
     {
