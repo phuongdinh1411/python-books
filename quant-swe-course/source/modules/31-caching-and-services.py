@@ -60,13 +60,6 @@ MODULE = {
          ["A lost event leaves a stale copy until its TTL.",
           "So keep a TTL even when you invalidate on events."]),
     ],
-    "teach_back": (
-        "A cache keeps a copy of data near the reader, which makes reads fast and takes load off the database, and every copy can be wrong or missing. "
-        "I start with cache-aside: read the cache, and on a miss read the database and fill the cache with a TTL. When the data changes, the owner publishes an "
-        "event and the cache deletes the key, and the TTL still bounds how stale a copy gets if an event is lost. When many requests miss together, only one "
-        "should refill each key. The same thinking draws service lines: each piece of data has one owning service that writes it and announces changes, and "
-        "every other service keeps a copy it can rebuild."
-    ),
     "core": [
         ("Caching strategies and their failure modes", r"""
 Cache-aside is the common default. The reader checks the cache; on a miss it reads the database, writes the value to the cache with a TTL, and

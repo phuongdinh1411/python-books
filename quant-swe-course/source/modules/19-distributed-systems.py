@@ -51,13 +51,6 @@ MODULE = {
          ["A 30-second pause looks exactly like a crash from outside.",
           "Two nodes can both believe they lead without fencing."]),
     ],
-    "teach_back": (
-        "Distributed systems keep copies of data on several machines so one failure does not stop them. The leader takes writes and sends them to "
-        "followers. If it confirms a write before any follower has it, a crash at the wrong moment loses confirmed writes: 200 ms of lag at 5,000 writes a "
-        "second is about 1,000 of them. Waiting for followers prevents that and makes every write slower. Agreement needs a majority, so three nodes survive "
-        "one failure and five survive two. The hardest part is that a slow machine looks like a dead one, so an old leader that wakes up must be stopped "
-        "from writing, which is what fencing tokens do."
-    ),
     "core": [
         ("Replication and what it promises", """
 Most databases replicate with a single leader. Clients write to the leader, and the leader sends each change to followers. With synchronous

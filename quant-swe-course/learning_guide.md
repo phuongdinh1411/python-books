@@ -10,13 +10,12 @@ Ask the recruiter which rounds the loop has, how long each one is, which languag
 
 1. Read "Picture the idea" or "The problem" and answer the first prompt in writing before you scroll. A wrong guess you wrote down teaches more than a right one you only thought.
 2. Work the small case by hand, with paper or a scratch file. Every number in a lesson has its inputs next to it, so you can check each step.
-3. At "Explain It to a Friend", write your own four or five sentences before you open the model explanation. Then compare: mark anything the model says that you left out or got wrong.
-4. Do the practice in order: follow the solved case, finish the half-solved one, solve one alone, then carry it to a new setting. Open the model answer only after you have an answer of your own.
-5. Answer the quiz and read every explanation, including the ones you got right. If you guessed, count it as wrong.
-6. Answer the "Questions an interviewer will ask" out loud, with a two-minute timer, before you open the strong answers. Record yourself once a week and listen back.
-7. Work through "Build on earlier lessons". You are not expected to remember the earlier lesson: each question names it and gives its main idea as a hint. Build your answer from the hint and the lesson you just read, write it down, then compare. Open the earlier lesson through its link only if the hint is not enough.
-8. Build the project and grade it against the rubric. Mark the lesson complete only when you meet the pass mark.
-9. Three days later, answer the "Recall without looking" prompts on paper. If you miss one, reread that section and put the prompt back in the queue for the next week.
+3. Do the practice in order: follow the solved case, finish the half-solved one, solve one alone, then carry it to a new setting. Open the model answer only after you have an answer of your own.
+4. Answer the quiz and read every explanation, including the ones you got right. If you guessed, count it as wrong.
+5. Answer the "Questions an interviewer will ask" out loud, with a two-minute timer, before you open the strong answers. Record yourself once a week and listen back.
+6. Work through "Build on earlier lessons". You are not expected to remember the earlier lesson: each question names it and gives its main idea as a hint. Build your answer from the hint and the lesson you just read, write it down, then compare. Open the earlier lesson through its link only if the hint is not enough.
+7. Build the project and grade it against the rubric. Mark the lesson complete only when you meet the pass mark.
+8. Three days later, answer the "Recall without looking" prompts on paper. If you miss one, reread that section and put the prompt back in the queue for the next week.
 
 ## What mastery looks like for one lesson
 

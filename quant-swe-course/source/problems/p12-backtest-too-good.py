@@ -65,13 +65,6 @@ A store and a join that return only what was known at each decision time are cal
 <code>available_at &lt;= decision_time</code>, and keeps every revision so a past date always gets the value known then. A simple test proves it: change every row
 after some date t, rerun, and assert that every signal up to t is identical.
 """,
-    "teach_back": (
-        "The backtest joined each day to the earnings for the quarter that had just ended, which looked right but used numbers the company published weeks later. "
-        "So on April 1 it already knew X's Q1 earnings, bought before the May 5 announcement, and earned the jump. Re-keying the join to the time each row became "
-        "available made the backtest wait until May 5, and the Sharpe ratio fell from 2.8 to about 0.5, close to live. The same check applies to any feature: ask "
-        "when each input became usable, not what date it describes. It is harder for history you buy later, where the vendor may not record when each value was "
-        "first published."
-    ),
     "diagram": {
         "alt": "A timeline: the quarter ends March 31, results are published May 5 at 07:00, stored and approved at 07:30, and the earliest honest trade is the May 5 open.",
         "figcaption": "The old join used the March 31 date and traded from April 1. The fact did not exist for the firm until 07:30 on May 5.",

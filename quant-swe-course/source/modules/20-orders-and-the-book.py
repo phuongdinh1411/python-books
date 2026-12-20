@@ -49,13 +49,6 @@ MODULE = {
          ["Orders arrive and cancel thousands of times per second in busy stocks.",
           "Some venues show only part of an order, so hidden size exists."]),
     ],
-    "teach_back": (
-        "An exchange keeps two queues for each stock. Buyers wait on one side, highest price first, and sellers wait on the other, lowest "
-        "price first. The best buy and best sell face each other with a small gap between them, called the spread, which is two cents in "
-        "our example. When you send an order that reaches across that gap, you trade at once at the price waiting there. If your order "
-        "does not reach across, it joins its queue and waits. This picture gets fuzzy when a venue hides part of an order, because then "
-        "the book you see is smaller than the book that exists."
-    ),
     "core": [
         ("Bid, ask, spread, and mid", """
 The best bid is the highest price a buyer is waiting to pay, and the best ask is the lowest price a seller is waiting to accept.

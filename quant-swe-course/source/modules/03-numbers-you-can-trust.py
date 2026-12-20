@@ -50,13 +50,6 @@ MODULE = {
          ["NumPy int64 wraps around silently past about 9.2 × 10^18.",
           "Prices that need more digits than the scale lose precision."]),
     ],
-    "teach_back": (
-        "Computers store ordinary decimals as binary fractions, and most decimal numbers, like 0.1, have no exact binary form. So sums drift "
-        "by tiny amounts and equality checks fail. For money, you avoid floats: you count in the smallest unit, such as cents or ticks, using "
-        "integers, and you keep a scale that says how many decimal places the unit stands for. Ten fills of ten cents then add up to exactly 100 "
-        "cents. Floats are still fine for statistics like volatility, where a tiny error does not matter. The integer method stops working when "
-        "a number gets bigger than the integer type can hold, which NumPy will not warn you about."
-    ),
     "core": [
         ("Why floats drift", """
 A Python float is a 64-bit binary number with about 15 to 16 significant decimal digits. It stores 0.5 exactly, because one half is a power of

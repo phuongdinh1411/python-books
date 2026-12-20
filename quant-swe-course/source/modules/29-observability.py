@@ -50,13 +50,6 @@ MODULE = {
          ["Each label combination becomes its own stored time series.",
           "Put high-cardinality detail in logs and traces instead."]),
     ],
-    "teach_back": (
-        "When something gets slow, the question is where the time went, and you can only answer it if the system recorded it. Metrics are cheap counts and timings "
-        "for all traffic, so they tell you that p99 jumped and when. Traces follow single requests through every service, so they tell you which call took the "
-        "time. Structured logs carry the details, and a shared request id links all three. I set an SLO on what users feel, such as 99.9% of requests under 300 ms, "
-        "and alert when the error budget burns fast. After an incident, I write a blameless review that finds why the system allowed the failure and adds a fix "
-        "with an owner."
-    ),
     "core": [
         ("Metrics, logs, and traces", r"""
 Three kinds of telemetry answer different questions, and you need all three.

@@ -63,13 +63,6 @@ The second decision is what to do when the central store cannot be reached. Reje
 is fail open. For an order gateway, fail closed is usually right, because a broken strategy sending unlimited orders is worse than a short pause, while a read-only
 data API might fail open. Write the choice down in the limiter's interface, so nobody discovers it during an outage.
 """,
-    "teach_back": (
-        "Eight processes each allowing 100 orders a second together allowed 800, because nobody counted the total. To share one limit you either split it into fixed "
-        "shares, which wastes capacity when traffic is uneven, or keep the count in one place. A central count checked on every order is exact and adds a round trip "
-        "to each one. Borrowing tokens in batches of 20 from the central store makes the round trip rare and bounds the error at 160 orders. When the store is down, "
-        "an order gateway should reject orders rather than allow them, because unlimited orders are the danger the limit exists for. Batching only works if the "
-        "processes return or expire unused tokens, or a crashed process strands its batch."
-    ),
     "diagram": {
         "alt": "Eight gateway processes borrow batches of 20 tokens from one central store per strategy, and the strategy's orders are spread across the processes.",
         "figcaption": "Each process spends borrowed tokens locally and asks the central store for more every 20 orders, so the shared limit holds within a known margin.",

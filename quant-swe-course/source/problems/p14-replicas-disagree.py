@@ -63,12 +63,6 @@ The increasing lease number that the store checks is a fencing token. The lock s
 write whose token is lower than the highest it has seen, so an old leader is fenced off the moment the new one writes. Consensus systems such as etcd and ZooKeeper
 provide such numbers, and the guard only works if every write path checks them.
 """,
-    "teach_back": (
-        "Node A was cut off from the lock service, so it never heard that its lease expired, and it kept accepting writes while B, the new holder, did too. A lock "
-        "with a timeout cannot stop that, because a cut-off or paused node does not know time has run out. The fix is to number every lease, 33 for A and 34 for B, "
-        "send the number with every write, and have the store reject any write with a number lower than the highest it has seen. A's late write with 33 then bounces "
-        "off. The guard only works if every place that writes checks the number; one unchecked write path brings the problem back."
-    ),
     "diagram": {
         "alt": "A sequence: node A writes with lease 33; the network cuts A off; node B gets lease 34 and writes; A's later write with 33 is rejected by the store.",
         "figcaption": "The store remembers the highest lease number it has accepted, so a write from the old leader is refused once the new leader has written.",

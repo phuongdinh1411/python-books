@@ -62,13 +62,6 @@ The load test's blind spot has a name too: coordinated omission. A test that wai
 system stalls, so it under-counts the requests a stall would have delayed. Fix it by sending on a fixed schedule, say one order every 25 µs, and measuring each
 from when it should have been sent.
 """,
-    "teach_back": (
-        "The dashboard showed a mean of about 24 microseconds, a number no real order had: almost all took 12 and a few took 2,500. Sorting the samples showed p99 at "
-        "12 and p99.9 at 2.5 ms, which matched the traders' complaint. Splitting by time put the slow orders at the open, and the logs tied them to disk writes on "
-        "the gateway's thread. Moving logging to a separate thread brought p99.9 to about 30 microseconds. The load test had missed it because it waited for each "
-        "order before sending the next, so it sent almost nothing during a stall. A high percentile needs enough samples to mean anything; p99.9 from 300 samples "
-        "is just the slowest one."
-    ),
     "diagram": {
         "alt": "A table of the gateway's latency before and after moving logging off the hot thread: mean, p50, p99, and p99.9.",
         "figcaption": "The fix barely changes p50 or p99, and cuts p99.9 from 2.5 ms to 30 µs. Only the tail showed the problem, and only the tail shows the fix.",

@@ -50,13 +50,6 @@ MODULE = {
          ["Clock reads, random numbers, and thread timing all leak in.",
           "Iterating an unordered set can differ between runs too."]),
     ],
-    "teach_back": (
-        "Instead of copying state between machines, you number every command and write it to a log, and every engine builds its state only by applying "
-        "that log in order. Two engines with the same log prefix then have the same state, so a backup can take over, and an engineer can replay last "
-        "Tuesday's log to reproduce a bug. Snapshots save state with the sequence number it covers, so recovery replays only the tail: 3 million events at "
-        "2 million a second is 1.5 seconds. The whole scheme breaks the moment an engine reads something that is not in the log, such as the clock or a "
-        "random number, because then two replays can disagree."
-    ),
     "core": [
         ("The sequencer and the log", """
 A sequencer takes commands from every gateway and stamps each with the next sequence number and a timestamp, giving one total order. It writes them to a

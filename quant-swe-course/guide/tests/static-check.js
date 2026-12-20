@@ -214,7 +214,6 @@ for (const item of ready) {
         if (n < 5 || n > 16) fail(`${id}: card bullet has ${n} words: ${text(b)}`);
       }
     }
-    if (!html.includes('Explain It to a Friend')) fail(`${id}: missing teach-back`);
   }
 
   // problem-first gates
@@ -251,8 +250,7 @@ for (const item of ready) {
     if (proseWords(answer) < 30) fail(`${id}: interview answer under 30 words: ${text(q).slice(0, 60)}`);
   }
 
-  // retrieval: the learner explains first, recalls later, and mixes lessons
-  if (!html.includes('data-prompt="teach-back"')) fail(`${id}: teach-back must ask the learner to explain before showing the model`);
+  // retrieval: the learner recalls later and builds on earlier lessons
   const recallItems = ((html.match(/<ul data-recall>([\s\S]*?)<\/ul>/) || [])[1] || '').match(/<li>/g) || [];
   if (recallItems.length < 3) fail(`${id}: needs at least 3 recall prompts, found ${recallItems.length}`);
   const moduleIdx = modules.findIndex((m) => m.id === id);

@@ -49,13 +49,6 @@ MODULE = {
          ["A Python int costs 28 bytes plus an 8-byte pointer in a list.",
           "Two O(n) structures can differ tenfold in real speed."]),
     ],
-    "teach_back": (
-        "Python's containers each make a few operations cheap. A list appends and indexes fast but removes from the front slowly, because it "
-        "shifts everything. A deque adds and removes at both ends in one step. A dict or set finds a key in one step on average. A heap hands "
-        "you the smallest item at once and adds or removes in a few steps. So you look at what your code does most, multiply by how often, and "
-        "pick the structure that makes that cheap. Dropping the oldest of 100,000 ticks is 99,999 moves with a list and one with a deque. The "
-        "table stops being enough when memory or constant factors dominate, and then you measure."
-    ),
     "core": [
         ("Lists and deques: order and the front of the line", """
 A Python list is an array of pointers. Appending at the end is amortized O(1): when the array fills, Python allocates a bigger one and copies,

@@ -67,12 +67,6 @@ The structure you created is a B-tree index: a sorted tree whose nodes each hold
 Column order matters. An index on <code>(desk, trade_time DESC)</code> keeps each desk's trades together, newest first, which is exactly what this query asks for.
 An index on <code>trade_time</code> alone would let the database walk trades newest first, but it would have to skip every non-FX trade on the way.
 """,
-    "teach_back": (
-        "The dashboard got slower every month because the database read the whole trades table each time, kept the FX rows, and sorted them, just to show 100. "
-        "More rows each month meant more work, about 0.04 seconds per million rows. Asking the database for its plan showed the full scan and the big sort. An "
-        "index sorted by desk and then time lets it jump to FX and read the newest 100 directly, so the query takes milliseconds and stays that way as the table "
-        "grows. The fix has a cost: every new trade must also be added to the index, which matters for tables with very heavy writes."
-    ),
     "diagram": {
         "alt": "Query time against table size: a rising line for the full scan, reaching 2.4 seconds at 60 million rows, and a flat line near 2 milliseconds with the index.",
         "figcaption": "Without a matching index, time grows with the table. With an index on desk and time, the query reads the same 100 rows whatever the table holds.",

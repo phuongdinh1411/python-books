@@ -49,13 +49,6 @@ MODULE = {
          ["Dropping a column destroys data the old code still reads.",
           "So schema changes go in expand and contract steps."]),
     ],
-    "teach_back": (
-        "Shipping safely means the same commit always builds the same thing and every change passes gates before users see it. I pin every dependency in a lock "
-        "file and build an image from it, so production runs what CI tested. CI runs fast checks first, linting and mypy, then tests, then builds the image. A "
-        "deploy goes to a small share of traffic first and moves on only if errors and latency match the old version. The database is the hard part, since you "
-        "cannot roll back a dropped column, so I change schemas in steps that old and new code can both run against. AI coding agents fit inside the same gates: "
-        "their code is reviewed and tested like anyone's."
-    ),
     "core": [
         ("Builds that repeat: packaging and lock files", r"""
 A Python project declares its direct dependencies in <code>pyproject.toml</code>, with ranges such as <code>pyarrow>=14</code>. Ranges are right for a

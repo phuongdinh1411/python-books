@@ -53,13 +53,6 @@ MODULE = {
          ["Every insert must also update every index on the table.",
           "Stale statistics can make the planner choose a scan by mistake."]),
     ],
-    "teach_back": (
-        "A database stores rows and lets you ask for them in SQL, and it decides how to fetch them with a query plan. With the right index, it jumps "
-        "straight to matching rows, reading three or four pages even in a table of 100 million rows. Without one, or with a filter like date(event_time) "
-        "that hides the column from the index, it reads every row, and the query slows down as the table grows. Transactions bundle changes so they "
-        "happen together, and unique constraints make the database itself refuse duplicates. Indexes are not free, though: every insert pays to update them, "
-        "so a write-heavy table with ten indexes can become slow to load."
-    ),
     "core": [
         ("SQL that returns the right rows", """
 A join on a key that is not unique multiplies rows. Join 1,000 fills to a prices table that holds two rows per stock per day, one raw and one

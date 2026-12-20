@@ -53,13 +53,6 @@ MODULE = {
          ["Late, duplicated, or corrected data breaks each stage differently.",
           "Live trading adds costs and delays that a simple backtest ignores."]),
     ],
-    "teach_back": (
-        "A quant firm is a factory that turns data into positions. Vendors send prices and company facts, engineers store them with "
-        "the time they arrived, researchers write formulas that rank stocks, a simulator replays those formulas over years of history, "
-        "and the best ones feed a portfolio that sends orders. A formula that buys stocks after a five-day fall needs five days of clean, "
-        "on-time closing prices for every stock it ranks. The picture breaks when data shows up late or gets corrected, because then the "
-        "history the simulator replays is not the history anyone saw at the time."
-    ),
     "core": [
         ("An alpha is a formula over data fields", """
 On WorldQuant's public BRAIN platform, a researcher writes an alpha as one expression, such as <code>rank(-ts_delta(close, 5))</code>.

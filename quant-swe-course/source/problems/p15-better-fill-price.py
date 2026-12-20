@@ -66,12 +66,6 @@ When two resting orders share a price, the one placed earlier fills first. Toget
 price-time priority, and nearly every stock exchange uses it. So if a second seller had also offered 50 shares at $100.50, placed at
 9:31:30, they would wait behind the 9:31:02 seller until those 200 shares were gone.
 """,
-    "teach_back": (
-        "When you send a buy with a limit, the exchange walks up the list of resting sell orders from the cheapest, and you pay each "
-        "seller's own price until your shares are filled or the next price is above your limit. So a $101 limit can fill at $100.50. "
-        "The limit protects you from paying too much; it does not set what you pay. This stops being true for a market order, which "
-        "has no limit and keeps walking up the list however high the prices go."
-    ),
     "diagram": {
         "alt": "A table of three resting sell levels and how many shares the 300-share buy takes from each.",
         "figcaption": "The buy takes the cheapest level first, then the next, and stops once it has 300 shares. The $101.00 level never trades.",

@@ -70,12 +70,6 @@ random inputs and the shrinking, so a failure arrives already reduced to its sma
 The ticket's examples missed the bug because none of them had a pair whose difference was exactly k. Boundaries like "at most" versus "less than" are where
 off-by-one errors live, and a random generator over small values hits them constantly, while people writing examples by hand tend to pick comfortable numbers.
 """,
-    "teach_back": (
-        "To check a fast function I write the slowest, most obvious version I can, such as checking every pair with two loops, because I can trust it by reading "
-        "it. Then I run both on thousands of small random inputs and stop at the first disagreement. Here that found [2, 5] with k = 3: the obvious version counts "
-        "the pair and the fast one does not, because it used >= where it needed >. Shrinking the failing input to two numbers made the bug obvious. The method "
-        "misses bugs where both versions misread the spec the same way, so I still keep a few examples written straight from the ticket."
-    ),
     "diagram": {
         "alt": "Pipeline: random lists, the obvious nested-loop count, the fast two-pointer count, and the first mismatch shrunk to [2, 5] with k = 3.",
         "figcaption": "Random inputs go to both versions. The first mismatch is shrunk to two numbers, which points straight at a >= that should be >.",

@@ -62,13 +62,6 @@ The way the exchange sends to everyone at once is multicast: one UDP packet sent
 fair, since every firm gets the same packet at the same moment, and it has no retries, which is exactly why the sequence numbers exist. Many exchanges also send
 the same feed twice over two separate network paths, and handlers take whichever copy of each number arrives first.
 """,
-    "teach_back": (
-        "The exchange broadcasts numbered messages with no retries, so a few arrive out of order and some never arrive. A handler that applies messages as they come "
-        "drifts away from the exchange's book without knowing it. Instead, I keep the next number I expect, hold any message that arrives early, apply messages "
-        "strictly in order, and ignore numbers I have already seen. If a missing number does not show up within a few milliseconds, or the held messages pass a "
-        "limit such as 1,000, I ask for a resend and mark the book stale. The approach depends on the source numbering every message; data without numbers needs "
-        "another way to detect loss."
-    ),
     "diagram": {
         "alt": "A sequence: the exchange sends 101 to 107; the handler holds 104 until 103 arrives, holds 106 and 107 while 105 is missing, and requests 105 from recovery.",
         "figcaption": "The handler applies messages only in order, holds early ones, and asks the recovery service for the one that never came.",

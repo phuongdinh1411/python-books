@@ -61,12 +61,6 @@ Rebuilding exactly the same state and outputs by applying the same inputs in the
 and also what lets an engineer load last Tuesday's log on a laptop and step to the exact moment of a disputed fill. It breaks the moment an engine reads a clock,
 a random number, or an unordered set that is not part of the log.
 """,
-    "teach_back": (
-        "Copying the primary's books to the backup every 100 ms loses whatever happened since the last copy, about 3,200 confirmed orders here. Instead, one component "
-        "numbers every order and stores it on two machines before the client hears it was accepted, and both engines build their books by applying those numbered "
-        "orders in order. The backup is then exactly behind the log, and on takeover it applies the few entries it has not yet read. The engines must use only what "
-        "is in the log, including the time, or they drift apart. The cost is a little latency, the time to store each order twice before confirming it."
-    ),
     "diagram": {
         "alt": "Gateways send orders to a numbering component, which stores each one on two log machines; the primary and backup engines both read the log.",
         "figcaption": "Each order is numbered once and stored twice before it is confirmed. Both engines apply the same log, so either holds the true books.",

@@ -57,13 +57,6 @@ MODULE = {
          ["A container's memory limit can be far below the host's RAM.",
           "Libraries that read host memory size choose the wrong defaults."]),
     ],
-    "teach_back": (
-        "Every program runs as a process, which gets its own memory, its own table of open files and sockets, and a share of CPU. Threads inside "
-        "one process share all of that. The kernel can interrupt a process with a signal: SIGTERM asks it to stop and can be handled, while SIGKILL "
-        "stops it at once with no cleanup. So exit code 137, which is 128 plus signal 9, means something killed the process from outside, often the "
-        "memory limit. Open files are numbered from a fixed budget, typically 1,024, and a leak of one socket per request uses it up in under a "
-        "minute at 20 requests a second. Containers complicate this, because their limits are smaller than the machine they run on."
-    ),
     "core": [
         ("Processes, threads, and context switches", """
 A process has its own virtual address space, its own file descriptor table, and its own user and permissions. Threads inside a process share the

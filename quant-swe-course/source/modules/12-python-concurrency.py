@@ -49,13 +49,6 @@ MODULE = {
          ["Python 3.13 and later offer optional builds without the GIL.",
           "Libraries with their own thread pools can oversubscribe the CPU."]),
     ],
-    "teach_back": (
-        "On the normal CPython build, one lock lets only one thread run Python code at a time. So threads speed up work that waits, like network "
-        "calls, and work in C libraries that release the lock, but not pure-Python number crunching. For many waits, asyncio does the same job with "
-        "less overhead; for Python CPU work, you need processes. A job with 100 downloads of 200 ms each drops from 20 seconds to about one with 20 at "
-        "a time, while its pure-Python checksums do not speed up at all with threads. Every concurrent design also needs limits: how many calls at once, "
-        "and how much work may wait. This picture changes on the free-threaded Python builds, where threads can run Python code in parallel."
-    ),
     "core": [
         ("The GIL: what it stops and what it does not", """
 The global interpreter lock in the default CPython build lets only one thread execute Python bytecode at a time. A thread releases it while it waits

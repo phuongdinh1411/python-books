@@ -69,12 +69,6 @@ Two rules come with it. Sort by stock and date first, because pct_change, shift,
 grouping on purpose: time-series features such as returns and moving averages group by stock, while cross-sectional features, such as ranking all stocks on
 one day, group by date.
 """,
-    "teach_back": (
-        "A long table puts many stocks one after another, and operations like pct_change just look at the row above. At the border between two stocks, the row "
-        "above belongs to a different company, so B's first return compared A's price with B's: -50%. The fix is to compute returns inside each "
-        "stock, which a loop does slowly and groupby does quickly, and to sort by stock and date first. Any calculation that uses neighbouring rows has this "
-        "risk. A per-stock grouping is wrong, though, when the feature compares stocks on the same day, which needs a grouping by date instead."
-    ),
     "diagram": {
         "alt": "A table of four rows showing each row's close, the return pct_change computes without grouping, and the correct per-stock return.",
         "figcaption": "Only one row differs: B on day 1, where the ungrouped calculation divides by A's close. Every stock border in a long table has one such row.",

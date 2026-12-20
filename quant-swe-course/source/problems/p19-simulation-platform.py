@@ -66,13 +66,6 @@ The number that makes publication safe when an attempt runs twice is a fencing t
 <code>UPDATE results SET ... WHERE job_id = ? AND current_attempt = ?</code>, so a slow attempt that wakes up after its replacement finished cannot overwrite the
 result. The same idea guards cancellation: a cancelled job's late attempt finds its publish rejected.
 """,
-    "teach_back": (
-        "I start with what must never go wrong, reproducible results stored once, and with numbers. 100,000 simulations a day peak at about 4 a second; at 2 minutes "
-        "each that is about 500 cores busy, and at 1.8 GB each the platform would read 7.6 GB a second from storage. That last number makes a cache of shared data "
-        "snapshots on each machine the heart of the design. Around it: an API that pins every simulation to a snapshot id, a job table with attempts, a fair-share "
-        "scheduler, and publishing guarded by the attempt number. The design rests on most simulations reading the same few snapshots; if every researcher used "
-        "their own private data, the cache would help much less."
-    ),
     "diagram": {
         "alt": "Researchers call an API that writes jobs to a job table; a fair-share scheduler places them on workers with a local snapshot cache; workers publish results with an attempt check.",
         "figcaption": "Every simulation is pinned to a snapshot id, scheduled fairly, run near cached data, and published once with an attempt check.",

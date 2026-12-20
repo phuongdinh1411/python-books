@@ -185,7 +185,6 @@ def render_module(meta: dict, track: dict, m: dict) -> str:
 <section class="first-principles-path" id="s-scratch">
   <h2>Figure it out from scratch</h2>
   <div class="first-principles-grid">{cards}</div>
-  {teach_back_html("module", m["teach_back"])}
 </section>
 <section class="core-ideas" id="s-core">
   <h2>Core ideas</h2>
@@ -256,21 +255,6 @@ def prompt_html(kind: str, p: dict, button: str = "Compare with an expert answer
     )
 
 
-TEACH_BACK_PROMPT = {
-    "module": ("Close the lesson and explain this idea to a friend who has not read it, in four or five sentences of your own. "
-               "Use one number from the cards above, and say where the idea stops working."),
-    "problem": ("Explain to a friend what went wrong in this problem and how you would fix it, in four or five sentences of your own. "
-                "Use one number from the scenario, and name the case your fix does not cover."),
-}
-
-
-def teach_back_html(kind: str, text: str) -> str:
-    """The learner explains first; the model explanation opens only after they write."""
-    prompt = {"prompt": TEACH_BACK_PROMPT[kind], "feedback": text}
-    return (f'<div class="teach-back"><h3>Explain It to a Friend</h3>'
-            f'{prompt_html("teach-back", prompt, "Compare with a model explanation")}</div>')
-
-
 def recall_html(items: list[str]) -> str:
     if not items:
         return ""
@@ -332,7 +316,6 @@ def render_problem(meta: dict, track: dict, p: dict) -> str:
 <section class="expert-name" id="s-name">
   <h2>The name for it</h2>
   {paras(p["expert_name"])}
-  {teach_back_html("problem", p["teach_back"])}
   {deeper_html(p.get("deeper", []))}
 </section>
 <section class="lesson-diagram" id="s-picture" data-lesson-diagram>

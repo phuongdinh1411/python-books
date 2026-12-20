@@ -52,13 +52,6 @@ MODULE = {
          ["Two machines can differ by milliseconds even with time sync.",
           "Without a publication time, you must record receipt time yourself."]),
     ],
-    "teach_back": (
-        "Every piece of market data has more than one time attached. There is when it happened at the exchange, when the vendor sent it, "
-        "when we received it, and when we checked it and let people use it. A closing price stamped 16:00 might only be usable at 16:20. "
-        "Research has to filter on the usable time, because a simulation pretends to be a person making a decision at a moment, and that "
-        "person could only see what had arrived. The model gets harder for sources that never tell you when they published, because then "
-        "your own receipt time is the best evidence you have."
-    ),
     "core": [
         ("Four timestamps, four questions", """
 Event time answers "when did this happen in the market?" For a trade it is the exchange's match time, often to the microsecond.

@@ -65,12 +65,6 @@ The rule that a speedup of one part is limited by that part's share of the total
 times faster, the whole job speeds up by 1 / ((1 - p) + p / s). For the math, p = 0.1 and s = 10 give 1 / (0.9 + 0.01) = 1.10, a 10% gain. For the fetch,
 p = 0.8 and s = 100 give 1 / (0.2 + 0.008) = 4.8 times.
 """,
-    "teach_back": (
-        "Before making a slow job faster, I time each stage on real input. In this report, fetching market data one position at a time took 72 of the 90 "
-        "minutes, while the math everyone wanted to rewrite took 9. Speeding up a part can only save the time that part takes, so a perfect math rewrite saves "
-        "at most 9 minutes, while batching the fetch saves about 71. I pick the change with the biggest predicted saving, make only that one, and measure again. "
-        "The approach can mislead when the slow stage only shows up under production load, such as a database that is fast at night and slow at the open."
-    ),
     "diagram": {
         "alt": "A bar for the 90-minute report: load 3 minutes, fetch 72 minutes, compute 9 minutes, write 6 minutes.",
         "figcaption": "Fetching market data one call at a time is 80% of the job. The math the team wanted to rewrite is 10%.",

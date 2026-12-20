@@ -50,13 +50,6 @@ MODULE = {
          ["If both read the spec wrongly, they agree and both are wrong.",
           "So also keep a few hand-written cases taken from the spec."]),
     ],
-    "teach_back": (
-        "When I write a fast function, I also write the slowest, most obvious version I can, like calling max on every window. Then I throw "
-        "thousands of random inputs at both, with ties, empty lists, and negative numbers, and stop at the first one where they disagree. That "
-        "input is usually tiny, such as [3, 3, 1] with a window of 2, and it shows the bug at once. I pass clocks and random generators in as "
-        "arguments so every run is repeatable. The method misses bugs where the slow version got the spec wrong too, which is why I still keep "
-        "a few cases taken straight from the spec."
-    ),
     "core": [
         ("Oracles: a slow version you can trust", """
 A test oracle is anything that tells you the right answer. For most data code the best oracle is a short, slow implementation written for clarity:

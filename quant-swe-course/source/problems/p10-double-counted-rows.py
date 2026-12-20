@@ -65,13 +65,6 @@ The database rule that refuses a second row with the same key is a unique constr
 <code>INSERT ... ON CONFLICT DO NOTHING</code> so a repeat is skipped instead of failing. It belongs in the database rather than in the loader's code, because
 every program that writes to the table, including next year's backfill script, then obeys it.
 """,
-    "teach_back": (
-        "The load doubled because the first run committed all 8,000 rows and died before writing the marker showing the file was done, so the retry loaded "
-        "them again. I walk each gap between durable steps and ask what a restart from the top leaves behind. The fixes are to give each execution its real "
-        "identity, venue plus execution id, and make the database refuse duplicates, and to write the rows and the marker in one transaction. Then any number of "
-        "retries leaves exactly 8,000 rows. The one case this does not handle is a resent row with the same identity but different content, which is a conflict "
-        "to report, not a duplicate to skip."
-    ),
     "diagram": {
         "alt": "A sequence: the loader inserts 8,000 rows, the connection drops before it marks the file loaded, and the retry inserts the same rows again.",
         "figcaption": "The gap between the last insert and the marker is where the night went wrong. A unique key and one transaction close it.",

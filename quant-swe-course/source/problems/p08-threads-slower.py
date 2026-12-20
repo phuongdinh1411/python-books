@@ -61,12 +61,6 @@ and compression. That is why threads speed up downloads and some NumPy work, and
 The GIL does not make your code thread-safe: <code>counter += 1</code> can still lose updates between threads. And Python 3.13 and later offer an optional
 free-threaded build without the GIL, where threads can run Python in parallel; it is still uncommon in production, and your locks matter more there.
 """,
-    "teach_back": (
-        "On normal Python, one lock lets only one thread run Python code at a time. So eight threads doing pure-Python math take turns on one core, and the "
-        "switching makes them slightly slower than one thread, 9 seconds instead of 8. Threads do help when they mostly wait, for example on downloads. For "
-        "Python math you use processes, which each have their own interpreter and lock, about 1.3 seconds here, or you move the loops into NumPy, about 0.4 "
-        "seconds on one thread. This changes on the newer free-threaded Python builds, where threads can run Python code in parallel."
-    ),
     "diagram": {
         "alt": "A table comparing the pricing job's time on one thread, eight threads, eight processes, and NumPy vectorized code.",
         "figcaption": "Threads leave the Python loop on one lock, so they do not help. Processes spread it over eight cores. NumPy moves the loop into compiled code.",

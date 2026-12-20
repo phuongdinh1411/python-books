@@ -68,12 +68,6 @@ the response it relies on, such as "a snapshot has <code>as_of</code>, a string 
 Pact store the contracts and check them on every provider build. A schema diff in CI, with <code>oasdiff</code> for OpenAPI or <code>buf breaking</code> for
 Protocol Buffers, catches the same class of change without needing each client to write a contract.
 """,
-    "teach_back": (
-        "The rename broke eleven jobs because those jobs read the old field name, and the catalog team's tests had been changed to use the new name, so they could not "
-        "notice. Tests check that your code does what you meant; they cannot check what other people assumed. The safe way is to add the new field next to the old "
-        "one, mark the old one deprecated, watch who still uses it, and remove it only at zero. To stop it happening again, compare each new schema with the released "
-        "one in CI, and for the clients that matter most, run their written expectations against every build."
-    ),
     "diagram": {
         "alt": "A sequence: the catalog team merges a rename, the CI schema check compares the new schema with the released one, finds as_of removed, and blocks the merge until the field is restored next to the new one.",
         "figcaption": "The schema check compares with what clients already have, not with what the pull request changed, so it sees the removal the tests could not.",

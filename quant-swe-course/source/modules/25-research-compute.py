@@ -60,13 +60,6 @@ MODULE = {
          ["A job needing the whole cluster can wait forever under strict fairness.",
           "Preemption wastes work unless jobs checkpoint often enough."]),
     ],
-    "teach_back": (
-        "A research cluster is shared by many people, so the scheduler makes three decisions: may this tenant start another job under its quota, which "
-        "waiting job goes next, and which machine has room. Fair share looks at each tenant's biggest share of any resource, so a tenant using 25% of the "
-        "cores and 50% of the memory counts as using 50%. Jobs run as attempts that can fail or be preempted and retried, which means two attempts can both "
-        "finish, so the result is published with a check that only the current attempt wins. Long jobs save checkpoints so a retry resumes instead of "
-        "starting over. Fairness gets hard for a job that needs the whole cluster, which may need a reserved window instead."
-    ),
     "core": [
         ("Admission, ordering, and placement", """
 Keep three decisions apart. Admission asks whether a tenant may start more work, for example "at most 20% of cores while others are waiting". Ordering

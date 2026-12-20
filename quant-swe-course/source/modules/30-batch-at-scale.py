@@ -49,13 +49,6 @@ MODULE = {
          ["A large table broadcast to every executor can crash them.",
           "Skew on both sides of a big join needs salting instead."]),
     ],
-    "teach_back": (
-        "Engines like Spark split a big table into partitions and run one task per partition on many machines. Filters and column changes run in place, but a "
-        "join or group-by must move rows so each key lands in one place, which is a shuffle. A stage finishes only when its slowest task does, so if one key "
-        "holds a third of the rows, one task does a third of the work and the job waits for it. I check the spread of task times first. If one side of the join is "
-        "small, I broadcast it and skip the shuffle; if both are big, I salt the hot key across several tasks. Around that, I model the data as facts and "
-        "dimensions and keep history with valid-from and valid-to dates."
-    ),
     "core": [
         ("Partitions, stages, and the shuffle", r"""
 A distributed engine such as Spark splits a dataset into partitions, often one per file block of about 128 MB. The driver turns your query into a

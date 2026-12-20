@@ -62,12 +62,6 @@ Reading only the requested columns works because Parquet is a columnar format: i
 column chunk and its min and max values in a footer. So the engine fetches the footer, reads four column chunks, and skips the other 26. Sorting rows by symbol
 inside each day's files would also let a one-symbol query skip most of a day using those min and max values.
 """,
-    "teach_back": (
-        "The one-day query was slow because the files were in arrival order with no date in their names, so the engine had to open all 2,400 and read a lot of each "
-        "to find one day. Putting each day in its own folder lets it open one folder, and reading only the four needed columns of a columnar file cuts that day's "
-        "1.6 GB to about 0.2 GB before compression. The arithmetic of rows, bytes, days, and columns tells you the layout before any benchmark. It does not help a "
-        "query that filters on something the layout ignores, such as one symbol across three years, which needs sorting inside the files."
-    ),
     "diagram": {
         "alt": "A table comparing three layouts by data read and files opened for the one-day, four-column query.",
         "figcaption": "The same query on the same 1.2 TB of trades reads hundreds of gigabytes, 1.6 GB, or about 60 MB, depending only on how the files are laid out.",

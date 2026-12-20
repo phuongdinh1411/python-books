@@ -52,13 +52,6 @@ MODULE = {
          ["Consistency with the codebase beats a personal preference.",
           "A clean refactor in a hotfix adds risk at the worst time."]),
     ],
-    "teach_back": (
-        "Clean code tells the reader what it promises. Names carry units, data has a shape through a dataclass, inputs get checked once at the edge, "
-        "and errors are raised with a message instead of swallowed. Reviewing someone else's code, I read the whole change, say what it is supposed "
-        "to guarantee, and rank what I find by damage: silent wrong numbers first, then security, then races and crashes, then speed, then style. "
-        "Each comment says what fails, shows the input that breaks it, and suggests the fix. A shared default dict in a VWAP helper is a blocker; a "
-        "variable named <code>s</code> is a footnote. Style rules stop helping when they fight the codebase's own conventions."
-    ),
     "core": [
         ("Code that states its contract", """
 A reader should know what a function promises before reading its body. Names do much of that work: <code>notional_usd</code>,

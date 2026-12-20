@@ -50,14 +50,6 @@ MODULE = {
          ["A missing day makes three rows span more than three days.",
           "Duplicate keys in a merge multiply rows without warning."]),
     ],
-    "teach_back": (
-        "Research tables usually stack many stocks in one long frame, so every feature has to say which group it runs in. Returns, moving "
-        "averages, and lags run inside each stock, in date order, so you sort and group by stock. Ranks and demeaning compare stocks on the "
-        "same day, so you group by date. Joins to quotes or news look only backward in time. If you skip the grouping, pandas happily "
-        "computes across the border between two stocks, and the result looks normal. For example, a missing groupby turns one stock's first "
-        "return into a jump from another stock's price. Vector code also breaks when days are missing, because a three-row window then covers "
-        "more than three days."
-    ),
     "core": [
         ("Time features: sort, then group by stock", """
 <code>shift</code>, <code>pct_change</code>, <code>diff</code>, and <code>rolling</code> all work on row order. So the first line of any

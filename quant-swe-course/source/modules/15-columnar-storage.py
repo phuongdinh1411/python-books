@@ -46,13 +46,6 @@ MODULE = {
          ["Changing one row means rewriting a compressed file.",
           "Thousands of small files make planning slower than reading."]),
     ],
-    "teach_back": (
-        "Research queries usually read a few columns across many rows, so storing each column together lets them skip the rest. Parquet does that, splits "
-        "files into row groups, and writes each column's minimum and maximum in a footer, so a reader can skip whole groups that cannot match. Partitioning "
-        "the table by date into separate folders lets a one-day query open one folder. Together, a three-column, one-day query over five years of minute "
-        "bars reads about 75 MB instead of 630 GB. The layout suits big scans and suits small, frequent updates badly, because changing one row means "
-        "rewriting a whole compressed file."
-    ),
     "core": [
         ("Row stores and column stores", """
 A row store such as PostgreSQL keeps each row's fields together on disk, which is ideal for "fetch order 12345 with all its fields" and for updating one

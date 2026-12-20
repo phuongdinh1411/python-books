@@ -65,12 +65,6 @@ Splitting a hot key by adding a random suffix is called salting, and the copying
 Spark 3's adaptive query execution can split a skewed partition on its own, so check the plan and the UI for a skew join before salting by hand. Placeholder and
 null keys, such as id 0 here, are the most common source of skew, which is why a count of the top keys belongs in the job's audits.
 """,
-    "teach_back": (
-        "The job slowed down because 600 million rows shared one instrument id, and a join sends every row with the same key to the same task. That one task did 600 "
-        "million rows while the others did 7 million, and the stage could not end until it did. More machines would only make the short tasks shorter. Copying the "
-        "small instrument table to every worker means the trades never move, so no task gets all of one key, and quarantining the placeholder rows fixed the data. If "
-        "both sides had been big, I would have split the hot key across 20 tasks with a random suffix."
-    ),
     "diagram": {
         "alt": "A table comparing three setups for the join stage by largest task, median task, and stage time: the current job, double the cluster, and a broadcast join.",
         "figcaption": "Doubling the cluster halves the median and leaves the largest task alone. The broadcast join removes the large task.",

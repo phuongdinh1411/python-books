@@ -65,12 +65,6 @@ Two more points come with the name. <code>tracemalloc</code> sees only memory Py
 such as <code>memray</code>. And the process size the operating system reports can stay high even after Python frees objects, because Python's allocator keeps
 freed memory for reuse, so compare snapshots of live allocations instead of judging from the process size alone.
 """,
-    "teach_back": (
-        "The worker grew because its cache used the request time as part of the key. Every request has a new time, so every request added an entry and none was "
-        "ever reused or removed. Two memory snapshots ten minutes apart pointed at the cache, and the arithmetic, 2,000 entries a second at about 140 bytes each, "
-        "matched the 1 GB an hour on the graph. Keying the cache by symbol and curve date and giving it a size limit stopped the growth and made the cache useful. "
-        "Snapshots of Python allocations miss memory used inside C libraries, so when they show nothing, the growth is somewhere else."
-    ),
     "diagram": {
         "alt": "Memory over time: a line rising about 1 GB an hour until it reaches the 6 GB limit at about six hours, and a flat line after the fix.",
         "figcaption": "Before the fix, memory climbs steadily until the container's limit kills the process. After keying and bounding the cache, it stays flat.",

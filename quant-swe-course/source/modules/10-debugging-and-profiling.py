@@ -50,13 +50,6 @@ MODULE = {
          ["Sampling can miss short calls and time spent in native code.",
           "Tracing profilers slow the program and can shift the hot spot."]),
     ],
-    "teach_back": (
-        "When something is slow or broken, I first make it happen on demand with a fixed input. Then I measure: a profiler for time, a memory "
-        "tracer for growth, logs for what happened in what order. The measurement usually points at one stage, and I change only that stage and "
-        "measure again. A 40-minute job with 31 minutes in reading CSV gets fixed by changing the input format, not by rewriting the math, which "
-        "was only 4 minutes. For a bug that appeared recently, git bisect finds the guilty commit in about ten steps out of a thousand. The method "
-        "struggles when the problem only shows up under real load, because then you have to measure in production."
-    ),
     "core": [
         ("Reproduce before you fix", """
 Start by making the problem happen on demand. Copy last night's input, pin the library versions, and write a script or test that shows the failure

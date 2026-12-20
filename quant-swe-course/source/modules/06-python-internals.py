@@ -56,13 +56,6 @@ MODULE = {
          ["CPython shares one object for each small int, such as 100.",
           "Default argument values are created once, when def runs."]),
     ],
-    "teach_back": (
-        "In Python a variable is a name that points at an object, and assignment adds another pointer instead of copying. So if a and b point "
-        "at the same list and you append through b, a sees it too. Every object keeps a count of how many pointers reach it, and when the count "
-        "hits zero Python frees it at once. Groups of objects that point only at each other need the separate cycle collector. The surprises "
-        "come from places that create an object once and share it, like a default argument of [] or a list built with * 3, because then every "
-        "call or every row shares one object without anyone noticing."
-    ),
     "core": [
         ("Names, objects, and mutability", """
 Every value in Python is an object with a type, a reference count, and its data. A name is bound to an object, and <code>b = a</code> binds a

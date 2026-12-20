@@ -50,13 +50,6 @@ MODULE = {
          ["Selling more than you hold closes the long and opens a short.",
           "The new short needs a fresh average cost at the sale price."]),
     ],
-    "teach_back": (
-        "You keep one signed number per stock, the position, where buys add and sells subtract. You also keep the average price you paid for "
-        "the shares you hold. When you sell, the profit on those shares is the sale price minus the average cost, times the shares sold, and "
-        "that part is realized. The shares you still hold are marked at today's price, which gives the unrealized part. Add them, take off fees, "
-        "and you have the day's P&L. For example, 50 shares held at an average of $51 and marked at $54 carry $150 of unrealized profit. The "
-        "method needs care when a sale is bigger than the position, because then you have flipped from long to short."
-    ),
     "core": [
         ("Signed positions and average cost", """
 Store quantities with a sign: buys are positive and sells are negative. Your position is then the sum of all signed fill quantities, so

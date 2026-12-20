@@ -68,12 +68,6 @@ Aliasing is not always a bug; passing a large list to a function without copying
 it has its own copy. Other common forms are <code>grid = [[0] * 3] * 3</code>, which makes three references to one row, and a class attribute holding a list
 that every instance shares.
 """,
-    "teach_back": (
-        "In Python a name points at an object, and the default value in a function's signature is one object made when the function is defined. So every call "
-        "that leaves out the argument shares that object, and appending to it changes it for all later calls, which is why A2 inherited A1's 'urgent' tag. The "
-        "fix is to use None as the default and build a new list inside the function. The same sharing shows up whenever two names point at one mutable object. "
-        "It is only a bug when code expects its own copy; for read-only data, sharing is what makes Python fast."
-    ),
     "diagram": {
         "alt": "Two calls to tag_order, for orders A1 and A2, both pointing at one default list that holds urgent and normal.",
         "figcaption": "Both calls receive the same list, created when the function was defined. The second append shows up in the first order's result too.",

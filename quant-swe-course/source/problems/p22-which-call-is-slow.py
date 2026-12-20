@@ -74,12 +74,6 @@ The chain of spans that determines the end time is the critical path. A span off
 much faster without changing the total. Here the critical path ran through the 240 calls in step 3; PostgreSQL's 8 ms was on it but tiny, and the database
 dashboard's 70% CPU belonged to other traffic. Tracing tools draw the trace as a waterfall, and many highlight the critical path for you.
 """,
-    "teach_back": (
-        "The report took 4 seconds and every team's dashboard looked fine, because each dashboard shows one service's own time, and none shows one request's whole "
-        "path. Timing every outgoing call for one slow request showed that 240 small calls ran four at a time, each paying a new connection handshake, and that "
-        "chain set the total. Reusing connections, using batch endpoints, and running the limits call alongside brought it to about 640 ms. The database was busy, "
-        "but it was 8 ms of this request, so tuning it could never have helped."
-    ),
     "diagram": {
         "alt": "Bars of time spent in each step of the slow request: fan-out calls 3,350 ms, positions 400 ms, limits 200 ms, auth 30 ms, database write 8 ms.",
         "figcaption": "The busiest service, PostgreSQL, is the smallest bar. The fan-out of 240 small calls holds most of the 4 seconds.",

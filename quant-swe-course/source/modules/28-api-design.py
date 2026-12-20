@@ -49,12 +49,6 @@ MODULE = {
          ["Strict JSON schema validation turns additions into breaking changes.",
           "Adding a new enum value breaks clients with exhaustive switches."]),
     ],
-    "teach_back": (
-        "An API is a promise to people you cannot see. Once a field ships, some job somewhere reads it, so you never rename it, remove it, or change what it means. "
-        "You add new fields instead, and readers ignore fields they do not know. The method tells callers what is safe: GET and PUT can be repeated, POST needs an "
-        "idempotency key. Lists use a cursor so pages stay correct while the data changes, and slow work returns 202 with a job to poll. When you must break "
-        "something, you ship a new version next to the old one, measure who still calls the old one, and remove it only when that number is zero."
-    ),
     "core": [
         ("Resources, methods, and status codes", r"""
 A REST API names things, called resources, with URLs, and acts on them with a small set of methods. <code>/datasets/eu_prices</code> is a dataset.

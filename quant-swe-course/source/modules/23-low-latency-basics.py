@@ -52,13 +52,6 @@ MODULE = {
          ["Pinning and kernel bypass help a trading path, not a nightly report.",
           "Python code on a microsecond path is usually the wrong choice."]),
     ],
-    "teach_back": (
-        "On a fast trading path, the delays come from memory, allocation, the operating system, and the network. Reading from main memory costs about 100 "
-        "nanoseconds, a hundred times an L1 cache hit; a system call or a thread switch costs a microsecond or more; creating objects invites garbage "
-        "collection pauses. So hot paths keep data packed together, allocate nothing in steady state, avoid system calls, and pin threads to cores. You "
-        "measure with percentiles, because 994 requests at 12 microseconds and 6 at 3 milliseconds average 29.9, a number that describes nobody. Most of "
-        "this does not apply to research jobs and reports, where throughput matters and milliseconds are invisible."
-    ),
     "core": [
         ("Where the time goes", """
 Rough costs to keep in your head: an L1 cache hit is about 1 ns, an L3 hit about 15 ns, a main-memory access about 100 ns, a system call around 100 ns to

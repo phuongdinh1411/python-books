@@ -58,13 +58,6 @@ MODULE = {
          ["Kafka transactions cover Kafka topics and offsets, not your database.",
           "Order across partitions is never promised."]),
     ],
-    "teach_back": (
-        "A Kafka topic is an append-only log split into partitions. Producers attach a key, the key picks a partition, and messages with the same key keep "
-        "their order. Consumers in a group split the partitions and each keeps an offset, a bookmark saying how far it has processed. If you move the bookmark "
-        "before the work is saved, a crash skips messages; if you move it after, a crash replays some, so the write must be idempotent. When producers outrun "
-        "consumers, lag grows, for example 10,000 messages a second, and you need more consumers or a slower producer. The guarantee called exactly once is "
-        "real only inside Kafka; once a message's effect lands in another system, you are back to at-least-once plus deduplication."
-    ),
     "core": [
         ("Queues and logs", """
 A work queue such as RabbitMQ or SQS hands each message to one consumer and removes it once acknowledged, which fits jobs that need doing once by

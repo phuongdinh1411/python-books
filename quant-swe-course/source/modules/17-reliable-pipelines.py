@@ -51,13 +51,6 @@ MODULE = {
          ["A resend with a changed price is a conflict, not a duplicate.",
           "Silently keeping either version hides a data problem."]),
     ],
-    "teach_back": (
-        "Every pipeline fails sometimes, so what matters is what a retry does. If the first attempt committed some rows, a naive retry adds them "
-        "again. The fix is to make each step safe to repeat: give every record its real identity, such as venue plus execution id, enforce it with a "
-        "unique key, and write each batch in one transaction. Then I walk the steps and imagine the process dying between each pair: after reading, "
-        "after inserting, after committing, after notifying. A 10,000-row load that dies at row 6,500 then reruns cleanly. The approach needs care when "
-        "a resent record has the same key but different content, because that is a conflict to report, not a duplicate to drop."
-    ),
     "core": [
         ("Idempotency: same request, same result", """
 An operation is idempotent if doing it twice has the same effect as doing it once. Setting a value is idempotent; adding to a value is not. Most

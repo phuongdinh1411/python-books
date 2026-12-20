@@ -52,14 +52,6 @@ MODULE = {
          ["A busy switch queue adds microseconds that the average hides.",
           "A wide-area link can lose packets that a local link never drops."]),
     ],
-    "teach_back": (
-        "TCP gives you a reliable stream of bytes in order, so a lost packet makes everything after it wait for the resend. UDP sends independent "
-        "packets with no retries, which is why exchanges broadcast market data over UDP multicast and put a sequence number in every packet, so you "
-        "can spot a gap and ask for the missing one. TCP is a stream, not messages, so you need framing, such as a length before each message, to cut "
-        "the bytes back into messages however the reads arrive. One TCP connection's speed is capped by its window divided by the round trip, so a "
-        "64 KB window across the Atlantic moves about 7.5 Mbit/s. These rules hold for normal networks; under heavy load, queues inside switches add "
-        "delay that no formula predicts."
-    ),
     "core": [
         ("TCP, UDP, and multicast", """
 TCP sets up a connection with a three-way handshake, which costs one round trip before any data. It numbers every byte, acknowledges what arrived,

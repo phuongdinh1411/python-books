@@ -49,13 +49,6 @@ MODULE = {
          ["Two pointers need values that never shrink a growing window.",
           "Recursion past about 1,000 levels hits Python's default limit."]),
     ],
-    "teach_back": (
-        "In a coding round I read the limits first. If n can be 200,000, anything that compares every pair is too slow, so I look for a way "
-        "to touch each item a few times. For sums of runs, prefix sums turn every run into the difference of two running totals, and a "
-        "dict that counts the totals I have seen finds matching pairs in one pass. On 1, 2, 3, -2, 2 with a target of 3 that gives four runs. "
-        "I write the slow two-loop version too, because it checks the fast one. The method stops working when the limits are small, say n up "
-        "to 20, because then trying every subset is fine and anything cleverer wastes time."
-    ),
     "core": [
         ("Constraints come first", """
 Before you design anything, read the largest input size and turn it into a budget. Python runs very roughly 10^7 simple operations a second,

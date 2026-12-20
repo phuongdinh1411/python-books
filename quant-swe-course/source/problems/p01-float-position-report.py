@@ -64,12 +64,6 @@ Counting in whole units of the smallest step, with a stated scale, is called fix
 of 2, or a price stored as integer ticks. Parse text such as "0.1" straight into integer units, or use <code>decimal.Decimal("0.1")</code>, so no binary fraction
 ever enters the money path.
 """,
-    "teach_back": (
-        "The position was not zero because Python stores 0.1 as a binary fraction that is a tiny bit off, and those errors survive adding and subtracting. "
-        "Printing fewer digits hides it but the comparison still fails. The fix is to count in the smallest unit as integers, satoshis here, so three buys of "
-        "10,000,000 and a sell of 30,000,000 give exactly zero. This approach stops working only when numbers get too large for the integer type, or when you "
-        "need more decimal places than your chosen unit allows."
-    ),
     "diagram": {
         "alt": "Three stored values of 0.1 shown slightly above 0.1, summing to 0.30000000000000004, which differs from the stored 0.3 by about 5.55e-17.",
         "figcaption": "Each 0.1 is stored a hair high. Three of them overshoot 0.3, which is itself stored a hair low, so the leftover position is about 5.55 × 10^-17.",

@@ -66,13 +66,6 @@ inside the file equal the run's date, that the file's checksum differs from the 
 loudly when any of them breaks. The blameless review also removes the silent fallback and changes the freshness alert to watch the newest date in the published
 data instead of the job's exit status.
 """,
-    "teach_back": (
-        "When the stale prices came to light, I stopped the damage first: marked the release suspect, paused downstream publication, and asked the strategy owner to "
-        "pause. Then I told people what we knew and when the next update would come, and only then investigated. A vendor rename plus a fallback that loaded the "
-        "previous file had shipped yesterday's prices under today's date. I reloaded the right file into a new release, reran what was affected, and wrote a blameless "
-        "review: remove the fallback, add a gate that checks the dates and checksum inside the file, and alert on the newest published date. The gate only helps if "
-        "it blocks publication when it fails; a warning nobody reads at 02:00 would have changed nothing."
-    ),
     "diagram": {
         "alt": "A timeline of the first hour: 08:12 notice and declare, 08:15 pause and mark suspect, 08:25 status and assess, 09:10 reload, republish, and rerun.",
         "figcaption": "Contain, communicate, assess, then repair. The cause was found in the third step and fixed in the fourth, after the damage had stopped spreading.",

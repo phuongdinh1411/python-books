@@ -50,13 +50,6 @@ MODULE = {
          ["Small trading teams distrust process without a clear payoff.",
           "A story about adding steps must show what they caught."]),
     ],
-    "teach_back": (
-        "At senior and lead level, interviewers want to know how you behave when things go wrong and how you make others better. In an incident, I stop the "
-        "damage first, for example by pausing trading or publication, then make sure people know what is happening, and only then dig into the cause; the "
-        "review afterwards asks why the system allowed the failure, not who to blame. In design disagreements I write down the options, the evidence, and the "
-        "decision. In interviews I tell stories with my own decisions and numbers I can defend, such as late releases falling from 9 to 1 a month over a "
-        "quarter. Stories without baselines fall apart on the second follow-up question."
-    ),
     "core": [
         ("Leading an incident", """
 In a trading or research incident, the order of work differs from a normal outage. First contain: if a system is sending wrong orders or publishing wrong

@@ -57,13 +57,6 @@ MODULE = {
          ["Stale heap entries pile up if a price is pushed again and again.",
           "Production engines use arrays indexed by tick and object pools."]),
     ],
-    "teach_back": (
-        "A matching engine keeps, for each side, a queue of orders at every price, a structure that finds the best price quickly, and an index from order "
-        "id to order for cancels. When a buy comes in, it trades against the cheapest sell level while the price crosses, taking orders in arrival order, "
-        "at the seller's price, and whatever is left rests at the back of its own queue. The structures must agree after every event: no empty levels, every "
-        "order in exactly one level, and no bid at or above an ask. A buy of 300 at 101 against 200 at 100.50 and 150 at 100.75 fills 200 then 100. The Python "
-        "version is right for interviews and tests; real exchanges use arrays indexed by price tick and avoid creating objects on the hot path."
-    ),
     "core": [
         ("Choosing the structures", """
 Each operation picks a structure. Finding the best price needs an ordered structure per side: a heap of prices, a sorted dict, or, when prices sit in a

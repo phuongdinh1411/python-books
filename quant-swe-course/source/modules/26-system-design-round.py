@@ -53,13 +53,6 @@ MODULE = {
          ["Peaks at the open or month-end can be far above ten times.",
           "Interviewers change the numbers to see whether you adapt."]),
     ],
-    "teach_back": (
-        "In a design round I spend the first ten minutes asking what the system must do, what must never go wrong, and how big the load is, and I write the "
-        "numbers on the board. For a feature service, 2,000 researchers with 50 queries a day is about 3.5 queries a second, maybe 35 at peak, which one "
-        "database and a cache can serve. Then I draw the simplest design that meets those numbers, trace one request through it, and go deep on the hardest "
-        "part, here the point-in-time correctness of every answer. I finish with what breaks and what I would change at ten times the load. The method fails "
-        "when I skip the numbers, because then every choice is a matter of taste."
-    ),
     "core": [
         ("Requirements and the key guarantee", """
 Start by restating the problem and asking the questions whose answers change the design. Who calls the system and how often? How fresh must the data be?

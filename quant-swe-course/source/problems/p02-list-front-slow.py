@@ -60,12 +60,6 @@ the end are constant time on average, O(1), because nothing has to shift.
 A <code>deque</code>, short for double-ended queue, gives constant-time adds and removes at both ends. That makes it the right container for a queue or a
 sliding window, and the wrong one for indexing into the middle, which is linear for a deque. So the choice follows the operation you repeat most.
 """,
-    "teach_back": (
-        "A Python list is one row of slots, so taking the first item out means shifting every other item one place left. That is a thousand moves for a "
-        "thousand items and a million moves for a million, which is why the bigger window made every tick slower. A deque removes from the front by moving a "
-        "pointer, so it costs the same at any size. The general lesson is to check what each repeated call costs as the data grows, however short the line "
-        "looks. The deque is not always better, though: reading the middle element of a deque is slow, so random access still wants a list."
-    ),
     "diagram": {
         "alt": "Two lines: work per tick for list.pop(0) rising steeply with window size, and work per tick for deque.popleft staying flat.",
         "figcaption": "The list's cost per tick grows with the window size; the deque's cost stays flat. At a million ticks the gap is about a million to one.",

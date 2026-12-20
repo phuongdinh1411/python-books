@@ -57,13 +57,6 @@ MODULE = {
          ["An interface with one implementation forever is overhead.",
           "Deep inheritance trees hide which class owns a rule."]),
     ],
-    "teach_back": (
-        "In a design round I first pin down the requirements and what is out of scope, then name the objects and what each one owns. The rule that must "
-        "always hold, such as no more than the allowed rate, lives in one class, and everything that varies or is outside my control comes in from outside: "
-        "the clock, the limit policy, the storage. That is what lets a test move time forward by exactly 50 ms. A token bucket of 50 refilled at 20 a second "
-        "lets 110 orders through a 3-second flood, and I can prove it with a fake clock. The cost is extra pieces, so I add an interface only where a "
-        "second implementation is likely."
-    ),
     "core": [
         ("A routine for the design round", """
 Spend the first few minutes on requirements and non-goals: per-strategy or global limits, reject or wait, one process or many, what happens on restart.
