@@ -1,59 +1,73 @@
-# Python Concurrency with asyncio — Learner Guide
+# Python Concurrency with asyncio: learner guide
 
 [All books](../README.md)
 
-## The Book in One Minute
+## The book in one minute
 
-**Main question:** how do you write Python applications that handle thousands of concurrent I/O operations efficiently, without the fragility of threads?
+The book asks how a Python program can handle thousands of concurrent I/O operations efficiently without the pitfalls of threads. Its answer is asyncio's cooperative multitasking: one event loop, many coroutines, and explicit `await` points where a coroutine gives up control, all on a single thread. When the work is CPU-bound, process pools supply parallelism. When a library blocks, thread pools keep it off the loop.
 
-**Answer:** asyncio's cooperative multitasking model — one event loop, many coroutines, explicit `await` suspension points — lets you overlap I/O waits on a single thread. When I/O isn't enough, process pools handle CPU-bound work and thread pools bridge blocking libraries.
+The mental model: the event loop is a `while True` loop that asks the OS which sockets are ready, then runs the coroutine waiting on each one until it reaches its next `await`. Code between two `await`s in one coroutine is never interrupted, but state read before an `await` can be stale after it.
 
-**Mental model:** the event loop is a `while True` that asks the OS "which sockets are ready?" and then runs the coroutine attached to each ready socket until it hits an `await`. Nothing between two `await` points in the same coroutine is ever interrupted — but shared state accessed across an `await` can still be stale.
+These summaries follow Matthew Fowler's Manning book (14 chapters, 2022). The book's benchmarks ran on a 2019 MacBook Pro (i9, 32 GB) and a 32-core AWS c5ad.8xlarge, so your numbers will differ. The book targets Python 3.9 and 3.10. Each chapter here notes what has changed since, up to Python 3.14.
 
-**Coverage note:** these summaries follow Matthew Fowler's Manning book (14 chapters). Code was benchmarked on a 2019 MacBook Pro (i9, 32 GB) and a 32-core AWS c5ad.8xlarge. Your numbers will differ.
+## What changed since the book
 
-## Quick Route (About 45–60 Minutes)
+| Change | Version | Chapters |
+|---|---|---|
+| `asyncio.TaskGroup` and `except*`: cancel the other tasks when one fails | 3.11 | 2, 4 |
+| `asyncio.timeout()`; `asyncio.TimeoutError` is the built-in `TimeoutError` | 3.11 | 2, 4, 13 |
+| `asyncio.wait` rejects bare coroutines | 3.11 | 4 |
+| `asyncio.Runner`, and `loop_factory` on `asyncio.run` | 3.11, 3.12 | 2, 14 |
+| `as_completed` supports `async for` and yields the original tasks | 3.13 | 4 |
+| `Queue.shutdown()` and `QueueShutDown` | 3.13 | 12 |
+| Free-threaded CPython build without the GIL | 3.13 experimental, 3.14 supported | 1, 6, 7 |
+| Linux multiprocessing defaults to forkserver | 3.14 | 6 |
+| `Future()` and `get_event_loop()` without a running loop raise `RuntimeError`; event-loop policies deprecated | 3.14 | 2, 14 |
+| `python -m asyncio ps` and `pstree` inspect a running process's tasks | 3.14 | 14 |
+| aiohttp `web.AppKey`; Starlette 1.0 keeps only `lifespan`; `uvicorn.workers` moved to `uvicorn-worker` | libraries | 9, 12 |
 
-1. [Ch. 1: Getting to know asyncio](chapter-01-getting-to-know-asyncio-summary.md) — I/O-bound vs CPU-bound, GIL, how the event loop works.
-2. [Ch. 2: asyncio basics](chapter-02-asyncio-basics-summary.md) — coroutines, tasks, futures, cancellation, timeouts.
-3. [Ch. 3: First application](chapter-03-first-asyncio-application-summary.md) — sockets to selectors to asyncio echo server + graceful shutdown.
-4. [Ch. 4: Concurrent web requests](chapter-04-concurrent-web-requests-summary.md) — aiohttp, `gather`, `as_completed`, `wait`.
-5. [Ch. 11: Synchronization](chapter-11-synchronization-summary.md) — single-threaded races, Lock, Semaphore, Event, Condition.
+## Quick route (45 to 60 minutes)
 
-Chapters 1–4 are the technical heart; read them in order. Use chapters 5–14 as a reference menu based on your next real project.
+1. [Ch. 1: Getting to know asyncio](chapter-01-getting-to-know-asyncio-summary.md): I/O-bound vs. CPU-bound work, the GIL, and how an event loop works.
+2. [Ch. 2: asyncio basics](chapter-02-asyncio-basics-summary.md): coroutines, tasks, futures, cancellation, and timeouts.
+3. [Ch. 3: A first application](chapter-03-first-asyncio-application-summary.md): from blocking sockets to selectors to an asyncio echo server with graceful shutdown.
+4. [Ch. 4: Concurrent web requests](chapter-04-concurrent-web-requests-summary.md): aiohttp, `gather`, `TaskGroup`, `as_completed`, and `wait`.
+5. [Ch. 11: Synchronization](chapter-11-synchronization-summary.md): races without threads, and `Lock`, `Semaphore`, `Event`, `Condition`.
 
-## Chapter Map
+Read chapters 1 to 4 in order, since the rest build on them. Pick from chapters 5 to 14 according to your next project.
 
-| Chapter | What to retain |
+## Chapter map
+
+| Chapter | What to remember |
 |---|---|
-| [1 — Getting to know asyncio](chapter-01-getting-to-know-asyncio-summary.md) | I/O-bound vs CPU-bound; GIL limits threads for CPU work; non-blocking sockets + selector = event loop |
-| [2 — asyncio basics](chapter-02-asyncio-basics-summary.md) | `create_task` for concurrency; `wait_for` for timeouts; never put blocking code in a coroutine |
-| [3 — First asyncio application](chapter-03-first-asyncio-application-summary.md) | Socket lifecycle; task-per-connection pattern; done callbacks for error visibility; graceful shutdown |
-| [4 — Concurrent web requests](chapter-04-concurrent-web-requests-summary.md) | `gather` (all results, input order); `as_completed` (stream results); `wait` (fine control, partial completion) |
-| [5 — Non-blocking database drivers](chapter-05-non-blocking-database-drivers-summary.md) | asyncpg, connection pools, async generators for large result sets, nested transactions |
-| [6 — Handling CPU-bound work](chapter-06-handling-cpu-bound-work-summary.md) | `ProcessPoolExecutor` + `run_in_executor`; MapReduce; partition size trade-offs; shared state with locks |
-| [7 — Handling blocking I/O with threads](chapter-07-handling-blocking-io-threads-summary.md) | `ThreadPoolExecutor` bridges blocking libs; `threading.Lock`, `RLock`; deadlock avoidance; `Janus` for async↔thread queues |
-| [8 — Streams and network protocols](chapter-08-streams-and-network-protocols-summary.md) | `start_server`, `StreamReader`/`StreamWriter`; fan-out via tasks; Protocol API for low-level control |
-| [9 — Web applications](chapter-09-web-applications-summary.md) | aiohttp server; ASGI vs WSGI; Starlette; Django async; WebSockets; 3× throughput over sync |
-| [10 — Microservices and resilience](chapter-10-microservices-resilience-summary.md) | BFF pattern with `gather`; retry + exponential back-off; circuit breaker (Closed → Open → Half-open) |
-| [11 — Synchronization](chapter-11-synchronization-summary.md) | asyncio races only at `await` points; Lock, Semaphore, Event, Condition |
-| [12 — Asynchronous queues](chapter-12-asynchronous-queues-summary.md) | `asyncio.Queue` for producer–consumer; bounded queues for backpressure; background tasks in web apps; pub/sub |
-| [13 — Managing subprocesses](chapter-13-managing-subprocesses-summary.md) | `create_subprocess_exec`; `communicate()` vs streaming; concurrent subprocesses with `gather`; timeouts |
-| [14 — Advanced asyncio](chapter-14-advanced-asyncio-summary.md) | `sleep(0)` for cooperative loops; `ContextVar` for per-task state; `uvloop`; `call_soon`/`call_later` |
+| [1. Getting to know asyncio](chapter-01-getting-to-know-asyncio-summary.md) | I/O-bound vs. CPU-bound; the GIL stops threads from speeding up Python code; non-blocking sockets plus a selector make an event loop |
+| [2. asyncio basics](chapter-02-asyncio-basics-summary.md) | `create_task` or `TaskGroup` for concurrency; `timeout()` and `wait_for` for deadlines; no blocking code in a coroutine |
+| [3. A first asyncio application](chapter-03-first-asyncio-application-summary.md) | One task per connection, held in a set; done callbacks surface errors; stop, wait, then cancel on shutdown |
+| [4. Concurrent web requests](chapter-04-concurrent-web-requests-summary.md) | `gather` (input order, no cancellation); `TaskGroup` (cancel on failure); `as_completed` (as they finish); `wait` (done and pending sets) |
+| [5. Non-blocking database drivers](chapter-05-non-blocking-database-drivers-summary.md) | asyncpg, pools sized for the database, cursors for large results, savepoints |
+| [6. Handling CPU-bound work](chapter-06-handling-cpu-bound-work-summary.md) | `ProcessPoolExecutor` with `run_in_executor`; MapReduce and chunk size; sharing a `Value` through `initializer` |
+| [7. Handling blocking work with threads](chapter-07-handling-blocking-io-threads-summary.md) | `to_thread` for blocking libraries; locks and deadlocks; an event loop in its own thread; GIL-releasing C code |
+| [8. Streams](chapter-08-streams-and-network-protocols-summary.md) | Protocols and transports; `start_server`, `StreamReader`, `StreamWriter`, `drain()`; a chat server |
+| [9. Web applications](chapter-09-web-applications-summary.md) | aiohttp server; ASGI vs. WSGI; Starlette `lifespan`; Django async views; WebSockets |
+| [10. Microservices](chapter-10-microservices-resilience-summary.md) | A backend-for-frontend with timeouts and partial results; retries with back-off and jitter; a circuit breaker |
+| [11. Synchronization](chapter-11-synchronization-summary.md) | Races happen only across `await`; `Lock`, `BoundedSemaphore`, `Event`, `Condition` |
+| [12. Asynchronous queues](chapter-12-asynchronous-queues-summary.md) | Bounded queues for backpressure; `task_done` in `finally`; background work in web apps; crawler; priority ties |
+| [13. Managing subprocesses](chapter-13-managing-subprocesses-summary.md) | `create_subprocess_exec`; `communicate()` vs. streaming; the pipe deadlock; killing on timeout |
+| [14. Advanced asyncio](chapter-14-advanced-asyncio-summary.md) | `ContextVar` for per-task state; `sleep(0)`; uvloop via `loop_factory`; a toy event loop |
 
-## Do Not Confuse
+## Do not confuse
 
-- **Coroutine function vs. coroutine object:** calling `async def fn()` returns a coroutine object — it does not run until `await`ed or wrapped in `create_task`.
-- **Concurrency vs. parallelism:** asyncio gives you concurrent I/O on *one* thread. CPU-bound work needs `ProcessPoolExecutor` for real parallelism.
-- **`gather` vs. `wait`:** `gather` raises on the first exception by default; `wait` never raises — you must inspect each task's `.exception()`. `gather` preserves input order; `wait` returns unordered sets.
-- **`run_in_executor(None, fn)` vs. `ProcessPoolExecutor`:** `None` uses the default *thread* pool — good for blocking I/O but still GIL-limited for CPU work. Pass an explicit `ProcessPoolExecutor` for CPU-bound parallelism.
-- **asyncio Lock vs. threading.Lock:** `asyncio.Lock` is `await`-based and only works inside coroutines. `threading.Lock` is blocking and used in regular threads. Creating an `asyncio.Lock` at module level is fine on 3.10+ (it binds to a loop lazily); just never share one primitive across event loops (several `asyncio.run` calls, per-test loops).
-- **ASGI vs. WSGI:** WSGI has no `await`; it cannot support WebSockets or async frameworks. ASGI is the successor — use Uvicorn/Hypercorn as the ASGI server.
-- **Bounded vs. unbounded queues:** an unbounded `asyncio.Queue` grows without limit if producers outrun consumers. Always set `maxsize` in production.
+- A coroutine function and a coroutine object. Calling an `async def` function returns a coroutine object, which does nothing until it is awaited or wrapped in a task.
+- Concurrency and parallelism. asyncio gives concurrent I/O on one thread. CPU-bound Python needs a `ProcessPoolExecutor` (or the free-threaded build) to run in parallel.
+- `gather`, `TaskGroup`, and `wait`. `gather` raises the first exception but does not cancel the other awaitables. `TaskGroup` cancels them and raises an `ExceptionGroup`. `wait` never raises, and you inspect each task's `.exception()`. `gather` keeps input order; `wait` returns unordered sets.
+- `run_in_executor(None, fn)` and a process pool. `None` means the default thread pool, which suits blocking I/O but not CPU-bound Python. Pass a `ProcessPoolExecutor` explicitly for that.
+- `asyncio.Lock` and `threading.Lock`. `asyncio.Lock` is awaited and coordinates coroutines on one loop. `threading.Lock` blocks a thread. Neither works in the other's place. Creating an `asyncio.Lock` at module level is fine on 3.10+, but never share one across event loops (several `asyncio.run` calls, a new loop per test).
+- ASGI and WSGI. A WSGI app is a plain function call, so it cannot `await` or hold WebSockets. ASGI apps are coroutines served by Uvicorn, Hypercorn, or Granian.
+- Bounded and unbounded queues. An unbounded `asyncio.Queue` grows without limit when producers outrun consumers. Set `maxsize` in production, except where workers also produce work.
 
-## Practice (15–25 Minutes)
+## Practice (15 to 25 minutes)
 
-Build a rate-limited URL fetcher with a bounded worker pool, a semaphore, and graceful error handling:
+Build a URL fetcher that limits concurrency with a semaphore and reports each result as it arrives:
 
 ```python
 import asyncio
@@ -62,51 +76,50 @@ import aiohttp
 URLS = [f'https://httpbin.org/delay/{i % 3}' for i in range(12)]
 
 async def fetch(session: aiohttp.ClientSession, sem: asyncio.Semaphore, url: str) -> tuple[str, int]:
-    async with sem:                               # max 3 concurrent requests
+    async with sem:                               # at most 3 requests at once
         try:
             async with session.get(url, timeout=aiohttp.ClientTimeout(total=5)) as r:
                 return (url, r.status)
-        except asyncio.TimeoutError:
+        except (aiohttp.ClientError, TimeoutError):
             return (url, -1)
 
 async def main():
     sem = asyncio.Semaphore(3)
     async with aiohttp.ClientSession() as session:
         tasks = [asyncio.create_task(fetch(session, sem, url)) for url in URLS]
-        for future in asyncio.as_completed(tasks):
-            url, status = await future
+        for next_done in asyncio.as_completed(tasks):
+            url, status = await next_done
             print(f'{status}  {url}')
 
 asyncio.run(main())
 ```
 
-Extend this: add retry logic with exponential back-off. Then add a circuit breaker that opens after 3 consecutive failures. Observe how `as_completed` interleaves results as each request finishes.
+Then extend it. Add retries with exponential back-off and jitter (Chapter 10). Add a circuit breaker that opens after 3 consecutive failures. Watch how `as_completed` prints results in the order they finish, not the order of `URLS`.
 
-## Self-Check
+## Self-check
 
-1. Why does `asyncio.run(main())` not give you CPU parallelism even on a multi-core machine?
-2. If `requests.get()` is called inside a coroutine, what happens to all other running tasks?
+1. Why does `asyncio.run(main())` not give you CPU parallelism, even on a multi-core machine?
+2. If a coroutine calls `requests.get()`, what happens to all the other running tasks?
 3. What is the difference between `asyncio.gather(*tasks, return_exceptions=True)` and a bare `gather`?
-4. When is it safe to mutate shared state without a lock in asyncio?
+4. When is it safe to change shared state in asyncio without a lock?
 5. Why should you set `maxsize` on a production `asyncio.Queue`?
-6. What does `await asyncio.sleep(0)` accomplish that no sleep at all does not?
+6. What does `await asyncio.sleep(0)` do that no `await` at all does not?
 
-**Answer cues:**  
-1. asyncio is single-threaded; use `ProcessPoolExecutor` for CPU parallelism.  
-2. The entire event loop thread is blocked; no other tasks can run until `requests.get()` returns.  
-3. `return_exceptions=True` puts exceptions in the result list instead of raising; bare `gather` raises the first exception immediately, but the other tasks keep running (not cancelled). Use `TaskGroup` for cancel-on-failure.  
-4. Only when no `await` exists between the read and the write on that shared state.  
-5. Without a bound, a slow consumer causes memory to grow without limit as the producer fills the queue.  
-6. `sleep(0)` yields to the event loop for one iteration, allowing other tasks to run; no sleep skips the yield entirely.
+Answer cues:
 
-**Next:** [Using Asyncio in Python](../using-asyncio-python/README.md) for a shorter, earlier treatment of the same topic from a different angle, or [High Performance Python, Ch. 10](../high-performance-python/chapter-10-multiprocessing-summary.md) for CPU-bound multiprocessing in depth.
+1. asyncio runs on one thread. Use a `ProcessPoolExecutor` for CPU parallelism.
+2. The event loop's thread is blocked, so no other task runs until `requests.get()` returns.
+3. With `return_exceptions=True`, exceptions are returned in the results list. A bare `gather` raises the first exception at once, and the other tasks keep running without being cancelled. Use `TaskGroup` to cancel them on failure.
+4. When there is no `await` between reading that state and writing it.
+5. Without a bound, a slow consumer lets the queue, and memory, grow without limit.
+6. `sleep(0)` suspends the coroutine for one loop iteration so other tasks can run. Without an `await`, the coroutine never gives up control.
 
----
+Next: [Using Asyncio in Python](../using-asyncio-python/README.md) is a shorter book on the same topic from a different angle. [High Performance Python, Ch. 10](../high-performance-python/chapter-10-multiprocessing-summary.md) covers CPU-bound multiprocessing in depth.
 
-## About This Book
+## About this book
 
-**Title:** [Python Concurrency with asyncio](https://www.manning.com/books/python-concurrency-with-asyncio)  
-**Author:** Matthew Fowler  
-**Publisher:** Manning Publications, 2022  
-**ISBN:** 9781617298660  
-**Source code:** https://github.com/concurrency-in-python-with-asyncio
+- Title: [Python Concurrency with asyncio](https://www.manning.com/books/python-concurrency-with-asyncio)
+- Author: Matthew Fowler
+- Publisher: Manning Publications, 2022
+- ISBN: 9781617298660
+- Source code: https://github.com/concurrency-in-python-with-asyncio

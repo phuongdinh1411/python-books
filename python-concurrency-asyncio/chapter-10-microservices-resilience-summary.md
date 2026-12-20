@@ -1,171 +1,190 @@
-# Chapter 10 – Microservices and Resilience Patterns
+# Chapter 10: Microservices
 
-## Core Idea
-Chapter 10 applies asyncio to a real-world microservice architecture — a Backend-for-Frontend (BFF) that aggregates data from multiple downstream services. It introduces two resilience patterns that are especially important in async systems: **retries with exponential back-off** and the **circuit breaker**.
+## Core idea
+The chapter builds a backend-for-frontend (BFF) with aiohttp: one service that calls several downstream services concurrently and combines their answers for one page. Calling many services means some of them will be slow or down, so the chapter adds the resilience patterns asyncio code needs: timeouts and partial results, retries, and a circuit breaker.
 
----
+## The backend-for-frontend pattern
 
-## Backend-for-Frontend (BFF) Pattern
-
-A BFF is an API gateway that composes data from several backend microservices into a single response tailored for one frontend client (mobile, web, etc.).
+A BFF is an API layer for one client (the web app, the mobile app) that gathers data from several backend services and returns it in the shape the client needs. The client makes one request instead of five.
 
 ```
-Client → BFF API → [UserService, ProductService, OrderService]
+Client → BFF → [product service, inventory service, favorites service, cart service]
 ```
 
-Because the BFF makes multiple outbound calls, `asyncio.gather` runs them concurrently:
+The book's BFF serves a product listing page. Products are required. Inventory, the user's favorites, and the cart improve the page but are optional. The calls run concurrently, each with a timeout, and the page is returned with whatever arrived:
 
 ```python
-import asyncio, aiohttp
+# fragment
+import asyncio
+import aiohttp
+from aiohttp import web
 
-async def get_user(session, user_id: int) -> dict:
-    async with session.get(f'http://user-service/users/{user_id}') as r:
+async def get_json(session: aiohttp.ClientSession, url: str):
+    async with session.get(url, timeout=aiohttp.ClientTimeout(total=1.0)) as r:
+        r.raise_for_status()
         return await r.json()
 
-async def get_orders(session, user_id: int) -> list:
-    async with session.get(f'http://order-service/orders?user={user_id}') as r:
-        return await r.json()
+async def product_page(session: aiohttp.ClientSession, user_id: int) -> dict:
+    products = asyncio.create_task(get_json(session, 'http://products/products'))
+    favorites = asyncio.create_task(get_json(session, f'http://favorites/users/{user_id}'))
+    cart = asyncio.create_task(get_json(session, f'http://cart/users/{user_id}'))
 
-async def user_dashboard(user_id: int) -> dict:
-    async with aiohttp.ClientSession() as session:
-        user, orders = await asyncio.gather(
-            get_user(session, user_id),
-            get_orders(session, user_id)
-        )
-    return {'user': user, 'orders': orders}
+    done, pending = await asyncio.wait([products, favorites, cart], timeout=1.0)
+    for task in pending:
+        task.cancel()
+
+    if products not in done or products.exception():
+        raise web.HTTPServiceUnavailable()               # required data is missing
+
+    def optional(task):
+        return task.result() if task in done and not task.exception() else None
+
+    return {'products': products.result(),
+            'favorites': optional(favorites),           # None: show the page without them
+            'cart': optional(cart)}
 ```
 
----
+The session is created once at startup and shared. A session per request opens new connections for every call.
 
-## Retries with Exponential Back-off
+## Retries with exponential back-off
 
-Transient failures (network blips, temporary overload) should be retried. Exponential back-off adds jitter to avoid thundering herds.
+Transient failures (a dropped connection, a brief overload) often succeed on retry. Exponential back-off doubles the wait after each failure so a struggling service gets room to recover. Random jitter spreads the retries of many clients so they do not arrive together.
 
 ```python
-import asyncio, aiohttp
-from random import uniform
+import asyncio
+import random
 
-async def fetch_with_retry(
-    session: aiohttp.ClientSession,
-    url: str,
-    max_retries: int = 3,
-    base_delay: float = 0.1
-) -> dict:
-    for attempt in range(max_retries):
+import aiohttp
+
+async def fetch_with_retry(session: aiohttp.ClientSession, url: str,
+                           attempts: int = 4, base_delay: float = 0.1) -> dict:
+    for attempt in range(attempts):
         try:
-            async with session.get(url) as response:
-                response.raise_for_status()
-                return await response.json()
-        except aiohttp.ClientError as e:
-            if attempt == max_retries - 1:
+            async with session.get(url, timeout=aiohttp.ClientTimeout(total=1.0)) as r:
+                r.raise_for_status()
+                return await r.json()
+        except (aiohttp.ClientError, TimeoutError):
+            if attempt == attempts - 1:
                 raise
-            delay = base_delay * (2 ** attempt) + uniform(0, 0.1)  # jitter
-            print(f'Attempt {attempt + 1} failed. Retrying in {delay:.2f}s')
-            await asyncio.sleep(delay)
+            delay = base_delay * 2 ** attempt
+            await asyncio.sleep(random.uniform(0, delay))   # "full jitter"
 ```
 
-### Back-off schedule example (base_delay=0.1, max_retries=4):
-
-| Attempt | Delay |
+| Failure | Wait before the next attempt |
 |---|---|
-| 1 | 0.1 s + jitter |
-| 2 | 0.2 s + jitter |
-| 3 | 0.4 s + jitter |
-| 4 (final) | raises |
+| Attempt 1 fails | up to 0.1 s |
+| Attempt 2 fails | up to 0.2 s |
+| Attempt 3 fails | up to 0.4 s |
+| Attempt 4 fails | the error is raised |
 
----
+Retry only operations that are safe to repeat (GET, or writes with an idempotency key), and only errors that may clear up: timeouts, connection errors, 502, 503, 504. A 400 or 404 will fail again.
 
-## Circuit Breaker Pattern
+## Circuit breaker
 
-Retries help with *transient* failures. If a downstream service is completely down, retrying every request wastes resources and degrades the whole system. The circuit breaker opens when failures exceed a threshold, **failing fast** for a cool-down period, then *half-opens* to probe recovery.
-
-### States
+Retries help with brief failures. When a service is down, retrying every request wastes time and adds load to a service that is already failing. A circuit breaker counts failures. After too many it opens and fails every call at once, without touching the network, for a cool-down period. Then it lets a trial call through to see whether the service has recovered.
 
 ```
-CLOSED ──(failure threshold hit)──▶ OPEN ──(reset timeout)──▶ HALF-OPEN
-   ▲                                                                │
-   └──────────────────(probe succeeds)──────────────────────────────┘
+CLOSED ──(failure threshold reached)──▶ OPEN ──(reset timeout passes)──▶ HALF-OPEN
+   ▲                                      ▲                                  │
+   │                                      └────────(trial call fails)────────┤
+   └───────────────────────(trial call succeeds)─────────────────────────────┘
 ```
 
 | State | Behaviour |
 |---|---|
-| **Closed** | Normal operation; failure count tracked |
-| **Open** | All calls fail fast (no network attempt) |
-| **Half-open** | One probe call allowed; success → Closed, failure → Open |
-
-### Implementation sketch
+| Closed | Calls go through; consecutive failures are counted |
+| Open | Calls fail at once with `CircuitOpenError` |
+| Half-open | One trial call goes through; success closes the circuit, failure reopens it |
 
 ```python
 import asyncio
-from datetime import datetime, timedelta
-from enum import Enum
+import time
+from collections.abc import Awaitable, Callable
+from typing import TypeVar
 
-class CircuitState(Enum):
-    CLOSED = 'CLOSED'
-    OPEN = 'OPEN'
-    HALF_OPEN = 'HALF_OPEN'
+T = TypeVar('T')
+
+class CircuitOpenError(Exception):
+    pass
 
 class CircuitBreaker:
     def __init__(self, failure_threshold: int = 3, reset_timeout: float = 30.0):
-        self.state = CircuitState.CLOSED
-        self.failure_count = 0
         self.failure_threshold = failure_threshold
         self.reset_timeout = reset_timeout
-        self.last_failure_time: datetime | None = None
+        self.failures = 0
+        self.opened_at: float | None = None      # None means closed
+        self.trial_running = False
 
-    async def call(self, coro):
-        if self.state == CircuitState.OPEN:
-            if datetime.now() > self.last_failure_time + timedelta(seconds=self.reset_timeout):
-                self.state = CircuitState.HALF_OPEN
-            else:
-                raise Exception('Circuit is OPEN — failing fast')
-
+    async def call(self, fn: Callable[..., Awaitable[T]], *args, **kwargs) -> T:
+        is_trial = False
+        if self.opened_at is not None:
+            waited = time.monotonic() - self.opened_at
+            if waited < self.reset_timeout or self.trial_running:
+                raise CircuitOpenError('failing fast')
+            self.trial_running = is_trial = True  # half-open: let this one call through
         try:
-            result = await coro
-            self._on_success()
-            return result
+            result = await fn(*args, **kwargs)
         except Exception:
-            self._on_failure()
+            self.failures += 1
+            if is_trial or self.failures >= self.failure_threshold:
+                self.opened_at = time.monotonic() # open, or reopen after a failed trial
             raise
-
-    def _on_success(self):
-        self.failure_count = 0
-        self.state = CircuitState.CLOSED
-
-    def _on_failure(self):
-        self.failure_count += 1
-        self.last_failure_time = datetime.now()
-        if self.failure_count >= self.failure_threshold:
-            self.state = CircuitState.OPEN
+        else:
+            self.failures = 0
+            self.opened_at = None                 # closed
+            return result
+        finally:
+            if is_trial:
+                self.trial_running = False
 ```
 
-### Usage
+The breaker takes a function and its arguments, not a coroutine object. If it took a coroutine, failing fast would leave that coroutine never awaited, and Python would warn about it. The `trial_running` flag means only one request probes the service while the circuit is half-open.
+
+The book's version also applies a timeout to each call and counts failures within a time window. Libraries such as `aiobreaker` and `purgatory` provide breakers with those options.
+
+## Combining retries and the breaker
+
+Put the retries inside the breaker:
 
 ```python
-breaker = CircuitBreaker(failure_threshold=3, reset_timeout=30.0)
+# fragment
+inventory_breaker = CircuitBreaker(failure_threshold=3, reset_timeout=30.0)
 
-async def call_order_service(session, user_id):
-    coro = fetch_orders(session, user_id)
-    return await breaker.call(coro)
-```
-
----
-
-## Combining Retry + Circuit Breaker
-
-```python
-async def resilient_call(session, url):
+async def get_inventory(session, product_id: int):
     try:
-        return await fetch_with_retry(session, url, max_retries=2)
-    except Exception as e:
-        # after retries exhausted, circuit breaker may open
-        print(f'Failed after retries: {e}')
-        raise
+        return await inventory_breaker.call(
+            fetch_with_retry, session, f'http://inventory/products/{product_id}')
+    except (CircuitOpenError, aiohttp.ClientError, TimeoutError):
+        return None                               # optional data: degrade, don't fail
 ```
 
-**Order matters:** retry *inside* the circuit breaker. A circuit breaker trip should not be triggered by retried failures counted multiple times.
+The breaker then counts one failure per request after its retries are used up, instead of one per attempt. When the circuit opens, requests skip both the retries and the network.
 
----
+## Takeaways
+- A BFF fans out downstream calls concurrently. Give every call a timeout, and decide which data is required and which can be dropped.
+- Retry with exponential back-off and jitter, and only for idempotent requests and errors that may clear up.
+- A circuit breaker stops calls to a failing service and probes it with one call before closing again.
+- Async code makes this more urgent: one async BFF can send thousands of concurrent requests to a service that is already struggling.
 
-## Key Takeaway
-In a microservice BFF, use `asyncio.gather` to fan out concurrent downstream calls. Wrap calls in **retry with exponential back-off** for transient failures. Layer a **circuit breaker** on top to fail fast and protect downstream services from overload when there are persistent failures. These patterns are especially impactful with async code because a single async BFF can amplify load onto downstream services very quickly.
+## Interview questions
+
+1. Why add jitter to exponential back-off?
+   <details><summary>Answer</summary>
+
+   Without it, every client that failed at the same moment retries at the same moments (0.1 s, 0.2 s, 0.4 s later), so the recovering service gets synchronized bursts, a thundering herd. Random jitter spreads the retries over each interval and smooths the load.
+
+   </details>
+
+2. A downstream service is down and your async gateway's latency rises to its 30-second timeout on every request. What would you change?
+   <details><summary>Answer</summary>
+
+   Shorten the timeout to what the page can tolerate, add a circuit breaker so calls fail at once after a few failures, and treat the service's data as optional where possible, returning a partial response or a cached value. Also check that pending tasks are cancelled on timeout so they don't pile up.
+
+   </details>
+
+3. Should the circuit breaker wrap the retry loop, or should each retry go through the breaker?
+   <details><summary>Answer</summary>
+
+   Usually the breaker wraps the retry loop. Then one logical request counts as one failure, and an open circuit skips the retries entirely. If each attempt passes through the breaker, one request can trip it alone, and retries continue against a circuit that is already open.
+
+   </details>

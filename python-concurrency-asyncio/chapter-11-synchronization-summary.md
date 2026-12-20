@@ -1,52 +1,61 @@
-# Chapter 11 – Synchronization
+# Chapter 11: Synchronization
 
-## Core Idea
-asyncio's single-threaded model eliminates most thread race conditions, but it does **not** eliminate all concurrency bugs. Any shared state mutated across an `await` point can be corrupted. Chapter 11 introduces asyncio's synchronisation primitives — `Lock`, `Semaphore`, `Event`, and `Condition` — to coordinate coroutines safely.
+## Core idea
+asyncio runs one coroutine at a time, so most of the races that threads suffer cannot happen. Races are still possible wherever a coroutine reads shared state, awaits, and then acts on what it read. The chapter shows such a race and the primitives that prevent it: `Lock`, `Semaphore` and `BoundedSemaphore`, `Event`, and `Condition`.
 
----
+## Single-threaded races
 
-## Single-Threaded Race Conditions
-
-Even without multiple threads, shared state can be corrupted when one coroutine modifies it while another is suspended at `await`.
+Code between two `await`s runs without interruption. A race needs an `await` between reading shared state and acting on it.
 
 ```python
+# sketch
 user_sockets = {'Alice': socket_a, 'Bob': socket_b}
 
 async def message_all():
-    # Build message list — then we AWAIT
-    messages = [send(sock, 'Hello') for _, sock in user_sockets.items()]
-    await asyncio.gather(*messages)   # ← suspension point
+    sends = [send(sock, 'Hello') for sock in user_sockets.values()]
+    await asyncio.gather(*sends)          # suspended here, mid-broadcast
 
 async def disconnect(username):
-    socket = user_sockets.pop(username)   # modifies shared dict
-    socket.close()
+    sock = user_sockets.pop(username)
+    sock.close()
 
-# If disconnect('Alice') runs while message_all is awaiting gather:
-# socket_a is closed, but we already prepared a send to it → crash!
-await asyncio.gather(message_all(), disconnect('Alice'))
+# If disconnect('Alice') runs while message_all is suspended in gather,
+# the pending send to socket_a writes to a closed socket and fails.
 ```
 
-The key difference from threads: in asyncio, races only occur **at `await` points**; in threads, races can occur anywhere.
+The same check-then-act shape appears with plain values:
 
----
+```python
+# sketch
+async def withdraw(amount: int):
+    global balance
+    if balance >= amount:                 # check
+        await record_in_ledger(amount)    # other withdrawals run here
+        balance -= amount                 # act on a stale check: balance can go negative
+```
+
+With threads, a switch can happen between any two bytecodes. With asyncio, it can happen only at an `await`, so you can find every risky spot by reading the code.
 
 ## `asyncio.Lock`
 
-A lock ensures only one coroutine is in a critical section at a time.
+A lock lets one coroutine at a time into a section.
 
 ```python
-from asyncio import Lock
+# fragment
+lock = asyncio.Lock()
 
-lock = Lock()
-
-async def safe_section():
-    async with lock:
-        # only one coroutine runs here at a time
-        await some_async_operation()
+async def withdraw(amount: int):
+    global balance
+    async with lock:                      # other withdrawals wait here
+        if balance >= amount:
+            await record_in_ledger(amount)
+            balance -= amount
 ```
 
-`async with lock` is equivalent to:
+`async with lock` is the same as:
+
 ```python
+# fragment
 await lock.acquire()
 try:
     ...
@@ -54,28 +63,32 @@ finally:
     lock.release()
 ```
 
-### Fix for the socket race above
+The socket race needs one lock that both coroutines share:
+
 ```python
-user_lock = Lock()
+# fragment
+user_lock = asyncio.Lock()
 
-async def message_all(lock):
-    async with lock:   # hold lock during entire send
-        messages = [send(sock, 'Hello') for _, sock in user_sockets.items()]
-        await asyncio.gather(*messages)
+async def message_all():
+    async with user_lock:                 # hold it for the whole broadcast
+        await asyncio.gather(*(send(s, 'Hello') for s in user_sockets.values()))
 
-async def disconnect(username, lock):
-    async with lock:   # wait for message_all to finish before closing
-        socket = user_sockets.pop(username)
-        socket.close()
+async def disconnect(username):
+    async with user_lock:                 # waits until the broadcast finishes
+        user_sockets.pop(username).close()
 ```
 
-### Watch out: one primitive, one event loop
-Before 3.10, a primitive grabbed the current loop when it was created, so a module-level `Lock()` could bind to the wrong loop. Since 3.10 (which also removed the `loop` parameter) it binds lazily, the first time it needs a loop, so module-level creation is fine. The pitfall that remains is sharing one primitive across event loops:
+Holding a lock across slow network sends makes every disconnect wait for the slowest client. The lock-free alternative from Chapter 8 is often better: copy the dict before the first `await` and let failed sends report errors.
+
+`asyncio.Lock` is not reentrant. A coroutine that acquires a lock it already holds waits forever.
+
+### One primitive, one event loop
+Before 3.10, a primitive bound to the current loop when it was created, so a module-level `Lock()` could attach to the wrong loop. Since 3.10, which also removed the `loop` parameter, it binds the first time it has to wait, so creating one at module level is fine. Sharing one primitive across event loops is still an error:
+
 ```python
-# raises RuntimeError
 import asyncio
 
-lock = asyncio.Lock()                       # not bound to any loop yet
+lock = asyncio.Lock()                       # not bound to a loop yet
 
 async def hold():
     async with lock:
@@ -87,115 +100,124 @@ async def main():
 asyncio.run(main())   # OK
 asyncio.run(main())   # RuntimeError: <Lock ...> is bound to a different event loop
 ```
-Typical culprits: several `asyncio.run()` calls in one process, or per-test event loops sharing a module-level lock.
 
----
+This usually comes from several `asyncio.run()` calls in one process, or from test frameworks that create a loop per test while a module-level lock persists.
 
-## `asyncio.Semaphore` — Limiting Concurrency
+## `asyncio.Semaphore`: capping concurrency
 
-A semaphore allows up to `N` coroutines in a section simultaneously. Useful for rate limiting API calls or capping DB connections.
+A semaphore lets up to `N` coroutines into a section at once. Use it to limit requests to an API or work against a resource.
 
 ```python
-from asyncio import Semaphore
+# fragment
+sem = asyncio.Semaphore(10)
 
-sem = Semaphore(10)   # max 10 concurrent HTTP requests
-
-async def rate_limited_fetch(session, url):
-    async with sem:
+async def limited_fetch(session, url):
+    async with sem:                       # at most 10 requests in flight
         async with session.get(url) as response:
             return await response.json()
 
-# All 100 tasks run, but at most 10 hit the API simultaneously
-tasks = [rate_limited_fetch(session, url) for url in urls]
-await asyncio.gather(*tasks)
+# all 100 coroutines start, but at most 10 run the request at once
+await asyncio.gather(*(limited_fetch(session, url) for url in urls))
 ```
 
-A `Lock` is a semaphore with `N=1`.
+A semaphore limits concurrency, not rate. Ten fast requests can still mean hundreds per second. For a requests-per-second limit, use a token bucket (for example the `aiolimiter` package).
 
----
+A plain `Semaphore` lets you call `release()` more times than `acquire()`, which silently raises the limit. `asyncio.BoundedSemaphore` raises `ValueError` instead, and the book recommends it for that reason.
 
-## `asyncio.Event` — Signalling Between Coroutines
+## `asyncio.Event`: signalling
 
-An event is a one-time (or resettable) signal. Waiters block until the event is set.
+An event is a flag that coroutines wait on. `set()` wakes every waiter, and later waiters return at once until `clear()` resets the flag.
 
 ```python
-from asyncio import Event
+import asyncio
 
-event = Event()
+async def waiter(event: asyncio.Event, name: str):
+    print(f'{name} waiting')
+    await event.wait()
+    print(f'{name} released')
 
-async def waiter(name: str):
-    print(f'{name} waiting...')
-    await event.wait()        # blocks until event.set() is called
-    print(f'{name} unblocked!')
-
-async def setter():
-    await asyncio.sleep(2)
-    event.set()               # unblocks ALL waiters simultaneously
+async def setter(event: asyncio.Event):
+    await asyncio.sleep(1)
+    event.set()                           # wakes A and B together
 
 async def main():
-    await asyncio.gather(waiter('A'), waiter('B'), setter())
+    event = asyncio.Event()
+    await asyncio.gather(waiter(event, 'A'), waiter(event, 'B'), setter(event))
+
+asyncio.run(main())
 ```
 
-Call `event.clear()` to reset it so waiters can block again.
-
-| Method | Description |
+| Method | Effect |
 |---|---|
-| `event.set()` | Signal all waiters |
-| `event.clear()` | Reset to unset state |
-| `event.is_set()` | Check current state |
-| `await event.wait()` | Block until set |
+| `event.set()` | Set the flag and wake all waiters |
+| `event.clear()` | Reset the flag |
+| `event.is_set()` | Read the flag |
+| `await event.wait()` | Wait until the flag is set |
 
----
+Typical uses are a shutdown signal, as in Chapter 3, and "the connection is ready" gates.
 
-## `asyncio.Condition` — Conditional Wait
+## `asyncio.Condition`: waiting for a state change
 
-A `Condition` combines a lock and an event. It allows coroutines to wait for an arbitrary condition on shared state, and be notified when it might be true.
+A `Condition` combines a lock with notification. A coroutine holds the lock, checks some shared state, and if the state is not what it needs, calls `wait()`. That releases the lock and sleeps until another coroutine calls `notify()`.
 
 ```python
-from asyncio import Condition
+# fragment
+condition = asyncio.Condition()
+items: list = []
 
-condition = Condition()
-
-async def worker(worker_id: int, items: list):
+async def consumer():
     async with condition:
-        while not items:                     # spurious wakeups: always re-check
-            await condition.wait()           # releases lock and waits
+        await condition.wait_for(lambda: items)   # loops: wait, re-check, wait...
         item = items.pop()
-    process(item)
+    process(item)                                 # outside the lock
 
-async def producer(items: list):
+async def producer(source):
     for item in source:
         async with condition:
             items.append(item)
-            condition.notify()               # wake one waiter
-            # condition.notify_all()         # wake all waiters
-
-async def main():
-    items = []
-    await asyncio.gather(
-        worker(1, items), worker(2, items),
-        producer(items)
-    )
+            condition.notify()                    # wake one waiter
 ```
 
-### `notify` vs. `notify_all`
-- `notify(n=1)` wakes `n` waiters.
-- `notify_all()` wakes all waiters.
+`wait_for(predicate)` is the short form of `while not predicate(): await condition.wait()`. The re-check matters: between the `notify()` and the waiter resuming, another coroutine may already have taken the item.
 
-Always re-check the condition in a `while` loop — another coroutine may have consumed the item before you resumed.
+`notify(n=1)` wakes `n` waiters and `notify_all()` wakes all of them. Both must be called while holding the lock.
 
----
+For the producer and consumer case above, an `asyncio.Queue` (Chapter 12) is simpler. Use a `Condition` when the state is more than "an item is available", such as "the connection is ready and fewer than five jobs are running".
 
-## Synchronisation Primitives Summary
+## Summary
 
-| Primitive | Purpose | Blocks until… |
+| Primitive | Purpose | A waiter resumes when |
 |---|---|---|
-| `Lock` | Mutual exclusion (1 at a time) | Lock released |
-| `Semaphore(N)` | N-way concurrency cap | Semaphore count > 0 |
-| `Event` | One-shot signal | Event set |
-| `Condition` | Wait for arbitrary shared state | `notify` / `notify_all` called, then condition re-checked |
+| `Lock` | One coroutine at a time | The holder releases it |
+| `Semaphore(N)`, `BoundedSemaphore(N)` | At most N at a time | A holder releases a slot |
+| `Event` | A broadcast signal | The flag is set |
+| `Condition` | Wait for any condition on shared state | It is notified and the condition holds |
 
----
+## Takeaways
+- An asyncio race needs an `await` between reading shared state and acting on it. Look for check-then-act across an `await`.
+- Use `Lock` to make such a sequence exclusive. Keep slow I/O out of the locked section when you can, or copy the state first.
+- Use `Semaphore` (preferably `BoundedSemaphore`) to cap concurrency. It does not limit rate.
+- Use `Event` for one-to-many signals and `Condition` for waiting on a state change. Most code needs neither, because a queue or a snapshot avoids the shared state.
 
-## Key Takeaway
-asyncio's single-threaded model narrows the window for races, but shared mutable state across `await` points is still vulnerable. Use `Lock` when one coroutine at a time must own a resource. Use `Semaphore` to cap concurrency (rate limiting, connection pools). Use `Event` for simple go/no-go signalling. Use `Condition` when coroutines must wait for a complex state change. In most asyncio code you will rarely need these — the event loop's cooperative nature usually makes synchronisation unnecessary.
+## Interview questions
+
+1. "asyncio is single-threaded, so it has no race conditions." Is that right?
+   <details><summary>Answer</summary>
+
+   No. It has no races between two `await`s, because nothing else runs there. But any sequence that reads shared state, awaits, and then acts on what it read can interleave with another task. A balance check before an awaited ledger write is the classic case. A lock, or restructuring so the read and write happen with no `await` between them, fixes it.
+
+   </details>
+
+2. How do you limit an async scraper to 10 concurrent requests and to 50 requests per second?
+   <details><summary>Answer</summary>
+
+   A `Semaphore(10)` around each request caps concurrency. The rate needs a separate limiter, such as a token bucket (`aiolimiter.AsyncLimiter(50, 1)`), because a semaphore alone allows any number of requests per second if each one is fast. Use both, plus a bounded connection pool in the HTTP client.
+
+   </details>
+
+3. Why does `Condition.wait()` belong in a loop?
+   <details><summary>Answer</summary>
+
+   A notification means the state may have changed, not that it still holds when the waiter runs. Another coroutine can take the resource between `notify()` and the waiter reacquiring the lock, and `notify_all()` wakes waiters whose condition is not met. Re-check after every wake-up, or use `wait_for(predicate)`, which does the loop for you.
+
+   </details>

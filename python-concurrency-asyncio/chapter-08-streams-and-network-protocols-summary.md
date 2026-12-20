@@ -1,33 +1,53 @@
-# Chapter 8 – Streams and Network Protocols
+# Chapter 8: Streams
 
-## Core Idea
-Chapter 8 moves beyond raw sockets to asyncio's higher-level **Streams API** — `asyncio.start_server` / `open_connection`, `StreamReader`, and `StreamWriter`. It also introduces the lower-level **Protocol API** for full control. The running example is a multi-user chat server that fans messages out to all connected clients concurrently.
+## Core idea
+Streams are asyncio's high-level API for TCP: `asyncio.start_server` and `asyncio.open_connection` hand you a `StreamReader` and a `StreamWriter` instead of raw sockets. The chapter first shows the lower-level transports and protocols that streams are built on, then reads command-line input without blocking, and ends with a multi-user chat server and client.
 
----
+## Transports and protocols
 
-## asyncio Streams
+The lowest public layer is callback-based. A transport moves bytes, and a protocol object you write receives callbacks:
 
-The Streams API hides raw socket management behind two objects:
-
-| Object | Role |
-|---|---|
-| `StreamReader` | Read bytes from a connection (non-blocking) |
-| `StreamWriter` | Write bytes to a connection |
-
-### Server
 ```python
 import asyncio
 
-async def handle_client(reader: asyncio.StreamReader,
-                        writer: asyncio.StreamWriter):
+class EchoProtocol(asyncio.Protocol):
+    def connection_made(self, transport):
+        self.transport = transport
+
+    def data_received(self, data: bytes):
+        self.transport.write(data)      # echo back
+
+    def connection_lost(self, exc):
+        print('Connection closed', exc or '')
+
+async def main():
+    loop = asyncio.get_running_loop()
+    server = await loop.create_server(EchoProtocol, '127.0.0.1', 8000)
+    async with server:
+        await server.serve_forever()
+```
+
+| Callback | Called when |
+|---|---|
+| `connection_made(transport)` | A connection is established |
+| `data_received(data)` | Bytes arrive, in chunks of any size |
+| `eof_received()` | The peer closes its write side |
+| `connection_lost(exc)` | The connection closes (`exc` is `None` for a normal close) |
+
+The book uses protocols to write an HTTP client by hand, with a future that the protocol completes when the response has arrived. Callbacks cannot `await`, so code at this layer is harder to write. Streams wrap it so you can use coroutines instead.
+
+## Stream readers and writers
+
+```python
+import asyncio
+
+async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
     addr = writer.get_extra_info('peername')
     print(f'Connected: {addr}')
     try:
         while data := await reader.read(1024):
-            writer.write(data)          # echo back
-            await writer.drain()        # flush the buffer
-    except asyncio.IncompleteReadError:
-        pass
+            writer.write(data)          # buffers the bytes
+            await writer.drain()        # waits if the buffer is full
     finally:
         writer.close()
         await writer.wait_closed()
@@ -40,34 +60,52 @@ async def main():
 asyncio.run(main())
 ```
 
-### Client
+`write()` is not a coroutine; it only appends to a buffer. `drain()` waits until the buffer drops below its high-water mark, so a slow client slows down its writer instead of growing memory without limit. Call it after each write.
+
+A client:
+
 ```python
 async def tcp_client():
     reader, writer = await asyncio.open_connection('127.0.0.1', 8000)
     writer.write(b'Hello\n')
     await writer.drain()
-    data = await reader.read(1024)
+    data = await reader.readline()
     print(f'Received: {data.decode()}')
     writer.close()
     await writer.wait_closed()
 ```
 
-### Key `StreamReader` methods
-
-| Method | Description |
+| `StreamReader` method | Behaviour |
 |---|---|
-| `read(n)` | Read up to `n` bytes |
-| `readline()` | Read until `\n` |
-| `readexactly(n)` | Read exactly `n` bytes or raise `IncompleteReadError` |
-| `readuntil(separator)` | Read until separator byte sequence |
+| `read(n)` | Up to `n` bytes; `b''` at end of stream |
+| `readline()` | Up to and including `\n` (limit 64 KiB by default) |
+| `readexactly(n)` | Exactly `n` bytes, or `IncompleteReadError` |
+| `readuntil(sep)` | Up to and including the separator |
 
----
+TCP is a byte stream, not a message stream: one `write()` can arrive as several `read()` chunks, and several writes can arrive as one. Frame messages yourself, with newlines and `readline()` or with a length prefix and `readexactly()`.
 
-## Multi-User Chat Server
+## Non-blocking command-line input
 
-A chat server needs to:
-1. Accept connections and track all active users.
-2. On each message from a user, fan it out to every *other* user concurrently.
+`input()` blocks the loop. On Unix, `loop.connect_read_pipe` connects stdin to a `StreamReader`:
+
+```python
+import asyncio
+import sys
+
+async def read_stdin():
+    loop = asyncio.get_running_loop()
+    reader = asyncio.StreamReader()
+    protocol = asyncio.StreamReaderProtocol(reader)
+    await loop.connect_read_pipe(lambda: protocol, sys.stdin)
+    while line := await reader.readline():
+        print(f'Input: {line.decode().strip()}')
+```
+
+The book uses this for a chat client whose terminal keeps printing incoming messages while you type. It puts the terminal in cbreak mode (`tty.setcbreak`) and uses ANSI escape sequences to keep the input line at the bottom of the screen. `connect_read_pipe` does not work with the Windows console; there, read stdin in a thread with `asyncio.to_thread(sys.stdin.readline)`.
+
+## A multi-user chat server
+
+The server tracks connected users and sends each message to every other user:
 
 ```python
 import asyncio
@@ -80,12 +118,11 @@ async def send(writer: asyncio.StreamWriter, text: str):
     await writer.drain()
 
 async def broadcast(sender: str, message: str):
-    recipients = [w for name, w in users.items() if name != sender]   # snapshot, no await inside
+    recipients = [w for name, w in users.items() if name != sender]   # snapshot first
     await asyncio.gather(*(send(w, f'{sender}: {message}\n') for w in recipients),
                          return_exceptions=True)
 
-async def handle_client(reader: asyncio.StreamReader,
-                        writer: asyncio.StreamWriter):
+async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
     username = (await reader.readline()).decode().strip()
     users[username] = writer
     print(f'{username} joined')
@@ -107,63 +144,37 @@ async def main():
 asyncio.run(main())
 ```
 
-Each incoming message spawns a broadcast task so the client coroutine doesn't wait for slow recipients; the `background` set keeps a reference, because the loop holds tasks only weakly. Inside `broadcast`, every recipient gets its own concurrent `send`, so one slow client doesn't delay the rest, and `return_exceptions=True` stops one broken connection from hiding the others. The snapshot of `users` matters: a client can leave, and be deleted from the dict, while a broadcast is suspended at an `await`; iterating the live dict then raises `RuntimeError: dictionary changed size during iteration`.
+- Each message starts a broadcast task, so the sender's read loop never waits for slow recipients. The `background` set keeps the tasks referenced.
+- Each recipient gets its own `send`, so one slow client does not delay the others. `return_exceptions=True` keeps one broken connection from hiding the rest.
+- The list of recipients is copied before the first `await`. If a user disconnects while a broadcast is suspended, iterating the live dict would raise `RuntimeError: dictionary changed size during iteration`.
 
----
+A real server would also time out idle clients and cap each user's backlog, because a client that never reads can make `drain()` wait forever.
 
-## asyncio Protocol API (Lower Level)
+## Takeaways
+- Use streams (`start_server`, `open_connection`) for most TCP code. Drop down to protocols for custom high-performance framing or when writing a library.
+- Call `await writer.drain()` after `write()`, or a slow peer makes your buffers grow.
+- TCP has no message boundaries, so frame your messages.
+- For broadcasts, copy the recipient list and send to each recipient concurrently.
 
-For maximum control (custom framing, performance-critical code), use the Protocol API:
+## Interview questions
 
-```python
-import asyncio
+1. What does `await writer.drain()` do, and what happens if you never call it?
+   <details><summary>Answer</summary>
 
-class EchoProtocol(asyncio.Protocol):
-    def connection_made(self, transport):
-        self.transport = transport
-        print('Connection made')
+   `write()` only appends to the transport's buffer. `drain()` suspends the coroutine while that buffer is above its high-water mark, which applies backpressure from a slow reader. Without it, writing to a slow or stalled client grows the buffer until memory runs out.
 
-    def data_received(self, data: bytes):
-        self.transport.write(data)   # echo back
+   </details>
 
-    def connection_lost(self, exc):
-        print('Connection lost')
+2. A client sends two 100-byte messages and the server's `read(1024)` returns 200 bytes once. Is that a bug?
+   <details><summary>Answer</summary>
 
-async def main():
-    loop = asyncio.get_running_loop()
-    server = await loop.create_server(EchoProtocol, '127.0.0.1', 8000)
-    async with server:
-        await server.serve_forever()
-```
+   No. TCP delivers a stream of bytes and keeps no message boundaries, so reads can merge or split writes. The protocol needs framing, such as newline-delimited messages read with `readline()`, or a fixed-size length header followed by `readexactly(length)`.
 
-| Callback | Called when… |
-|---|---|
-| `connection_made(transport)` | A new connection is established |
-| `data_received(data)` | Data arrives |
-| `eof_received()` | Client closes write side |
-| `connection_lost(exc)` | Connection closed (exc is None if normal) |
+   </details>
 
-Streams are built on top of the Protocol API — prefer Streams unless you need low-level framing.
+3. When would you use the Protocol API instead of streams?
+   <details><summary>Answer</summary>
 
----
+   When writing a library or a protocol implementation where per-message coroutine overhead matters, or when you need direct control of the transport (flow control callbacks, custom buffering, UDP via `create_datagram_endpoint`). For application code, streams are simpler and fast enough.
 
-## Reading Command-Line Input Asynchronously (Unix only)
-
-`loop.connect_read_pipe` wraps stdin as a stream so you can read from it without blocking:
-
-```python
-async def read_stdin():
-    loop = asyncio.get_running_loop()
-    reader = asyncio.StreamReader()
-    protocol = asyncio.StreamReaderProtocol(reader)
-    await loop.connect_read_pipe(lambda: protocol, sys.stdin)
-    while line := await reader.readline():
-        print(f'Input: {line.decode().strip()}')
-```
-
-> **Note:** `connect_read_pipe` is Unix-only. Windows requires a thread-based workaround.
-
----
-
-## Key Takeaway
-The Streams API is the right abstraction for most TCP server/client code. `start_server` + `StreamReader`/`StreamWriter` eliminates raw socket boilerplate. Broadcast patterns (fan-out) should send to each recipient concurrently, over a snapshot of the user list, so a slow or disconnecting client does not block others. Drop down to the Protocol API only for advanced framing or performance requirements.
+   </details>

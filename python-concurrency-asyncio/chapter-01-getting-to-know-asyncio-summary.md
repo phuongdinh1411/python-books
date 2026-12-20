@@ -1,81 +1,93 @@
-# Chapter 1 – Getting to Know asyncio
+# Chapter 1: Getting to know asyncio
 
-## Core Idea
-asyncio is Python's answer to high-concurrency I/O using **single-threaded cooperative multitasking**. One event loop drives many coroutines; each `await` is the only point where control passes to another task. Before diving into the API, Chapter 1 builds the mental model: what I/O-bound and CPU-bound actually mean, why threads have fundamental limits in CPython, and how non-blocking sockets make a single-threaded loop viable.
+## Core idea
+asyncio runs many I/O-bound tasks on one thread by cooperative multitasking. One event loop drives many coroutines, and a coroutine gives up control only at an `await`. Before the API, the chapter builds the mental model: what I/O-bound and CPU-bound mean, why threads in CPython cannot run Python code in parallel, and how non-blocking sockets let one thread serve many connections.
 
----
+## I/O-bound vs. CPU-bound
 
-## I/O-Bound vs. CPU-Bound
-
-| Work type | Time is spent in… | Asyncio helps? |
+| Work type | Time is spent in | Does asyncio help? |
 |---|---|---|
-| **I/O-bound** | Waiting for network, disk, DB | ✅ Yes — await the wait |
-| **CPU-bound** | Computation (math, parsing) | ❌ No — blocks the loop |
+| I/O-bound | Waiting for the network, disk, or a database | Yes: other tasks run during the wait |
+| CPU-bound | Computation (math, parsing, compression) | No: the computation blocks the loop |
 
----
+Most web services are I/O-bound: a request handler spends milliseconds computing and tens or hundreds of milliseconds waiting for a database or another service.
 
-## Concurrency vs. Parallelism
+## Concurrency vs. parallelism
 
-- **Concurrency** — multiple tasks *in progress* at the same time (not necessarily running simultaneously). One thread can be concurrent.
-- **Parallelism** — multiple tasks *executing* at the same physical instant; requires multiple CPU cores.
-- asyncio provides **concurrency** (overlapping waits) not parallelism.
+Concurrency means several tasks are in progress at once, though not necessarily running at the same instant. One thread can be concurrent. Parallelism means several tasks execute at the same physical instant, which needs several CPU cores. asyncio gives you concurrency (overlapping waits), not parallelism.
 
-### Types of multitasking
-
-| Type | Who decides to switch? | Example |
+| Multitasking type | Who decides to switch? | Example |
 |---|---|---|
-| **Preemptive** | OS scheduler | Threads |
-| **Cooperative** | The code itself (`await`) | asyncio |
+| Preemptive | The OS scheduler, at any instruction | Threads |
+| Cooperative | The code itself, at each `await` | asyncio |
 
----
+## Processes, threads, and the GIL
 
-## Processes, Threads, and the GIL
+A process is a running program with its own memory and at least one thread. Several processes can run in parallel on several cores.
 
-**Process:** independent program with its own memory and at least one thread. Multiple processes = true parallelism on multi-core CPUs.
+A thread is a unit of execution that shares memory with the other threads in its process. In the default CPython build, the global interpreter lock (GIL) lets only one thread execute Python bytecode at a time.
 
-**Thread:** a unit of execution that shares memory with sibling threads. Python's GIL prevents more than one thread from executing Python bytecode at a time.
+CPython manages memory with reference counting, and reference counts are not thread-safe, so the GIL serializes bytecode execution. This has two effects:
 
-### The Global Interpreter Lock (GIL)
-- CPython manages memory with **reference counting**. Reference counting is not thread-safe, so the GIL serialises bytecode execution.
-- **Effect on CPU-bound threads:** two threads computing Fibonacci numbers in Python take almost *the same* time as one — the GIL forces them to take turns.
-- **Effect on I/O-bound threads:** the GIL *is released* during I/O operations (network, disk). Two threads making HTTP requests **do** run faster together because each thread releases the GIL while waiting for the network.
+- CPU-bound threads gain nothing. In the book, two threads computing Fibonacci numbers take about as long as one, because the GIL makes them take turns.
+- I/O-bound threads do speed up. A thread releases the GIL while it waits on a socket or file, so two threads making HTTP requests finish in about half the time.
 
 ```
-# Fibonacci (CPU-bound): threads give NO speedup
-fibs_no_threading() ≈ 65 s
-fibs_with_threading() ≈ 66 s   ← actually slower due to thread overhead
+# Fibonacci (CPU-bound): threads give no speedup
+fibs_no_threading()   ≈ 65 s
+fibs_with_threading() ≈ 66 s    # slightly slower: thread overhead
+
+# HTTP status codes (I/O-bound): threads help
+two requests, sequential: 0.23 s
+two requests, threaded:   ~0.12 s    # the GIL is released during the network wait
 ```
 
-```
-# HTTP status codes (I/O-bound): threads DO help
-sync two requests:   0.23 s
-threaded two requests: ~0.12 s   ← GIL released during network wait
-```
+Since the book, CPython has a free-threaded build without the GIL: experimental in 3.13 (PEP 703) and officially supported from 3.14 (PEP 779). It is a separate build (`python3.14t`), and C extensions must support it. The default build still has the GIL, so the rules above apply to most installations.
 
----
+## How single-threaded concurrency works
 
-## How Single-Threaded Concurrency Works
+A socket is the OS object for network communication. Sockets block by default: `recv()` does not return until data arrives. After `socket.setblocking(False)`, `recv()` raises `BlockingIOError` at once if no data is ready.
 
-### Sockets (brief intro)
-A **socket** is a file-like object for network communication. By default sockets are **blocking** — `recv()` does not return until data arrives. Setting `socket.setblocking(False)` makes it raise an error immediately if no data is ready.
+Non-blocking sockets alone would force the program to poll every socket in a loop. The OS offers a better mechanism: `select`, `epoll` (Linux), or `kqueue` (macOS, BSD) take a set of sockets and block until at least one is ready. The event loop is built on that call. On each iteration it:
 
-### The Event Loop
-The event loop is a `while True` loop that:
-1. Holds a set of tasks (coroutines) to run.
-2. On each iteration, checks which tasks are ready (their I/O is complete).
-3. Runs each ready task until it hits an `await` (yields control back).
-4. Waits for I/O using the OS `select`/`epoll`/`kqueue` mechanism when nothing is ready.
+1. Asks the OS which sockets are ready, blocking only if no task can run.
+2. Resumes the task waiting on each ready socket.
+3. Runs that task until its next `await`, where the task hands control back to the loop.
 
 ```
 while True:
-    events = selector.select(timeout=None)   # block until something is ready
+    events = selector.select(timeout=None)   # block until a socket is ready
     for event in events:
         run_task_for(event)                  # run until the next await
 ```
 
-This lets one thread handle thousands of connections — it never spins; it blocks the entire thread only when *all* tasks are waiting.
+One thread can serve thousands of connections this way. It does not spin, and it blocks only when every task is waiting.
 
----
+## Takeaways
+- asyncio is for I/O-bound work with many concurrent waits. Use processes for CPU-bound Python code.
+- asyncio does not bypass the GIL. It runs on one thread, so it never contends for it.
+- asyncio removes most race conditions but not all: state read before an `await` can be stale after it.
+- Suspension points are visible in the code (`await`), which makes interleaving easier to reason about than with threads.
 
-## Key Takeaway
-asyncio targets **I/O-bound, high-concurrency** workloads. It does not speed up CPU-bound Python (use multiprocessing for that), does not bypass the GIL (it is single-threaded, so the GIL is irrelevant), and does not eliminate all race conditions (shared state modified across an `await` can still be inconsistent). Its power is **visible, explicit suspension points** that make reasoning about interleaving tractable.
+## Interview questions
+
+1. A service makes 500 outbound HTTP calls per request and is slow. Would threads, processes, or asyncio help most, and why?
+   <details><summary>Answer</summary>
+
+   The work is I/O-bound, so asyncio (or threads) helps by overlapping the waits. asyncio scales further because a coroutine costs a few kilobytes while a thread costs a stack and OS scheduling. Processes add parallelism the workload does not need, plus pickling and startup cost.
+
+   </details>
+
+2. Why do two threads computing in pure Python not run faster than one in standard CPython?
+   <details><summary>Answer</summary>
+
+   The GIL lets only one thread execute bytecode at a time, so the threads take turns. A thread releases the GIL during blocking I/O and inside many C extensions (NumPy, hashlib, compression), which is why threads still help there. The free-threaded build (3.13 experimental, 3.14 supported) removes this limit.
+
+   </details>
+
+3. What does the event loop do when every task is waiting?
+   <details><summary>Answer</summary>
+
+   It blocks in the OS selector call (`epoll`, `kqueue`, `select`) until a socket is ready or the next timer is due. It does not busy-wait, so an idle asyncio server uses almost no CPU.
+
+   </details>

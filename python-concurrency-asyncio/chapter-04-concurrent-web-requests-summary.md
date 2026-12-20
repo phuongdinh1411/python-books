@@ -1,18 +1,17 @@
-# Chapter 4 – Concurrent Web Requests
+# Chapter 4: Concurrent web requests
 
-## Core Idea
-Chapter 4 introduces `aiohttp` for async HTTP and then teaches the three main asyncio APIs for running multiple coroutines concurrently: `gather`, `as_completed`, and `wait`. Each has different trade-offs around exception handling, ordering, and cancellation.
+## Core idea
+The chapter introduces `aiohttp` for asynchronous HTTP and then the three asyncio functions for running many awaitables at once: `gather`, `as_completed`, and `wait`. They differ in result order, in how they report exceptions, and in what happens to the other tasks when one fails or a timeout passes.
 
----
+## aiohttp basics
 
-## aiohttp Basics
-
-`aiohttp` is an async-native HTTP client/server library. It replaces `requests` for asyncio programs.
+`aiohttp` is an asynchronous HTTP client and server. In asyncio code it takes the place of `requests`.
 
 ```python
-import aiohttp, asyncio
+import asyncio
+import aiohttp
 
-async def fetch_status(session, url: str) -> int:
+async def fetch_status(session: aiohttp.ClientSession, url: str) -> int:
     async with session.get(url) as response:
         return response.status
 
@@ -24,38 +23,40 @@ async def main():
 asyncio.run(main())
 ```
 
-### Asynchronous context managers
-`async with` works like `with` but supports `__aenter__` / `__aexit__` coroutines, allowing setup and teardown to be non-blocking.
+A `ClientSession` owns a connection pool. Create one per application (or per long-lived component) and reuse it. A new session per request opens new TCP and TLS connections every time.
 
-### Setting timeouts
+`async with` is the asynchronous form of `with`: it calls the coroutines `__aenter__` and `__aexit__`, so setup and teardown can await network I/O.
+
+Set timeouts on the session, or override them per request:
+
 ```python
-from aiohttp import ClientTimeout
-
-timeout = ClientTimeout(total=1.0)   # 1-second total timeout
+# fragment
+timeout = aiohttp.ClientTimeout(total=1.0)        # whole request, including the body
 async with aiohttp.ClientSession(timeout=timeout) as session:
-    ...
+    async with session.get(url, timeout=aiohttp.ClientTimeout(total=5)) as r:
+        ...
 ```
 
----
+`httpx` is a common alternative with both a sync and an async client and an API close to `requests`.
 
-## `asyncio.gather` — Run All, Return All
+## `asyncio.gather`: run all, collect all
 
-`gather` takes an iterable of awaitables and runs them concurrently. It returns a list of results in the **same order** as the input.
+`gather` runs awaitables concurrently and returns their results as a list in input order, whatever order they finish in.
 
 ```python
+# fragment
 results = await asyncio.gather(
     fetch_status(session, 'https://example.com'),
     fetch_status(session, 'https://python.org'),
-    fetch_status(session, 'https://aiohttp.readthedocs.io'),
+    fetch_status(session, 'https://docs.aiohttp.org'),
 )
-# [200, 200, 200]  — always in input order
+# [200, 200, 200], in input order
 ```
 
-### Exception handling with gather
-By default, `gather` propagates the first exception immediately, but the other awaitables keep running and are **not** cancelled; their results are simply lost. Use `asyncio.TaskGroup` (3.11+) when one failure should cancel the rest.
+By default the first exception propagates to the caller at once. The other awaitables keep running and are not cancelled, and their results are lost. With `return_exceptions=True`, exceptions are returned in the list in place of results:
 
 ```python
-# Suppress exceptions — get results OR exceptions per item
+# fragment
 results = await asyncio.gather(*coroutines, return_exceptions=True)
 for result in results:
     if isinstance(result, Exception):
@@ -64,55 +65,76 @@ for result in results:
         print('Status:', result)
 ```
 
-**When to use:** you need *all* results and their order matters, or you want a simple fan-out/fan-in.
+Use `gather` when you need every result in a known order.
 
----
-
-## `asyncio.as_completed` — Process Results As They Arrive
-
-`as_completed` wraps each awaitable in a task and yields futures in **completion order** (fastest first).
+Since the book, Python 3.11 added `asyncio.TaskGroup`. When one task fails, the group cancels the others and raises an `ExceptionGroup` with every failure, which you handle with `except*`:
 
 ```python
-import asyncio
-from aiohttp import ClientSession
+# fragment
+try:
+    async with asyncio.TaskGroup() as tg:
+        tasks = [tg.create_task(fetch_status(session, url)) for url in urls]
+    statuses = [t.result() for t in tasks]
+except* aiohttp.ClientError as eg:
+    print(f'{len(eg.exceptions)} request(s) failed')
+```
 
+Use `TaskGroup` when the results only make sense together and a failure should stop the rest.
+
+## `asyncio.as_completed`: results as they arrive
+
+`as_completed` yields awaitables in completion order, fastest first.
+
+```python
+# fragment
 async def main():
-    async with ClientSession() as session:
-        requests = [fetch_status(session, url) for url in urls]
-        for future in asyncio.as_completed(requests):
-            status = await future
+    async with aiohttp.ClientSession() as session:
+        pending = [fetch_status(session, url) for url in urls]
+        for next_done in asyncio.as_completed(pending):
+            status = await next_done
             print(f'Got status: {status}')   # printed as each response arrives
 ```
 
-### With timeout
-`timeout=` is **one deadline for the whole loop**, not per request. Once it passes, every remaining `await` raises `TimeoutError`, and the slow tasks keep running until you cancel them:
+Since 3.13, `as_completed` also supports `async for`, and it then yields the original tasks, so you can tell which request finished:
+
 ```python
-tasks = [asyncio.create_task(fetch_status(session, url)) for url in urls]
-for future in asyncio.as_completed(tasks, timeout=2.0):
-    try:
-        status = await future
-    except asyncio.TimeoutError:
-        print('Deadline passed')
-for task in tasks:
-    task.cancel()                     # no-op for tasks that already finished
+# fragment
+tasks = {asyncio.create_task(fetch_status(session, u)): u for u in urls}
+async for task in asyncio.as_completed(tasks):
+    print(tasks[task], task.result())
 ```
 
-For a per-request limit, put the timeout inside the coroutine:
+`timeout=` sets one deadline for the whole iteration, not one per request. When it passes, each remaining `await` raises `TimeoutError`, and the slow tasks keep running until you cancel them:
+
 ```python
+# fragment
+tasks = [asyncio.create_task(fetch_status(session, url)) for url in urls]
+for next_done in asyncio.as_completed(tasks, timeout=2.0):
+    try:
+        status = await next_done
+    except TimeoutError:
+        print('Deadline passed')
+for task in tasks:
+    task.cancel()                     # no effect on tasks that already finished
+```
+
+For a limit per request, put the timeout inside the coroutine:
+
+```python
+# fragment
 async def fetch_status_within(session, url: str, seconds: float = 2.0) -> int:
     async with asyncio.timeout(seconds):    # 3.11+
         return await fetch_status(session, url)
 ```
 
-**When to use:** you want to process results incrementally (e.g., update a progress bar, pipeline outputs).
+Use `as_completed` when you can act on each result alone, for example to update a progress bar or pass items to the next stage.
 
----
+## `asyncio.wait`: sets of done and pending tasks
 
-## `asyncio.wait` — Fine-Grained Control
-
-`wait` gives the most control. It takes a set of awaitables and returns two sets: `done` and `pending`.
+`wait` takes tasks and returns two sets, `done` and `pending`. It gives the most control and does the least for you.
 
 ```python
+# fragment
 done, pending = await asyncio.wait(tasks, timeout=1.0)
 
 for task in done:
@@ -122,22 +144,23 @@ for task in pending:
     task.cancel()
 ```
 
-### Return conditions (`return_when` parameter)
+`return_when` controls when it returns:
 
-| Constant | Returns when… |
+| Constant | Returns when |
 |---|---|
-| `ALL_COMPLETED` (default) | All tasks finish |
-| `FIRST_COMPLETED` | Any one task finishes |
-| `FIRST_EXCEPTION` | Any one task raises an exception |
+| `ALL_COMPLETED` (default) | Every task has finished |
+| `FIRST_COMPLETED` | At least one task has finished |
+| `FIRST_EXCEPTION` | A task raises, or all finish |
 
 ```python
-# Stop as soon as the first task finishes
+# fragment
 done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
 ```
 
-### Watching for exceptions
-`wait` does **not** raise exceptions automatically. You must inspect each done task:
+`wait` never raises a task's exception. Check each finished task:
+
 ```python
+# fragment
 done, _ = await asyncio.wait(tasks)
 for task in done:
     if task.exception():
@@ -146,27 +169,51 @@ for task in done:
         print('Result:', task.result())
 ```
 
-### Always wrap coroutines in tasks first
-Since 3.11, passing raw coroutines to `wait` raises `TypeError`:
+Since 3.11, `wait` accepts only tasks and futures. Passing coroutines raises `TypeError`, so wrap them first:
+
 ```python
+# fragment
 tasks = [asyncio.create_task(coro) for coro in coroutines]
 done, pending = await asyncio.wait(tasks)
 ```
 
----
+`wait` never cancels the tasks in `pending`. Cancel them yourself, or they keep running.
 
-## Comparison Table
+## Comparison
 
-| API | Order of results | Exception behaviour | Best for |
+| API | Result order | When a task fails | Best for |
 |---|---|---|---|
-| `gather` | Input order | Raises first exception; others keep running (or `return_exceptions=True`) | Fan-out + collect all |
-| `as_completed` | Completion order | Raises per item as you iterate; `timeout` is one overall deadline | Streaming / pipelines |
-| `wait` | Unordered sets | Never raises; you inspect tasks | Fine-grained control, timeouts, partial completion |
+| `gather` | Input order | Raises the first exception; the others keep running. Or returns exceptions with `return_exceptions=True` | Fan out, collect everything |
+| `TaskGroup` | Input order (read `task.result()`) | Cancels the others; raises `ExceptionGroup` | All-or-nothing work |
+| `as_completed` | Completion order | Raises when you await that item; `timeout` is one overall deadline | Processing results one by one |
+| `wait` | Unordered sets | Never raises; you inspect each task | Racing tasks, partial results, custom timeouts |
 
----
+## Takeaways
+- Reuse one `ClientSession`, and set timeouts on it.
+- `gather` returns results in input order. Its first exception does not cancel the other awaitables.
+- `TaskGroup` cancels the others on failure and reports every error in an `ExceptionGroup`.
+- `as_completed` hands you results as they finish. Its `timeout` covers the whole loop, so use `asyncio.timeout()` inside each coroutine for per-request limits.
+- `wait` takes tasks, not coroutines, never raises, and never cancels `pending`.
 
-## Key Takeaways
-- `gather` is the everyday workhorse: results come back in input order, and the first exception is raised **without cancelling** the siblings.
-- `TaskGroup` is the cancel-on-failure alternative: siblings are cancelled and errors arrive as an `ExceptionGroup`, caught with `except*`.
-- `as_completed` streams results as they finish; its `timeout` is one global deadline, so use `asyncio.timeout()` inside each coroutine for per-request limits.
-- `wait` gives `FIRST_COMPLETED`/`FIRST_EXCEPTION` and per-task inspection. It takes tasks, not coroutines, and never cancels `pending`; cancel them yourself or they leak.
+## Interview questions
+
+1. You fan out 20 requests with `gather` and one raises. What happens to the other 19?
+   <details><summary>Answer</summary>
+
+   They keep running, because `gather` does not cancel anything by default. The caller gets the first exception, and the other results are discarded when they arrive. Use `return_exceptions=True` to collect everything, or `TaskGroup` to cancel the rest when one fails.
+
+   </details>
+
+2. How do you call three replicas and use whichever answers first?
+   <details><summary>Answer</summary>
+
+   Create three tasks, `await asyncio.wait(tasks, return_when=FIRST_COMPLETED)`, take the result from `done` (checking it did not fail), and cancel everything in `pending`. Without the cancel, the slower requests keep using connections and server capacity.
+
+   </details>
+
+3. What is wrong with `for f in asyncio.as_completed(tasks, timeout=2)` when you want each request to have 2 seconds?
+   <details><summary>Answer</summary>
+
+   The timeout is one deadline for the whole iteration, measured from the call. After 2 seconds every remaining item raises `TimeoutError`, however long each one has actually run, and the tasks are not cancelled. Put `asyncio.timeout(2)` (or `ClientTimeout`) inside each request instead.
+
+   </details>
