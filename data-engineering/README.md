@@ -14,7 +14,7 @@ It is written against the [WorldQuant Senior Software Engineer posting](https://
 | Airflow and dbt ELT pipeline with incremental models | Orchestration, idempotency, data modeling |
 | PySpark batch job reading and writing Delta Lake | Distributed processing, skew, small files |
 | Kafka producer and consumer with idempotent upserts | At-least-once delivery, lag, DLQs |
-| Capstone blueprint: Bronze, Silver, and Gold layers fed by CDC | All pillars combined |
+| Capstone: research data platform for a security master, vendor prices, and ticks | All pillars combined, plus point-in-time correctness |
 | Instrumented pipeline, a game-day incident, and its post-mortem | Observability, SLOs, incident response |
 
 ## Where to start
@@ -124,15 +124,15 @@ Paid books worth borrowing from a library or an O'Reilly trial: *Designing Data-
 
 ## Capstone
 
-An e-commerce analytics platform that:
+A research data platform of the kind a quant firm's data team runs:
 
-- captures changes from a PostgreSQL source with Debezium and Kafka, with an optional Airflow batch path for comparison
-- lands raw events in Bronze (append-only Parquet), merges them into a Silver Delta table ordered by WAL position, and builds Gold marts in PostgreSQL with dbt
-- runs PySpark for Bronze to Silver, dbt incremental models for Gold, and Airflow for orchestration, retries, and alerts
-- serves ad-hoc queries with DuckDB reading the Delta table
-- includes unit tests, integration tests, a CI workflow, and consumer-lag monitoring
+- a PostgreSQL security master (identifiers with validity ranges, corporate actions, index membership) streamed into the lake with Debezium and Kafka
+- vendor end-of-day price files landed by Airflow, mapped from ticker to `security_id` as of each row's date, and stored as append-only versions with `available_at` and `recorded_at`
+- simulated trades and quotes (or real crypto feeds through cryptofeed), deduplicated, quarantined, and rolled into 1-minute bars that late trades can correct
+- dbt Gold models for latest prices, total returns with delisting returns, and a point-in-time universe, with tests that catch missing splits and survivorship bias
+- a DuckDB research API that reads "as computable" or "as recorded", as-of-joins trades to quotes, and pins table versions in a backtest manifest
 
-It is a blueprint: the configuration covers known integration traps, but the full stack has not been run end to end. See [09-capstone/README.md](09-capstone/README.md).
+The seed data plants a ticker change, a reused ticker, splits, dividends, a bankruptcy, vendor corrections, and bad ticks, and each one has an acceptance test. The unit tests (Spark, Delta, and the research API) pass; the full Docker stack has not been run end to end. See [09-capstone/README.md](09-capstone/README.md).
 
 ## Local setup
 
@@ -149,8 +149,8 @@ uv init && uv add duckdb polars pandas pyarrow sqlalchemy psycopg2-binary \
 docker run -d --name de_postgres \
   -e POSTGRES_PASSWORD=pass -p 5432:5432 postgres:16
 
-# Full capstone stack (pillars 5-9)
-cd 09-capstone && docker compose up -d
+# Full capstone stack (pillars 5-9): build the project from 09-capstone/README.md, then
+make up && make register-connector
 ```
 
 ## How the pieces fit

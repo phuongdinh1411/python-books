@@ -33,7 +33,7 @@ This course covers the data engineering half. The [Quant SWE course](../quant-sw
 | Nice: Scala for Spark, C++, Rust | Pillar 6 (Spark concepts only) | Not covered. Be honest; show that you know where they would help |
 | Nice: React/TypeScript | Not covered | Out of scope |
 | Nice: team leadership, sprints, code review, mentoring | Quant SWE 09, 27 | Two stories: a review that changed a design, and someone you helped grow |
-| Nice: financial services background | Pillar 11 sections 5 to 7; Quant SWE 01, 02, 16 | Explain look-ahead bias, survivorship bias, corporate-action adjustment, and point-in-time joins |
+| Nice: financial services background | Pillar 11 sections 5 to 7; capstone; Quant SWE 01, 02, 16 | Explain look-ahead bias, survivorship bias, corporate-action adjustment, and point-in-time joins, using the capstone's planted scenarios as examples |
 
 ### Platform design topics
 
@@ -114,4 +114,4 @@ Prepare one real story for each line below. Use the same shape for all of them: 
 
 - Scala, C++, Rust, React, and TypeScript are not covered by either course. If one comes up, say what you know and how you would ramp up.
 - SQLAlchemy's ORM (sessions, loading strategies) is covered only lightly. If the recruiter says the team uses it heavily, work through the SQLAlchemy 2.0 tutorial and the N+1 problem in Pillar 3.
-- The capstone is a blueprint that has not been run end to end. If you show it, run it first and be ready to say which parts you ran.
+- The capstone's unit tests have been run, but the full Docker stack has not. If you show it, run it first and be ready to say which parts you ran. Its "In the interview" section maps likely questions to the parts of the project that answer them.
