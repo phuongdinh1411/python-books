@@ -1,11 +1,10 @@
-# Chapter 3 – Asyncio Walk-Through
+# Chapter 3: Asyncio walk-through
 
-## Core Idea
-This chapter is the technical heart of the book. It covers the Asyncio API from the ground up: coroutines, the event loop, tasks, futures, `async with`, `async for`, async generators, async comprehensions, and proper startup/shutdown handling.
+## Core idea
 
----
+This chapter carries most of the book's technical content. It builds up the asyncio API from coroutines through the event loop, tasks, futures, `async with`, `async for`, async generators, and async comprehensions, and ends with how to start and stop a program cleanly.
 
-## Quickstart — The 5 Things You Need
+## Quickstart
 
 ```python
 import asyncio, time
@@ -18,41 +17,37 @@ async def main():
 asyncio.run(main())
 ```
 
-The 5 essential operations:
-1. Start the event loop (`asyncio.run()`)
-2. Define and call `async def` functions
-3. Create tasks (`asyncio.create_task()`)
-4. Wait for multiple tasks (`asyncio.gather()`)
-5. Run blocking code in a thread (`loop.run_in_executor()`)
+Most application code needs only five operations:
 
----
+1. Start the event loop with `asyncio.run()`.
+2. Define `async def` functions and call them.
+3. Create tasks with `asyncio.create_task()`.
+4. Wait for several tasks with `asyncio.gather()`.
+5. Run blocking code in a thread with `loop.run_in_executor()`.
 
-## The Tower of Asyncio (API Hierarchy)
+## The tower of asyncio
 
-| Tier | Concept | What you use |
-|---|---|---|
-| **Tier 9** | **Streams** | `StreamReader`, `StreamWriter`, `open_connection()`, `start_server()` |
-| Tier 8 | Protocols | `Protocol` class |
-| Tier 7 | Transports | `BaseTransport` |
-| **Tier 6** | **Tools** | `asyncio.Queue` |
-| **Tier 5** | **Executors** | `run_in_executor()` |
-| **Tier 4** | **Tasks** | `asyncio.Task`, `create_task()` |
-| Tier 3 | Futures | `asyncio.Future` |
-| **Tier 2** | **Event loop** | `asyncio.run()`, `BaseEventLoop` |
-| **Tier 1** | **Coroutines** | `async def`, `await`, `async with`, `async for` |
+The book arranges the API in tiers, from the language features at the bottom to the high-level networking API at the top.
 
-**Bold tiers = end-user developer focus.** The rest is mainly for framework designers.
-
----
+| Tier | Concept | What you use | Who needs it |
+|---|---|---|---|
+| 9 | Streams | `StreamReader`, `StreamWriter`, `open_connection()`, `start_server()` | Application developers |
+| 8 | Protocols | `Protocol` class | Framework authors |
+| 7 | Transports | `BaseTransport` | Framework authors |
+| 6 | Tools | `asyncio.Queue` | Application developers |
+| 5 | Executors | `run_in_executor()` | Application developers |
+| 4 | Tasks | `asyncio.Task`, `create_task()` | Application developers |
+| 3 | Futures | `asyncio.Future` | Framework authors |
+| 2 | Event loop | `asyncio.run()`, `BaseEventLoop` | Application developers |
+| 1 | Coroutines | `async def`, `await`, `async with`, `async for` | Application developers |
 
 ## Coroutines
 
-- An `async def` function is a **coroutine function** (not a coroutine itself)
-- Calling it returns a **coroutine object**: `coro = f()`
-- The event loop drives coroutines via `.send(None)` internally
-- A coroutine "returns" by raising `StopIteration` with the return value
-- Cancellation works by injecting `CancelledError` via `.throw()`
-- **Always handle `CancelledError` cleanly** — never just absorb and continue
+- An `async def` function is a coroutine function, not a coroutine. Calling it returns a coroutine object: `coro = f()`.
+- The event loop drives a coroutine by calling `.send(None)` on it.
+- A coroutine finishes by raising `StopIteration`, which carries the return value.
+- Cancellation works by throwing `CancelledError` into the coroutine with `.throw()`.
+- Handle `CancelledError` by cleaning up and letting it propagate. Do not swallow it and carry on.
 
 ```python
 async def main():
@@ -65,32 +60,28 @@ async def main():
         raise  # re-raise is idiomatic
 ```
 
----
+## The event loop
 
-## Event Loop
+- Use `asyncio.get_running_loop()`. It works inside a coroutine or a callback running on the event-loop thread.
+- Avoid `asyncio.get_event_loop()` in new code. Its behavior outside a running loop has changed between Python versions, and it can raise `RuntimeError`.
+- Since Python 3.7, write `asyncio.create_task(coro)` rather than `loop.create_task(coro)`.
 
-- `asyncio.get_running_loop()` — **recommended**, available in a coroutine or callback running on the event-loop thread
-- `asyncio.get_event_loop()` — avoid for new application code; behavior outside a running loop varies by Python version and can raise `RuntimeError`
-- From Python 3.7+: use `asyncio.create_task(coro)` instead of `loop.create_task(coro)`
-
----
-
-## Tasks and Futures
+## Tasks and futures
 
 | | `Future` | `Task` |
 |---|---|---|
-| Represents | Any async completion state | A running coroutine |
+| Represents | Any result that will be available later | A running coroutine |
 | Created by | `asyncio.Future()` | `asyncio.create_task(coro)` |
 | Result comes from | `.set_result(val)` | The coroutine's `return` value |
 | Can be cancelled | Yes | Yes |
 
-- **Use `create_task()`**, not `ensure_future()` — `ensure_future()` is a framework-designer utility
-- `asyncio.gather(*tasks)` returns results in input order when all succeed. By default, the first exception propagates immediately; other tasks are not automatically cancelled. Use `return_exceptions=True` to collect failures as results.
-- **Modern addition (Python 3.11+)**: `asyncio.TaskGroup` scopes task lifetime, awaits children, and cancels siblings when a child fails with a non-cancellation exception. Use `asyncio.timeout()` for bounded waits; do not swallow cancellation.
+`Task` is a subclass of `Future`. Use `create_task()` in application code; `ensure_future()` is a utility for framework authors.
 
----
+`asyncio.gather(*tasks)` returns results in the order of its arguments when every task succeeds. By default the first exception propagates to the caller at once, and the other tasks keep running; they are not cancelled. Pass `return_exceptions=True` to get failures back as results.
 
-## Async Context Managers: `async with`
+Python 3.11 added `asyncio.TaskGroup`, which scopes task lifetime: it waits for its children and cancels the rest when one fails with an exception other than cancellation. It also added `asyncio.timeout()` for bounded waits. In both cases, do not swallow cancellation.
+
+## Async context managers: `async with`
 
 ```python
 from contextlib import asynccontextmanager
@@ -103,31 +94,28 @@ async def web_page(url):
     finally:
         await update_stats(url)  # attempted even if the body raises
 
-async with web_page('google.com') as data:
-    process(data)
+async def main():
+    async with web_page('google.com') as data:
+        process(data)
 ```
 
-- Use `@asynccontextmanager` (from `contextlib`) for simple cases
-- For blocking code you can't modify, use `run_in_executor()` inside the context manager
+`@asynccontextmanager` from `contextlib` covers the simple cases. If the setup or teardown calls blocking code you cannot change, run that code with `run_in_executor()` inside the context manager.
 
----
+## Async iterators: `async for`
 
-## Async Iterators: `async for`
+An async iterator implements two methods:
 
-Requires the object to implement:
-- `def __aiter__(self)` — returns `self`
-- `async def __anext__(self)` — returns next value or raises `StopAsyncIteration`
+- `def __aiter__(self)`, which returns `self`
+- `async def __anext__(self)`, which returns the next value or raises `StopAsyncIteration`
 
 ```python
 async for value in OneAtATime(redis, keys):
     await do_something_with(value)
 ```
 
----
+## Async generators
 
-## Async Generators (simpler!)
-
-An `async def` function with `yield` = an **async generator** — much simpler than implementing `__aiter__`/`__anext__`:
+An `async def` function that contains `yield` is an async generator. It is much shorter than a class with `__aiter__` and `__anext__`:
 
 ```python
 async def one_at_a_time(redis, keys):
@@ -139,9 +127,7 @@ async for value in one_at_a_time(redis, keys):
     await process(value)
 ```
 
----
-
-## Async Comprehensions
+## Async comprehensions
 
 ```python
 result = [x async for x in async_generator()]           # list
@@ -150,11 +136,10 @@ result = {x async for x in async_generator()}           # set
 result = [await f(x) async for f, x in async_generator()]  # with await
 ```
 
----
+## Startup and shutdown
 
-## Startup and Shutdown
+The standard entry point:
 
-**The standard pattern:**
 ```python
 async def main():
     pass  # replace with your app logic
@@ -165,23 +150,18 @@ except KeyboardInterrupt:
     print("Bye!")
 ```
 
-`asyncio.run()` automatically:
-1. Collects all pending tasks
-2. Cancels them (raises `CancelledError` inside each)
-3. Gathers them with `return_exceptions=True`
-4. Closes the loop
+When `main()` returns, `asyncio.run()` collects the tasks that are still pending, cancels them (raising `CancelledError` inside each), gathers them with `return_exceptions=True`, and closes the loop.
 
-**Key rules:**
-- Avoid creating new tasks inside `CancelledError` handlers — they won't be awaited by `asyncio.run()`
-- Use `gather(*tasks, return_exceptions=True)` during shutdown so one failure doesn't abort the rest
-- Handle `SIGTERM` in addition to `KeyboardInterrupt` in production services
-- Once you receive a shutdown signal, **ignore subsequent signals** to prevent double-shutdown
+Rules for shutdown:
 
----
+- Do not create new tasks inside a `CancelledError` handler. `asyncio.run()` has already collected the pending tasks and will not await the new ones.
+- During shutdown, gather with `return_exceptions=True` so that one failure does not stop the others from finishing.
+- A production service should handle `SIGTERM` as well as `KeyboardInterrupt`.
+- After the first shutdown signal, ignore further signals so the shutdown does not start twice.
 
-## Blocking Code in Async Programs
+## Blocking code in async programs
 
-**Never block the event loop.** For code you can't convert to async, use an executor:
+A blocking call freezes the event loop and every task on it. Run code that you cannot convert to async in an executor:
 
 ```python
 import asyncio
@@ -196,13 +176,12 @@ async def main():
     result = await loop.run_in_executor(None, blocking_io)
 ```
 
----
+## Takeaways
 
-## Key Takeaways
-- `async def` functions return **coroutine objects** — they don't run until scheduled
-- `await` marks where the event loop may switch to another coroutine
-- Use `asyncio.run()` as the entry point — it handles loop lifecycle automatically
-- Use `create_task()` to run coroutines concurrently; use `gather()` to wait for multiple
-- Use `asyncio.to_thread(blocking_fn)` (Python 3.9+) or the default thread executor for blocking I/O. Use an explicitly supplied process pool for CPU-bound Python work on GIL-enabled CPython.
-- Proper shutdown requires cancelling all tasks and waiting for them — `asyncio.run()` does this for you
-- `async with`, `async for`, and async generators bring async support to familiar Python patterns
+- An `async def` function returns a coroutine object, which does not run until it is awaited or scheduled.
+- `await` marks where the event loop may switch to another coroutine.
+- Use `asyncio.run()` as the entry point; it manages the loop's lifecycle.
+- Use `create_task()` to run coroutines concurrently and `gather()` to wait for several of them.
+- For blocking I/O, use `asyncio.to_thread(blocking_fn)` (Python 3.9 and later) or the default thread executor. For CPU-bound Python on GIL-enabled CPython, pass a process pool to `run_in_executor()`.
+- A clean shutdown cancels every task and waits for it to finish, and `asyncio.run()` does this for you.
+- `async with`, `async for`, and async generators are the async forms of patterns you already know.

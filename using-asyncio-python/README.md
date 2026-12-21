@@ -1,48 +1,46 @@
-# Using Asyncio in Python — Learner Guide
+# Using Asyncio in Python: learner guide
 
 [All books](../README.md)
 
-## The Book in One Minute
+Notes on *Using Asyncio in Python* by Caleb Hattingh (O'Reilly, 2020). The notes cover chapters 1 to 5 and Appendix A, the history of async support in Python. They also mention later additions to the standard library: `asyncio.to_thread` (Python 3.9) and `asyncio.TaskGroup` and `asyncio.timeout` (Python 3.11). Each one is marked with its version where it appears.
 
-**Main question:** how do you run many I/O-bound tasks concurrently on one thread without the bugs that threads invite?
+## The book in one paragraph
 
-**Answer:** use cooperative multitasking. Coroutines yield control at `await`, so an event loop can interleave thousands of waiting tasks while keeping the switch points visible in the source.
+The book asks how to run many I/O-bound tasks at once on a single thread while avoiding the bugs that threads invite. Its answer is cooperative multitasking. A coroutine gives up control at each `await`, so one event loop can interleave thousands of waiting tasks, and you can see in the source every place a switch can happen. Code between two `await` points on the same loop never interleaves with other tasks, but an invariant that spans an `await` can still race.
 
-**Mental model:** one event loop drives many coroutines. Each `await` is a point where another task may run. Nothing between two suspension points on the same loop is interleaved, but an invariant that spans an `await` can still race.
+## Quick route (30 to 45 minutes)
 
-**Coverage note:** these notes follow Caleb Hattingh's book (chapters 1–5 plus the history appendix). They mix book-era material with later additions such as `asyncio.TaskGroup`, `asyncio.timeout`, and `asyncio.to_thread` (Python 3.11+/3.9+); version notes flag these where identified.
+1. [Ch. 1: Introducing asyncio](chapter-01-introducing-asyncio-summary.md): what cooperative multitasking gives you and what it does not.
+2. [Ch. 2: The truth about threads](chapter-02-truth-about-threads-summary.md): why race conditions make visible switch points worth having.
+3. [Ch. 3: Asyncio walk-through](chapter-03-asyncio-walkthrough-summary.md): the part of the API you use every day.
+4. [Ch. 4: Libraries and case studies](chapter-04-asyncio-libraries-summary.md): Streams, queues, and real clients in use.
+5. [Ch. 5: Concluding thoughts and history](chapter-05-concluding-thoughts-and-history-summary.md): how the syntax evolved.
 
-## Quick Route (About 30–45 Minutes)
+Spend most of your time on Chapter 3, which carries the technical content. Chapter 4 is a set of patterns; read the case studies you need.
 
-1. [Ch. 1: Introducing asyncio](chapter-01-introducing-asyncio-summary.md) — what cooperative multitasking buys you, and what it does not.
-2. [Ch. 2: The truth about threads](chapter-02-truth-about-threads-summary.md) — why race conditions motivate visible suspension points.
-3. [Ch. 3: Asyncio walk-through](chapter-03-asyncio-walkthrough-summary.md) — the core API you actually use day to day.
-4. [Ch. 4: Libraries and case studies](chapter-04-asyncio-libraries-summary.md) — applying it with Streams, queues, and real clients.
-5. [Ch. 5: Concluding thoughts and history](chapter-05-concluding-thoughts-and-history-summary.md) — how the syntax evolved and where to go next.
-
-Chapter 3 is the technical heart; spend the most time there. Treat Chapter 4 as a menu of patterns, not a reading assignment.
-
-## Chapter Map
+## Chapter map
 
 | Chapter | What to retain |
 |---|---|
-| [1 — Introducing asyncio](chapter-01-introducing-asyncio-summary.md) | Asyncio targets high-concurrency I/O; it does not speed up CPU work, replace threads, or remove all races |
-| [2 — The truth about threads](chapter-02-truth-about-threads-summary.md) | Threads suit blocking I/O and GIL-releasing native work; read-modify-write across a switch is the classic race |
-| [3 — Asyncio walk-through](chapter-03-asyncio-walkthrough-summary.md) | Coroutines, the event loop, tasks/futures, `async with`/`async for`, and clean startup/shutdown |
-| [4 — Libraries and case studies](chapter-04-asyncio-libraries-summary.md) | Streams, decoupling with `asyncio.Queue`, aiohttp, ØMQ, asyncpg, and Janus for thread bridging |
-| [5 — Concluding thoughts and history](chapter-05-concluding-thoughts-and-history-summary.md) | `async`/`await` is syntax built on generators; lean on framework APIs over raw internals |
+| [1. Introducing asyncio](chapter-01-introducing-asyncio-summary.md) | Asyncio is for high-concurrency I/O. It does not speed up CPU work, replace threads, or remove every race |
+| [2. The truth about threads](chapter-02-truth-about-threads-summary.md) | Threads suit blocking I/O and native work that releases the GIL; a read-modify-write interrupted by a thread switch is the classic race |
+| [3. Asyncio walk-through](chapter-03-asyncio-walkthrough-summary.md) | Coroutines, the event loop, tasks and futures, `async with` and `async for`, and clean startup and shutdown |
+| [4. Libraries and case studies](chapter-04-asyncio-libraries-summary.md) | Streams, decoupling with `asyncio.Queue`, aiohttp, ØMQ, asyncpg, and Janus for passing data between threads and coroutines |
+| [5. Concluding thoughts and history](chapter-05-concluding-thoughts-and-history-summary.md) | `async` and `await` grew out of generators; in applications, use framework APIs over raw asyncio internals |
 
-## Do Not Confuse
+## Do not confuse
 
-- **Coroutine function vs. coroutine object:** calling an `async def` returns a coroutine object; it does not run until awaited or scheduled as a task.
-- **Visible switch points vs. no races:** tasks only switch at `await`, but shared state touched across an `await` can still need `asyncio.Lock`. Thread and external-resource races also remain.
-- **Thread offloading vs. CPU parallelism:** `run_in_executor(None, fn)` and `asyncio.to_thread(fn)` use a thread pool, good for blocking I/O. CPU-bound Python still needs a process pool on GIL-enabled CPython.
-- **`create_task` vs. `ensure_future`:** prefer `create_task` in application code; `ensure_future` is a framework utility.
-- **Bounded vs. unbounded queues:** an unbounded `asyncio.Queue` turns a slow consumer into growing memory. Bound it and choose a policy for when it fills.
+| These | Difference |
+|---|---|
+| Coroutine function and coroutine object | Calling an `async def` function returns a coroutine object. Nothing runs until you await it or schedule it as a task |
+| Visible switch points and freedom from races | Tasks switch only at `await`, but shared state read before an `await` and written after it can still need `asyncio.Lock`. Races with threads and external resources remain |
+| Offloading to a thread and CPU parallelism | `run_in_executor(None, fn)` and `asyncio.to_thread(fn)` use a thread pool, which suits blocking I/O. CPU-bound Python on GIL-enabled CPython still needs a process pool |
+| `create_task` and `ensure_future` | Use `create_task` in application code; `ensure_future` is a utility for framework authors |
+| Bounded and unbounded queues | With an unbounded `asyncio.Queue`, a slow consumer turns into growing memory use. Bound the queue and decide what happens when it fills |
 
-## Practice (10–20 Minutes)
+## Practice (10 to 20 minutes)
 
-Build a bounded worker pool with the standard library only. Notice the visible suspension point (`await asyncio.sleep(0)`) and the backpressure from a bounded queue:
+Build a bounded worker pool with the standard library only. Look for the suspension point (`await asyncio.sleep(0)`) and for the backpressure that the bounded queue applies to the producer:
 
 ```python
 import asyncio
@@ -75,25 +73,38 @@ assert sorted(item for _, item in out) == list(range(6))
 print("processed:", sorted(item for _, item in out))
 ```
 
-Then: remove `await queue.join()` and explain what can go wrong at shutdown. Replace `maxsize=2` with `0` (unbounded) and describe the memory behavior if producers outrun consumers. On Python 3.11+, rewrite the worker pool with `asyncio.TaskGroup` and compare the cancellation behavior.
+Then try three changes. Remove `await queue.join()` and explain what can go wrong at shutdown. Change `maxsize=2` to `0`, which makes the queue unbounded, and describe the memory use when producers outrun consumers. On Python 3.11 or later, rewrite the pool with `asyncio.TaskGroup` and compare what happens when one worker raises.
 
-## Self-Check
+## Self-check
 
-1. What does calling an `async def` function return before you await it?
-2. Why is a read → `await` → write sequence still unsafe without a lock?
-3. When should you reach for `run_in_executor`/`asyncio.to_thread` instead of a coroutine?
-4. What does `asyncio.run()` do with pending tasks at shutdown?
+<details>
+<summary>1. What does calling an <code>async def</code> function return before you await it?</summary>
 
-**Answer cues:** a coroutine object (not a result or a future); another task can run during the `await` and change shared state; for blocking or non-async code so it does not freeze the loop; it cancels pending tasks, gathers them with `return_exceptions=True`, then closes the loop.
+A coroutine object. It is neither the result nor a future.
+</details>
 
-**Next:** [Effective Python, Ch. 7](../effective-python/chapter-07-concurrency-and-parallelism-summary.md) to compare threads, processes, and coroutines, or [High Performance Python, Ch. 10](../high-performance-python/chapter-10-multiprocessing-summary.md) when the bottleneck is CPU-bound.
+<details>
+<summary>2. Why is a read, then <code>await</code>, then write sequence unsafe without a lock?</summary>
 
----
+Another task can run during the `await` and change the shared state, so the write is based on a stale read.
+</details>
 
-## About This Project
+<details>
+<summary>3. When do you use <code>run_in_executor</code> or <code>asyncio.to_thread</code> instead of a coroutine?</summary>
 
-This directory also contains runnable examples from [Caleb Hattingh](https://github.com/cjrh)'s O'Reilly book [Using Asyncio in Python: Understanding Python's Asynchronous Programming Features](https://www.oreilly.com/library/view/using-asyncio-in/9781492075325/).
+For blocking or non-async code, so that it does not freeze the event loop.
+</details>
+
+<details>
+<summary>4. What does <code>asyncio.run()</code> do with pending tasks at shutdown?</summary>
+
+It cancels them, gathers them with `return_exceptions=True`, and then closes the loop.
+</details>
+
+Next, read [Effective Python, Ch. 7](../effective-python/chapter-07-concurrency-and-parallelism-summary.md) to compare threads, processes, and coroutines, or [High Performance Python, Ch. 10](../high-performance-python/chapter-10-multiprocessing-summary.md) when the bottleneck is CPU-bound.
+
+## Code in this folder
+
+This folder also holds runnable examples from [Caleb Hattingh](https://github.com/cjrh)'s book [Using Asyncio in Python: Understanding Python's Asynchronous Programming Features](https://www.oreilly.com/library/view/using-asyncio-in/9781492075325/), arranged by chapter in `chapter2`, `chapter3`, `chapter4`, and `appendixB`. Some examples were changed slightly so they run more easily.
 
 ![Book cover](resource/book_cover.jpg)
-
-**Note:** Some of the examples have been slightly modified to be more easily runnable.

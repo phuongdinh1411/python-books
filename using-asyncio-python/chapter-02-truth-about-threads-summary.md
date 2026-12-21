@@ -1,19 +1,15 @@
-# Chapter 2 – The Truth About Threads
+# Chapter 2: The truth about threads
 
-## Core Idea
-Threading is valuable for blocking I/O and shared-memory numerical work implemented in native libraries that release the GIL. On GIL-enabled CPython, threads do not usually accelerate CPU-bound Python bytecode. Understanding these limits and the costs of preemptive scheduling is essential for choosing between threads, processes, and asyncio.
+## Core idea
 
----
+Threads are useful for blocking I/O and for numerical work in native libraries that release the GIL and share memory. On GIL-enabled CPython they do not usually speed up CPU-bound Python bytecode. To choose between threads, processes, and asyncio you need to know these limits and what preemptive scheduling costs.
 
-## Benefits of Threading
+## What threads are good at
 
-| Benefit | Detail |
-|---|---|
-| **Simple mental model** | Code runs top-down and linearly; you can pretend concurrency isn't happening inside functions |
-| **Parallelism with shared memory** | Multiple CPUs can share the same memory — important for numerical workloads |
-| **Existing ecosystem** | Massive body of threaded libraries and best practices already exists |
+Threaded code is simple to read: it runs top to bottom, and inside a function you can mostly ignore that other threads exist. Threads share memory, so several CPUs can work on the same data, which matters for numerical workloads. There is also a large body of threaded libraries and established practice.
 
-**Best practice for safe threading:**
+The book's advice for using threads safely is to let an executor manage them:
+
 ```python
 from concurrent.futures import ThreadPoolExecutor as Executor
 
@@ -24,25 +20,21 @@ def worker(data):
 with Executor(max_workers=10) as exe:
     future = exe.submit(worker, data)
 ```
-- Use `ThreadPoolExecutor` (or `ProcessPoolExecutor` — same API) to manage threads safely
-- Keep all required data passed *through* `submit()` — avoid global variables in threaded code
 
----
+`ProcessPoolExecutor` has the same API. Pass everything the worker needs through `submit()` and keep global variables out of threaded code.
 
-## Drawbacks of Threading
+## What threads cost
 
-| Drawback | Detail |
+| Cost | Detail |
 |---|---|
-| **Hard to reason about** | Bugs from preemptive context switching can be nearly impossible to reproduce |
-| **Resource-intensive** | Each thread pre-allocates ~8 MB of virtual memory for its stack (10,000 threads → ~80 GB virtual memory) |
-| **Throughput limit** | At very high concurrency (>5,000 threads), context-switching costs hurt throughput |
-| **Inflexible scheduling** | Scheduling is OS-controlled; many runnable threads can add context-switch overhead. Threads blocked on I/O normally sleep rather than repeatedly consuming CPU. |
+| Hard to reason about | Bugs caused by preemptive switching can be close to impossible to reproduce |
+| Memory | Each thread reserves about 8 MB of virtual memory for its stack, so 10,000 threads reserve about 80 GB |
+| Throughput | Above roughly 5,000 threads, the cost of context switching starts to cut throughput |
+| Scheduling | The OS decides when each thread runs. Many runnable threads add switching overhead; threads blocked on I/O sleep and do not use CPU |
 
----
+## Case study: counting cutlery
 
-## Case Study: Race Condition in Cutlery Tracking
-
-A `ThreadBot` restaurant simulation demonstrates the core race condition problem:
+The book's ThreadBot restaurant simulation shows the race directly:
 
 ```python
 def change(self, knives, forks):
@@ -50,31 +42,19 @@ def change(self, knives, forks):
     self.forks += forks
 ```
 
-`+=` internally compiles to three steps:
-1. **Read** current value
-2. **Add** new value
-3. **Write** result back
+`+=` is three steps: read the current value, add to it, and write the result back. If the OS switches threads between the read and the write, one bot's update overwrites another's and the count ends up wrong.
 
-If the OS switches threads between steps 1 and 3, one bot's update **overwrites** another's. The cutlery count ends up wrong.
+With 100 tables the test passes, because contention is low. With 10,000 tables it fails, and the wrong counts differ from run to run.
 
-**Test result:**
-- 100 tables: ✅ passes (low contention)
-- 10,000 tables: ❌ fails with wrong counts, and differently each run
+A `threading.Lock` fixes it, but only if you find every place that touches the shared state. In a large codebase that uses third-party libraries, that is very hard.
 
-**Fix:** Add a `threading.Lock` — but this requires knowing *every place* shared state is touched, which is extremely difficult in large codebases with third-party libraries.
+## The asyncio alternative
 
----
+Asyncio replaces many threads with one event loop, the LoopBot, which switches between tasks only at `await`. A short read-modify-write with no `await` in it cannot be interleaved by another task on the same loop. An invariant that spans an `await` can still need `asyncio.Lock`, and races with threads or external resources remain.
 
-## The Async Solution
+## Takeaways
 
-Instead of adding locks everywhere, use a **single event loop (LoopBot)**: one thread doing all the work, switching between tasks at predictable `await` points.
-
-> In async programs, task switching occurs at suspension points such as `await`. A short read-modify-write sequence with no suspension is not interleaved by other tasks on the same loop. An invariant spanning an `await` can still need `asyncio.Lock`; thread and external-resource races also remain.
-
----
-
-## Key Takeaways
-- Threads suit blocking I/O and GIL-releasing native CPU work; processes suit CPU-bound Python on GIL-enabled CPython. Asyncio suits high-concurrency I/O with async libraries.
-- Race conditions in threaded code are the **hardest bugs to fix** — they're unpredictable and non-reproducible
-- The best threading practice: use `ThreadPoolExecutor`, pass all data through `submit()`, avoid globals
-- Asyncio solves the I/O-bound concurrency problem by making context-switch points **visible** with `await`
+- Threads suit blocking I/O and native CPU work that releases the GIL. Processes suit CPU-bound Python on GIL-enabled CPython. Asyncio suits high-concurrency I/O when async libraries exist.
+- Races in threaded code are among the hardest bugs to fix because they are unpredictable and rarely reproduce.
+- To use threads safely, use `ThreadPoolExecutor`, pass all data through `submit()`, and avoid globals.
+- Asyncio makes the switch points in I/O-bound concurrent code visible as `await`.

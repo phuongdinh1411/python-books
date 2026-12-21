@@ -154,6 +154,15 @@
       "meta": "13 chapters, based on the third edition",
       "status": "live",
       "build": "markdown"
+    },
+    {
+      "slug": "using-asyncio",
+      "source": "using-asyncio-python",
+      "build": "markdown",
+      "title": "Using Asyncio in Python",
+      "description": "Cooperative multitasking on one thread: why threads race, coroutines and the event loop, tasks and cancellation, clean shutdown, and case studies with Streams, aiohttp, ZeroMQ, asyncpg, and Janus.",
+      "meta": "5 chapters and the history appendix",
+      "status": "live"
     }
   ]
 }

@@ -95,6 +95,7 @@ class Book:
     order: list[str]
     sections: list[dict] = field(default_factory=list)  # [{"title": ..., "prefix": ...}]
     pages: list[Page] = field(default_factory=list)
+    images: set[str] = field(default_factory=set)  # image files to copy, relative to the book folder
 
     def page_for(self, repo_path: str) -> Page | None:
         for p in self.pages:
@@ -202,10 +203,29 @@ def resolve_link(href: str, page: Page, book: Book, books: dict[str, Book], live
     return f"{REPO_URL}/{kind}/main/{repo_rel}{suffix}"
 
 
+def collect_image(src: str, page: Page, book: Book) -> None:
+    """Record a relative image so render_book copies it; it must live inside the book folder."""
+    if re.match(r"^[a-z][a-z0-9+.-]*:", src, re.I) or src.startswith("//"):
+        return
+    target = (page.src.parent / src.partition("#")[0]).resolve()
+    folder = (ROOT / book.source).resolve()
+    if not target.is_file():
+        raise LinkError(f"{book.source}/{page.rel_src}: missing image {src}")
+    try:
+        book.images.add(target.relative_to(folder).as_posix())
+    except ValueError:
+        raise LinkError(f"{book.source}/{page.rel_src}: image outside the book folder: {src}")
+
+
 def rewrite_links(tokens, page: Page, book: Book, books: dict[str, Book], live: list[dict], errors: list[str]) -> None:
     for tok in tokens:
         for child in tok.children or []:
-            if child.type == "link_open":
+            if child.type == "image":
+                try:
+                    collect_image(child.attrGet("src") or "", page, book)
+                except LinkError as e:
+                    errors.append(str(e))
+            elif child.type == "link_open":
                 href = child.attrGet("href") or ""
                 try:
                     child.attrSet("href", resolve_link(href, page, book, books, live))
@@ -352,6 +372,10 @@ def render_book(book: Book, md: MarkdownIt, out_root: Path, home_title: str) -> 
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(doc, encoding="utf-8")
         search.extend(section_index(page, book))
+
+    for rel in sorted(book.images):                 # pages keep their folder, so relative src still works
+        (site / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(ROOT / book.source / rel, site / rel)
 
     assets = site / "assets"
     assets.mkdir(parents=True, exist_ok=True)
