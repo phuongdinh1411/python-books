@@ -41,7 +41,7 @@ async def main():
         results = await asyncio.gather(*tasks)
 ```
 
-`run_in_executor(None, fn, *args)` uses the loop's default thread pool, whose size is `min(32, cpu_count + 4)`. Pass your own executor when you need a different size or want to keep one slow dependency from using up the shared pool.
+`run_in_executor(None, fn, *args)` uses the loop's default thread pool, whose size is `min(32, cpu_count + 4)` (from 3.13 the CPU count comes from `os.process_cpu_count()`, which respects CPU affinity). Pass your own executor when you need a different size or want to keep one slow dependency from using up the shared pool.
 
 `asyncio.to_thread(fn, *args, **kwargs)` (3.9+) runs a function in the default pool. It is shorter than `run_in_executor`, accepts keyword arguments, and copies the current `contextvars` context into the thread:
 

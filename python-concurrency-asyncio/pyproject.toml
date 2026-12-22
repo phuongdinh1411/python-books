@@ -1,0 +1,20 @@
+[project]
+name = "python-concurrency-asyncio"
+version = "0.1.0"
+description = "Learner summaries and practice code for Python Concurrency with asyncio (Matthew Fowler, Manning 2022)"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "aiohttp",            # README practice exercise (main.py), chapters 4, 9, 10, 12
+]
+
+[dependency-groups]
+# Libraries used by the examples in the other chapters
+examples = [
+    "asyncpg",            # chapters 5, 6, 9
+    "requests",           # chapter 7
+    "janus",              # chapter 7
+    "starlette",          # chapter 9
+    "uvicorn",            # chapter 9
+    "uvloop",             # chapter 14 (Unix only)
+]

@@ -163,6 +163,15 @@
       "description": "Cooperative multitasking on one thread: why threads race, coroutines and the event loop, tasks and cancellation, clean shutdown, and case studies with Streams, aiohttp, ZeroMQ, asyncpg, and Janus.",
       "meta": "5 chapters and the history appendix",
       "status": "live"
+    },
+    {
+      "slug": "python-concurrency-asyncio",
+      "source": "python-concurrency-asyncio",
+      "build": "markdown",
+      "title": "Python Concurrency with asyncio",
+      "description": "The full asyncio toolkit: coroutines, tasks and cancellation, gather and TaskGroup, asyncpg pools, process and thread pools, streams, ASGI web apps, retries and circuit breakers, locks, queues, subprocesses, and a toy event loop, with changes up to Python 3.14.",
+      "meta": "14 chapters with interview questions",
+      "status": "live"
     }
   ]
 }

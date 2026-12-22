@@ -32,6 +32,7 @@ async def product_page(session: aiohttp.ClientSession, user_id: int) -> dict:
     done, pending = await asyncio.wait([products, favorites, cart], timeout=1.0)
     for task in pending:
         task.cancel()
+    await asyncio.gather(*pending, return_exceptions=True)   # let the cancellations finish
 
     if products not in done or products.exception():
         raise web.HTTPServiceUnavailable()               # required data is missing
@@ -44,7 +45,7 @@ async def product_page(session: aiohttp.ClientSession, user_id: int) -> dict:
             'cart': optional(cart)}
 ```
 
-The session is created once at startup and shared. A session per request opens new connections for every call.
+Awaiting the cancelled tasks lets each one run its cleanup (releasing its connection) before the handler returns, the same "cancel, then await" step as the shutdown code in Chapter 3. The session is created once at startup and shared. A session per request opens new connections for every call.
 
 ## Retries with exponential back-off
 

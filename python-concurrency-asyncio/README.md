@@ -8,7 +8,7 @@ The book asks how a Python program can handle thousands of concurrent I/O operat
 
 The mental model: the event loop is a `while True` loop that asks the OS which sockets are ready, then runs the coroutine waiting on each one until it reaches its next `await`. Code between two `await`s in one coroutine is never interrupted, but state read before an `await` can be stale after it.
 
-These summaries follow Matthew Fowler's Manning book (14 chapters, 2022). The book's benchmarks ran on a 2019 MacBook Pro (i9, 32 GB) and a 32-core AWS c5ad.8xlarge, so your numbers will differ. The book targets Python 3.9 and 3.10. Each chapter here notes what has changed since, up to Python 3.14.
+These summaries follow Matthew Fowler's Manning book (14 chapters, 2022). The book's benchmarks ran on a 2019 MacBook Pro (i9, 32 GB) and a 32-core AWS c5ad.8xlarge, so your numbers will differ. The book targets Python 3.9 and 3.10. Each chapter here notes what has changed since, up to Python 3.14. The runnable examples were checked on Python 3.15.
 
 ## What changed since the book
 
@@ -22,6 +22,7 @@ These summaries follow Matthew Fowler's Manning book (14 chapters, 2022). The bo
 | `Queue.shutdown()` and `QueueShutDown` | 3.13 | 12 |
 | Free-threaded CPython build without the GIL | 3.13 experimental, 3.14 supported | 1, 6, 7 |
 | Linux multiprocessing defaults to forkserver | 3.14 | 6 |
+| `InterpreterPoolExecutor`: CPU parallelism with subinterpreters, each with its own GIL | 3.14 | 6 |
 | `Future()` and `get_event_loop()` without a running loop raise `RuntimeError`; event-loop policies deprecated | 3.14 | 2, 14 |
 | `python -m asyncio ps` and `pstree` inspect a running process's tasks | 3.14 | 14 |
 | aiohttp `web.AppKey`; Starlette 1.0 keeps only `lifespan`; `uvicorn.workers` moved to `uvicorn-worker` | libraries | 9, 12 |
@@ -94,7 +95,7 @@ async def main():
 asyncio.run(main())
 ```
 
-Then extend it. Add retries with exponential back-off and jitter (Chapter 10). Add a circuit breaker that opens after 3 consecutive failures. Watch how `as_completed` prints results in the order they finish, not the order of `URLS`.
+The same code is in [`main.py`](main.py); run it with `uv run main.py`. Then extend it. Add retries with exponential back-off and jitter (Chapter 10). Add a circuit breaker that opens after 3 consecutive failures. Watch how `as_completed` prints results in the order they finish, not the order of `URLS`.
 
 ## Self-check
 
@@ -103,7 +104,7 @@ Then extend it. Add retries with exponential back-off and jitter (Chapter 10). A
 3. What is the difference between `asyncio.gather(*tasks, return_exceptions=True)` and a bare `gather`?
 4. When is it safe to change shared state in asyncio without a lock?
 5. Why should you set `maxsize` on a production `asyncio.Queue`?
-6. What does `await asyncio.sleep(0)` do that no `await` at all does not?
+6. Why does `await asyncio.sleep(0)` let other tasks run when a loop with no `await` does not?
 
 Answer cues:
 

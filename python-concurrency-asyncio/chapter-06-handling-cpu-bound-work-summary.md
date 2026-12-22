@@ -168,6 +168,8 @@ This helps when one loop's thread is the bottleneck, for example from decoding m
 
 Since the book, the free-threaded CPython build (3.13 experimental, 3.14 supported) runs Python threads in parallel. On that build a `ThreadPoolExecutor` can speed up CPU-bound Python without pickling, provided the libraries you use support it.
 
+Python 3.14 also added `concurrent.futures.InterpreterPoolExecutor`, which runs each worker in a subinterpreter with its own GIL inside one process. It works with `run_in_executor` like the other executors and gives parallelism on the default build. Workers share no Python objects, so arguments and results are still pickled across, and C extensions must support subinterpreters. Treat it as a middle ground between threads and processes, and measure before relying on it.
+
 ## Takeaways
 - Run CPU-bound work in a `ProcessPoolExecutor` with `loop.run_in_executor`. Passing `None` gives you threads.
 - Always add the `__main__` guard: macOS and Windows use spawn, and Linux uses forkserver from 3.14.

@@ -124,6 +124,10 @@ async def broadcast(sender: str, message: str):
 
 async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
     username = (await reader.readline()).decode().strip()
+    if not username or username in users:      # disconnected at once, or name taken
+        writer.close()
+        await writer.wait_closed()
+        return
     users[username] = writer
     print(f'{username} joined')
     try:
@@ -134,6 +138,7 @@ async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWrit
     finally:
         del users[username]
         writer.close()
+        await writer.wait_closed()
         print(f'{username} left')
 
 async def main():
@@ -146,6 +151,7 @@ asyncio.run(main())
 
 - Each message starts a broadcast task, so the sender's read loop never waits for slow recipients. The `background` set keeps the tasks referenced.
 - Each recipient gets its own `send`, so one slow client does not delay the others. `return_exceptions=True` keeps one broken connection from hiding the rest.
+- An empty or duplicate username is rejected. Otherwise a second client would overwrite the first one's writer, and the first client's `del` would later remove the second one's entry.
 - The list of recipients is copied before the first `await`. If a user disconnects while a broadcast is suspended, iterating the live dict would raise `RuntimeError: dictionary changed size during iteration`.
 
 A real server would also time out idle clients and cap each user's backlog, because a client that never reads can make `drain()` wait forever.

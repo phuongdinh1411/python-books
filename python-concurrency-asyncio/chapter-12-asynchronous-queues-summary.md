@@ -182,6 +182,7 @@ class PubSub:
 
     def unsubscribe(self, q: asyncio.Queue) -> None:
         self._subscribers.discard(q)
+        q.shutdown()                       # 3.13+: wakes the subscriber's get() with QueueShutDown
 
     def publish(self, message) -> None:
         for q in list(self._subscribers):
@@ -191,8 +192,11 @@ class PubSub:
                 self.unsubscribe(q)        # drop a subscriber that stopped reading
 
 async def subscriber(name: str, q: asyncio.Queue):
-    while True:
-        print(f'{name} received: {await q.get()}')
+    try:
+        while True:
+            print(f'{name} received: {await q.get()}')
+    except asyncio.QueueShutDown:
+        print(f'{name} was unsubscribed')   # dropped: end instead of waiting forever
 
 async def main():
     pubsub = PubSub()
@@ -206,7 +210,7 @@ async def main():
 asyncio.run(main())
 ```
 
-If `publish` awaited `put()` on each queue instead, one slow subscriber would hold up delivery to all the others. A bounded queue per subscriber, with a policy for when it fills (drop the subscriber, drop the oldest message, or count lost messages), keeps one consumer from slowing the rest.
+If `publish` awaited `put()` on each queue instead, one slow subscriber would hold up delivery to all the others. A bounded queue per subscriber, with a policy for when it fills (drop the subscriber, drop the oldest message, or count lost messages), keeps one consumer from slowing the rest. Whatever the policy, tell a dropped subscriber: without the `shutdown()` call, its task would wait in `get()` on a queue nobody writes to any more. Before 3.13, put a sentinel on the queue instead (after making room for it if the queue is full).
 
 ## Priority and LIFO queues
 

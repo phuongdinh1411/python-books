@@ -19,4 +19,5 @@ dependencies = [
 members = [
     "using-asyncio-python",
     "python-web",
+    "python-concurrency-asyncio",
 ]
